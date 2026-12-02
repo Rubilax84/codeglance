@@ -1,0 +1,9 @@
+# Python 3.13: coremltools 9.0 and torch 2.7 have no wheels for 3.14 yet.
+coremltools==9.0
+torch==2.7.0
+transformers==4.57.6
+tokenizers==0.22.2
+safetensors==0.8.0
+einops==0.8.2
+numpy==2.2.6
+huggingface_hub==0.36.2
