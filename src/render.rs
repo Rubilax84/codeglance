@@ -1,0 +1,174 @@
+//! The tools' answers as compact plain text: fewer tokens than JSON.
+
+use crate::find::Definition;
+use crate::nx::Project;
+use crate::outline::{BINARY, LARGE, Outline, Symbol};
+use crate::scope::Scope;
+
+/// No answer is longer than this many lines plus one saying what is left.
+pub const MAX_LINES: usize = 400;
+const INDENT: &str = "  ";
+const SYMBOL_SEPARATOR: &str = "; ";
+const COLUMN_GAP: &str = "  ";
+
+pub fn projects(projects: &[Project]) -> String {
+    if projects.is_empty() {
+        return "no project.json here: map_project takes a directory as well".to_owned();
+    }
+    let lines = projects
+        .iter()
+        .map(|p| {
+            let mut line = [
+                p.name.as_str(),
+                shown_dir(&p.root),
+                &format!("[{}]", p.tags.join(", ")),
+            ]
+            .join(COLUMN_GAP);
+            if let Some(alias) = &p.alias {
+                line.push_str(COLUMN_GAP);
+                line.push_str(alias);
+            }
+            line
+        })
+        .collect();
+    capped(None, lines, 0)
+}
+
+/// `rows` are the first files of the scope; `unseen` counts the rest.
+pub fn project_map(scope: &Scope, rows: &[(String, Outline)], unseen: usize) -> String {
+    let files = rows.len() + unseen;
+    let header = match scope {
+        Scope::Project(p) => format!("project {}  {}  {files} files", p.name, shown_dir(&p.root)),
+        Scope::Dir(dir) => format!("dir {}  {files} files", shown_dir(dir)),
+        Scope::File(path) => format!("file {path}"),
+    };
+    let lines = rows
+        .iter()
+        .map(|(path, outline)| {
+            let relative = relative_to(scope, path);
+            let exported: Vec<String> = outline
+                .symbols
+                .iter()
+                .filter(|s| s.exported)
+                .map(symbol_label)
+                .collect();
+            let mut line = format!("{relative}{COLUMN_GAP}{}", length(outline));
+            if !exported.is_empty() {
+                line.push_str(COLUMN_GAP);
+                line.push_str(&exported.join(SYMBOL_SEPARATOR));
+            }
+            line
+        })
+        .collect();
+    capped(Some(header), lines, unseen)
+}
+
+pub fn file_outline(outline: &Outline) -> String {
+    let mut lines = Vec::new();
+    for symbol in &outline.symbols {
+        tree(symbol, 0, &mut lines);
+    }
+    let footer = match outline.parsed_as.as_str() {
+        BINARY => "binary file".to_owned(),
+        LARGE => format!("{} lines (too large to outline)", outline.lines),
+        _ => format!("{} lines", outline.lines),
+    };
+    let mut text = capped(None, lines, 0);
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    text.push_str(&footer);
+    text
+}
+
+pub fn definitions(name: &str, found: &[Definition], total: usize) -> String {
+    if found.is_empty() {
+        return format!("no definition of `{name}`");
+    }
+    let lines = found
+        .iter()
+        .map(|d| {
+            let mut line = format!(
+                "{}:{}{COLUMN_GAP}{}{COLUMN_GAP}{}",
+                d.path,
+                d.line,
+                d.kind.label(),
+                d.name
+            );
+            if let Some(parent) = &d.parent {
+                line.push_str(&format!("{COLUMN_GAP}(in {parent})"));
+            }
+            line
+        })
+        .collect();
+    capped(None, lines, total - found.len())
+}
+
+fn tree(symbol: &Symbol, depth: usize, lines: &mut Vec<String>) {
+    let export = if symbol.exported { "export " } else { "" };
+    lines.push(format!(
+        "{}{export}{}",
+        INDENT.repeat(depth),
+        symbol_label(symbol)
+    ));
+    for child in &symbol.children {
+        tree(child, depth + 1, lines);
+    }
+}
+
+/// `@Component class OrdersPage L12-98`; a constructor is not named twice.
+fn symbol_label(symbol: &Symbol) -> String {
+    let decorator = symbol
+        .decorator
+        .as_ref()
+        .map(|d| format!("{d} "))
+        .unwrap_or_default();
+    let kind = symbol.kind.label();
+    let what = match symbol.name == kind {
+        true => kind.to_owned(),
+        false => format!("{kind} {}", symbol.name),
+    };
+    format!(
+        "{decorator}{what} L{}-{}",
+        symbol.start_line, symbol.end_line
+    )
+}
+
+fn length(outline: &Outline) -> String {
+    match outline.parsed_as.as_str() {
+        BINARY => "binary".to_owned(),
+        _ => outline.lines.to_string(),
+    }
+}
+
+fn relative_to<'a>(scope: &Scope, path: &'a str) -> &'a str {
+    match scope {
+        Scope::File(_) => path,
+        _ => match scope.dir() {
+            "" => path,
+            dir => path
+                .strip_prefix(dir)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .unwrap_or(path),
+        },
+    }
+}
+
+fn shown_dir(dir: &str) -> &str {
+    if dir.is_empty() { "." } else { dir }
+}
+
+/// Cuts `lines` at `MAX_LINES` and says how many were left out.
+fn capped(header: Option<String>, mut lines: Vec<String>, unseen: usize) -> String {
+    let cut = lines.len().saturating_sub(MAX_LINES);
+    lines.truncate(MAX_LINES);
+    let more = cut + unseen;
+    if more > 0 {
+        lines.push(format!("… {more} more (narrow the path)"));
+    }
+    header
+        .into_iter()
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
