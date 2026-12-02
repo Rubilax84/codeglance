@@ -1,0 +1,175 @@
+mod support;
+
+use codeglance::cache::{CACHE_DIR, FileCache, OutlineCache, PRUNE_AGE, TOOL_DIR};
+use codeglance::outline::{Outline, Outliners};
+use codeglance::outlines::Outlines;
+use codeglance::tools::Tools;
+use std::fs::{self, File};
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::time::{Duration, SystemTime};
+use support::{TempRepo, count};
+
+const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn outline() -> Outline {
+    Outline {
+        parsed_as: "typescript".into(),
+        lines: 3,
+        symbols: Vec::new(),
+    }
+}
+
+fn entry_path(repo: &TempRepo, sha: &str) -> std::path::PathBuf {
+    repo.root()
+        .join(CACHE_DIR)
+        .join(TOOL_DIR)
+        .join("v1")
+        .join(&sha[..2])
+        .join(format!("{sha}.json"))
+}
+
+#[test]
+fn a_second_look_at_an_unchanged_file_parses_it_again() {
+    let repo = TempRepo::new();
+    repo.write("src/a.ts", "export class A {}\n")
+        .write("src/b.ts", "export class B {}\n")
+        .commit();
+    let (tools, parses) = repo.tools();
+    tools.map_project("src").unwrap();
+    assert_eq!(count(&parses), 2);
+    tools.map_project("src").unwrap();
+    tools.map_file("src/a.ts").unwrap();
+    tools.find_symbol("A", None).unwrap();
+    assert_eq!(count(&parses), 2, "every later look is a cache hit");
+}
+
+#[test]
+fn the_disk_cache_is_not_shared_between_runs() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let run = |parses: &Arc<AtomicUsize>| {
+        let outlines = Outlines::new(
+            Box::new(FileCache::new(repo.root())),
+            counting_parsers(parses),
+        );
+        Tools::new(repo.root().to_path_buf(), outlines)
+            .map_file("a.ts")
+            .unwrap()
+    };
+    let first = Arc::new(AtomicUsize::new(0));
+    let second = Arc::new(AtomicUsize::new(0));
+    assert_eq!(run(&first), run(&second));
+    assert_eq!((count(&first), count(&second)), (1, 0));
+}
+
+fn counting_parsers(parses: &Arc<AtomicUsize>) -> Outliners {
+    use codeglance::outline::{Outliner, TypeScript};
+    let wrapped: Box<dyn Outliner> = Box::new(support::Counting {
+        inner: Box::new(TypeScript),
+        parses: parses.clone(),
+    });
+    Outliners::new(vec![wrapped])
+}
+
+#[test]
+fn a_corrupt_entry_is_served_or_crashes_the_lookup() {
+    let repo = TempRepo::new();
+    let cache = FileCache::new(repo.root());
+    cache.put(SHA, &outline());
+    assert_eq!(cache.get(SHA), Some(outline()));
+    fs::write(entry_path(&repo, SHA), b"{\"parsed_as\": tru").unwrap();
+    assert_eq!(cache.get(SHA), None);
+    fs::write(entry_path(&repo, SHA), [0xff, 0x00, 0x7b]).unwrap();
+    assert_eq!(cache.get(SHA), None);
+    cache.put(SHA, &outline());
+    assert_eq!(cache.get(SHA), Some(outline()), "a miss is written again");
+}
+
+#[test]
+fn a_corrupt_entry_on_disk_keeps_the_file_from_being_outlined() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let sha = repo.git(&["rev-parse", ":a.ts"]);
+    let sha = sha.trim();
+    let entry = entry_path(&repo, sha);
+    fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    fs::write(&entry, "garbage").unwrap();
+    let tools = Tools::standard(repo.root().to_path_buf());
+    assert!(tools.map_file("a.ts").unwrap().contains("function a L1-1"));
+}
+
+#[test]
+fn a_blob_cached_as_text_is_served_for_a_typescript_path() {
+    let repo = TempRepo::new();
+    let text = "export function same() {}\n";
+    repo.write("notes.txt", text)
+        .write("same.ts", text)
+        .commit();
+    let (tools, _) = repo.tools();
+    assert_eq!(tools.map_file("notes.txt").unwrap(), "1 lines");
+    assert!(tools.map_file("same.ts").unwrap().contains("function same"));
+}
+
+#[test]
+fn a_sha_from_outside_writes_outside_the_cache_folder() {
+    let repo = TempRepo::new();
+    let cache = FileCache::new(repo.root());
+    for bad in [
+        "../../../../escape",
+        "zz",
+        "",
+        "0123456789ABCDEF0123456789ABCDEF01234567",
+    ] {
+        cache.put(bad, &outline());
+        assert_eq!(cache.get(bad), None, "{bad}");
+    }
+    assert!(!repo.root().join(CACHE_DIR).exists());
+}
+
+#[test]
+fn prune_removes_fresh_entries_or_keeps_stale_ones() {
+    let repo = TempRepo::new();
+    let cache = FileCache::new(repo.root());
+    let fresh = "1".repeat(40);
+    cache.put(SHA, &outline());
+    cache.put(&fresh, &outline());
+    let old = SystemTime::now() - PRUNE_AGE - Duration::from_secs(60);
+    File::options()
+        .write(true)
+        .open(entry_path(&repo, SHA))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    assert_eq!(cache.prune(PRUNE_AGE), 1);
+    assert_eq!(cache.get(SHA), None);
+    assert_eq!(cache.get(&fresh), Some(outline()));
+}
+
+#[test]
+fn the_cache_ends_up_in_git_status_or_its_gitignore_is_overwritten() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export const a = 1;\n").commit();
+    Tools::standard(repo.root().to_path_buf())
+        .map_file("a.ts")
+        .unwrap();
+    let ignore = repo.root().join(CACHE_DIR).join(".gitignore");
+    assert_eq!(fs::read_to_string(&ignore).unwrap(), "*\n");
+    assert_eq!(
+        repo.git(&["status", "--porcelain", "--untracked-files=all"]),
+        ""
+    );
+    fs::write(&ignore, "*\n# mine\n").unwrap();
+    FileCache::new(repo.root()).put(SHA, &outline());
+    assert_eq!(fs::read_to_string(&ignore).unwrap(), "*\n# mine\n");
+}
+
+#[test]
+fn listing_projects_creates_a_cache_folder_in_a_repository_it_never_parsed() {
+    let repo = TempRepo::new();
+    repo.write("README.md", "hi\n").commit();
+    Tools::standard(repo.root().to_path_buf())
+        .list_projects()
+        .unwrap();
+    assert!(!repo.root().join(CACHE_DIR).exists());
+}
