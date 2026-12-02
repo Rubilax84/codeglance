@@ -1,15 +1,20 @@
 #![allow(dead_code)]
 
 use codeglance::cache::MemoryCache;
+use codeglance::embed::Embedder;
+use codeglance::index::Index;
 use codeglance::outline::{Outliner, Outliners, Symbol};
 use codeglance::outlines::Outlines;
 use codeglance::repo::{Repo, SingleRoot};
+use codeglance::search::Search;
 use codeglance::tools::Tools;
+use codeglance::vectors::VectorCache;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 use tempfile::TempDir;
 
 /// A git repository built by the test, with git's own config shut out.
@@ -124,4 +129,117 @@ pub fn counting_outlines(parses: &Arc<AtomicUsize>) -> Outlines {
 
 pub fn count(parses: &Arc<AtomicUsize>) -> usize {
     parses.load(Ordering::SeqCst)
+}
+
+pub const FAKE_DIMS: usize = 32;
+
+/// Vectors from the words of a text, hashed into buckets: a question
+/// lands closest to the code that shares its words. Counts what it embeds.
+pub struct FakeEmbedder {
+    pub id: String,
+    pub fail: bool,
+    texts: AtomicUsize,
+    calls: AtomicUsize,
+    queries: AtomicUsize,
+}
+
+impl FakeEmbedder {
+    pub fn new(id: &str) -> Arc<FakeEmbedder> {
+        Arc::new(FakeEmbedder {
+            id: id.to_owned(),
+            fail: false,
+            texts: AtomicUsize::new(0),
+            calls: AtomicUsize::new(0),
+            queries: AtomicUsize::new(0),
+        })
+    }
+
+    pub fn failing() -> Arc<FakeEmbedder> {
+        Arc::new(FakeEmbedder {
+            fail: true,
+            ..Arc::into_inner(FakeEmbedder::new("broken")).unwrap()
+        })
+    }
+
+    /// How many code texts were embedded so far.
+    pub fn texts(&self) -> usize {
+        self.texts.load(Ordering::SeqCst)
+    }
+
+    /// How many times code was embedded, whatever the number of texts.
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    pub fn queries(&self) -> usize {
+        self.queries.load(Ordering::SeqCst)
+    }
+}
+
+pub fn bag_of_words(text: &str) -> Vec<f32> {
+    let mut vector = vec![0.0f32; FAKE_DIMS];
+    for word in text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| word.len() > 2)
+    {
+        let hash = word
+            .to_ascii_lowercase()
+            .bytes()
+            .fold(2166136261u32, |h, b| {
+                (h ^ u32::from(b)).wrapping_mul(16777619)
+            });
+        vector[hash as usize % FAKE_DIMS] += 1.0;
+    }
+    let norm = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if norm == 0.0 {
+        vector[0] = 1.0;
+    } else {
+        vector.iter_mut().for_each(|x| *x /= norm);
+    }
+    vector
+}
+
+impl Embedder for FakeEmbedder {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn dims(&self) -> usize {
+        FAKE_DIMS
+    }
+    fn embed_code(&self, texts: &[&str]) -> anyhow::Result<Vec<Vec<f32>>> {
+        if self.fail {
+            anyhow::bail!("the fake model is broken");
+        }
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.texts.fetch_add(texts.len(), Ordering::SeqCst);
+        Ok(texts.iter().map(|text| bag_of_words(text)).collect())
+    }
+    fn embed_query(&self, query: &str) -> anyhow::Result<Vec<f32>> {
+        if self.fail {
+            anyhow::bail!("the fake model is broken");
+        }
+        self.queries.fetch_add(1, Ordering::SeqCst);
+        Ok(bag_of_words(query))
+    }
+}
+
+impl TempRepo {
+    /// Search on in-memory outlines and the given vector cache.
+    pub fn search(
+        &self,
+        embedder: Arc<FakeEmbedder>,
+        cache: Arc<dyn VectorCache>,
+        budget: Duration,
+    ) -> Search {
+        let outlines = Outlines::new(Box::new(MemoryCache::default()), Outliners::standard());
+        let index = Index::new(outlines, cache, embedder);
+        Search::new(Box::new(SingleRoot::new(self.root.clone())), index, budget)
+    }
+
+    /// The blob id git holds for a committed `path`.
+    pub fn blob_id(&self, path: &str) -> String {
+        self.git(&["rev-parse", &format!("HEAD:{path}")])
+            .trim()
+            .to_owned()
+    }
 }

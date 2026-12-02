@@ -1,0 +1,361 @@
+mod support;
+
+use codeglance::cache::MemoryCache;
+use codeglance::chunk::Span;
+use codeglance::embed::Embedder;
+use codeglance::index::Index;
+use codeglance::outline::Outliners;
+use codeglance::outlines::Outlines;
+use codeglance::search::{Hit, top};
+use codeglance::vectors::{FileVectors, MemoryVectors, VectorCache};
+use std::sync::Arc;
+use std::time::Duration;
+use support::{FAKE_DIMS, FakeEmbedder, TempRepo, bag_of_words};
+
+const PLENTY: Duration = Duration::from_secs(60);
+
+fn shop() -> TempRepo {
+    let repo = TempRepo::new();
+    repo.write(
+        "libs/orders/src/orders.ts",
+        "export function saveOrder(order) {\n  return database.insert(order);\n}\n",
+    )
+    .write(
+        "libs/orders/src/cart.ts",
+        "export class Cart {\n  addItem(item) {\n    this.items.push(item);\n  }\n}\n",
+    )
+    .write(
+        "libs/colors/src/parse.ts",
+        "export function parseColor(hex) {\n  return { red: parseInt(hex, 16) };\n}\n",
+    )
+    .write("README.md", "save order database parse color\n")
+    .commit();
+    repo
+}
+
+fn memory() -> Arc<MemoryVectors> {
+    Arc::new(MemoryVectors::default())
+}
+
+#[test]
+fn the_chunk_sharing_the_question_s_words_ranks_first() {
+    let repo = shop();
+    let embedder = FakeEmbedder::new("fake");
+    let search = repo.search(embedder.clone(), memory(), PLENTY);
+    let answer = search
+        .search("save the order in the database", None)
+        .unwrap();
+    let first = answer.lines().next().unwrap();
+    assert!(
+        first.starts_with("libs/orders/src/orders.ts:1-3  function  saveOrder  0."),
+        "{answer}"
+    );
+    let colors = search.search("parse a hex color", None).unwrap();
+    assert!(colors.starts_with("libs/colors/src/parse.ts:1-3  function  parseColor  "));
+    assert!(colors.contains("libs/orders/src/cart.ts:2-4  method  Cart.addItem  "));
+    assert!(
+        !answer.contains("README"),
+        "only source an outliner reads is embedded"
+    );
+    assert_eq!(
+        embedder.texts(),
+        4,
+        "saveOrder, Cart, Cart.addItem, parseColor"
+    );
+}
+
+#[test]
+fn a_target_limits_the_search_like_find_symbol() {
+    let repo = shop();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let answer = search
+        .search("save the order in the database", Some("libs/colors"))
+        .unwrap();
+    assert!(
+        answer.lines().all(|line| line.starts_with("libs/colors/")),
+        "{answer}"
+    );
+    let file = search
+        .search("cart item", Some("libs/orders/src/cart.ts"))
+        .unwrap();
+    assert!(
+        file.lines()
+            .all(|line| line.starts_with("libs/orders/src/cart.ts:")),
+        "{file}"
+    );
+    assert!(search.search("x", Some("../outside")).is_err());
+}
+
+#[test]
+fn a_second_search_embeds_only_the_question() {
+    let repo = shop();
+    let embedder = FakeEmbedder::new("fake");
+    let search = repo.search(embedder.clone(), memory(), PLENTY);
+    let first = search.search("parse a hex color", None).unwrap();
+    let embedded = embedder.texts();
+    assert_eq!(search.search("parse a hex color", None).unwrap(), first);
+    assert_eq!(embedder.texts(), embedded, "every file was a cache hit");
+    assert_eq!(embedder.queries(), 2);
+}
+
+#[test]
+fn an_edited_file_is_embedded_again_and_only_it() {
+    let repo = shop();
+    let embedder = FakeEmbedder::new("fake");
+    let search = repo.search(embedder.clone(), memory(), PLENTY);
+    search.search("anything", None).unwrap();
+    let before = embedder.texts();
+    repo.write(
+        "libs/colors/src/parse.ts",
+        "export function parseColor(hex) {}\nexport function mixColors(a, b) {}\n",
+    );
+    let answer = search.search("mix two colors", None).unwrap();
+    assert_eq!(
+        embedder.texts(),
+        before + 2,
+        "only the two chunks of the edited file"
+    );
+    assert!(
+        answer.contains("libs/colors/src/parse.ts:2-2  function  mixColors"),
+        "{answer}"
+    );
+    search.search("mix two colors", None).unwrap();
+    assert_eq!(
+        embedder.texts(),
+        before + 2,
+        "kept under the edited content's id"
+    );
+}
+
+#[test]
+fn another_embedder_id_misses_the_vectors_of_the_first() {
+    let repo = shop();
+    let cache = memory();
+    let first = FakeEmbedder::new("model-a");
+    repo.search(first.clone(), cache.clone(), PLENTY)
+        .search("order", None)
+        .unwrap();
+    let second = FakeEmbedder::new("model-b");
+    repo.search(second.clone(), cache.clone(), PLENTY)
+        .search("order", None)
+        .unwrap();
+    assert_eq!((first.texts(), second.texts()), (4, 4));
+    let again = FakeEmbedder::new("model-a");
+    repo.search(again.clone(), cache, PLENTY)
+        .search("order", None)
+        .unwrap();
+    assert_eq!(again.texts(), 0, "the first space is still there");
+}
+
+#[test]
+fn cached_vectors_of_another_length_are_a_miss() {
+    let repo = shop();
+    let cache = memory();
+    let embedder = FakeEmbedder::new("fake");
+    let search = repo.search(embedder.clone(), cache.clone(), PLENTY);
+    let path = "libs/colors/src/parse.ts";
+    let wrong = FileVectors::new(FAKE_DIMS + 1, Vec::new(), &[]).unwrap();
+    cache.put("fake.chunks1", &repo.blob_id(path), &wrong);
+    search.search("parse", Some(path)).unwrap();
+    assert_eq!(embedder.texts(), 1, "embedded again despite the entry");
+}
+
+#[test]
+fn past_the_budget_the_answer_counts_what_is_not_indexed() {
+    let repo = shop();
+    let cache = memory();
+    let embedder = FakeEmbedder::new("fake");
+    let none = repo.search(embedder.clone(), cache.clone(), Duration::ZERO);
+    none.index(Some("libs/colors"), &mut |_, _| {}).unwrap();
+    let embedded = embedder.texts();
+    let answer = none.search("save the order in the database", None).unwrap();
+    assert_eq!(
+        embedder.texts(),
+        embedded,
+        "nothing embedded past the budget"
+    );
+    let lines: Vec<&str> = answer.lines().collect();
+    assert!(
+        lines[0].starts_with("libs/colors/src/parse.ts:1-3"),
+        "{answer}"
+    );
+    assert_eq!(
+        lines.last().unwrap(),
+        &"2 files not indexed yet: run `codeglance index`"
+    );
+    let within = repo.search(embedder.clone(), cache, PLENTY);
+    let answer = within
+        .search("save the order in the database", None)
+        .unwrap();
+    assert!(!answer.contains("not indexed"), "{answer}");
+    assert!(answer.starts_with("libs/orders/src/orders.ts:1-3"));
+}
+
+#[test]
+fn index_embeds_what_is_missing_and_counts_everything() {
+    let repo = shop();
+    let embedder = FakeEmbedder::new("fake");
+    let search = repo.search(embedder.clone(), memory(), PLENTY);
+    let mut seen = Vec::new();
+    let report = search
+        .index(None, &mut |done, total| seen.push((done, total)))
+        .unwrap();
+    assert_eq!((report.files, report.embedded, report.chunks), (3, 3, 4));
+    assert_eq!(seen, [(1, 3), (2, 3), (3, 3)]);
+    let again = search.index(Some("libs/orders"), &mut |_, _| {}).unwrap();
+    assert_eq!((again.files, again.embedded, again.chunks), (2, 0, 3));
+    assert_eq!(embedder.texts(), 4);
+}
+
+#[test]
+fn a_failing_model_or_an_empty_question_is_an_error() {
+    let repo = shop();
+    let broken = repo.search(FakeEmbedder::failing(), memory(), PLENTY);
+    let error = broken.search("order", None).unwrap_err();
+    assert!(format!("{error:#}").contains("broken"), "{error:#}");
+    assert!(broken.index(None, &mut |_, _| {}).is_err());
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    assert!(search.search("   ", None).is_err());
+}
+
+#[test]
+fn a_scope_without_source_says_so() {
+    let repo = TempRepo::new();
+    repo.write("docs/guide.md", "# guide\n").commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    assert_eq!(
+        search.search("anything", None).unwrap(),
+        "no TypeScript or JavaScript code to search here"
+    );
+}
+
+fn file(names: &[&str]) -> FileVectors {
+    let spans = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| Span {
+            start_line: i + 1,
+            end_line: i + 1,
+            kind: "function".into(),
+            name: (*name).into(),
+        })
+        .collect();
+    let vectors: Vec<Vec<f32>> = names.iter().map(|name| bag_of_words(name)).collect();
+    FileVectors::new(FAKE_DIMS, spans, &vectors).unwrap()
+}
+
+#[test]
+fn ranking_keeps_the_best_n_and_breaks_ties_by_path_then_line() {
+    let files = vec![
+        ("b.ts".to_owned(), file(&["alpha", "beta", "alpha"])),
+        ("a.ts".to_owned(), file(&["gamma", "alpha"])),
+    ];
+    let hits: Vec<(String, usize)> = top(&bag_of_words("alpha"), &files, 3)
+        .into_iter()
+        .map(|hit: Hit| (hit.path, hit.span.start_line))
+        .collect();
+    assert_eq!(
+        hits,
+        [("a.ts".into(), 2), ("b.ts".into(), 1), ("b.ts".into(), 3)]
+    );
+    assert_eq!(top(&bag_of_words("alpha"), &files, 0), []);
+    assert_eq!(top(&bag_of_words("alpha"), &files, 99).len(), 5);
+}
+
+#[test]
+fn one_file_left_out_is_one_file() {
+    let repo = shop();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), Duration::ZERO);
+    search.index(Some("libs/orders"), &mut |_, _| {}).unwrap();
+    let answer = search.search("order", None).unwrap();
+    assert!(
+        answer.ends_with("\n1 file not indexed yet: run `codeglance index`"),
+        "{answer}"
+    );
+    let nothing = repo.search(FakeEmbedder::new("other"), memory(), Duration::ZERO);
+    assert_eq!(
+        nothing.search("order", None).unwrap(),
+        "3 files not indexed yet: run `codeglance index`"
+    );
+}
+
+#[test]
+fn a_file_without_chunks_never_calls_the_model_and_counts_as_indexed() {
+    let repo = TempRepo::new();
+    repo.write("src/blank.ts", "\n\n").commit();
+    let embedder = FakeEmbedder::new("fake");
+    let search = repo.search(embedder.clone(), memory(), PLENTY);
+    let report = search.index(None, &mut |_, _| {}).unwrap();
+    assert_eq!((report.files, report.embedded, report.chunks), (1, 1, 0));
+    assert_eq!(embedder.calls(), 0);
+    let again = search.index(None, &mut |_, _| {}).unwrap();
+    assert_eq!(again.embedded, 0, "its empty entry is cached");
+}
+
+/// Returns one vector too few.
+struct Short;
+
+impl Embedder for Short {
+    fn id(&self) -> &str {
+        "short"
+    }
+    fn dims(&self) -> usize {
+        FAKE_DIMS
+    }
+    fn embed_code(&self, texts: &[&str]) -> anyhow::Result<Vec<Vec<f32>>> {
+        Ok(texts
+            .iter()
+            .skip(1)
+            .map(|text| bag_of_words(text))
+            .collect())
+    }
+    fn embed_query(&self, query: &str) -> anyhow::Result<Vec<f32>> {
+        Ok(bag_of_words(query))
+    }
+}
+
+fn index_with(embedder: Arc<dyn Embedder>) -> Index {
+    let outlines = Outlines::new(Box::new(MemoryCache::default()), Outliners::standard());
+    Index::new(outlines, memory(), embedder)
+}
+
+#[test]
+fn vectors_that_do_not_fit_the_chunks_are_an_error() {
+    let repo = shop();
+    let index = index_with(Arc::new(Short));
+    let error = index
+        .build(&repo.scan(), "libs/orders/src/orders.ts")
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("do not fit"), "{error:#}");
+}
+
+#[test]
+fn only_a_file_git_knows_is_looked_up() {
+    let repo = shop();
+    let index = index_with(FakeEmbedder::new("fake"));
+    assert_eq!(index.space(), "fake.chunks1");
+    assert!(index.cached(&repo.scan(), "libs/none.ts").is_err());
+    assert!(index.build(&repo.scan(), "../outside.ts").is_err());
+}
+
+#[test]
+fn equal_scores_in_one_file_go_by_line_whatever_the_chunk_order() {
+    let span = |start_line| Span {
+        start_line,
+        end_line: start_line,
+        kind: "function".into(),
+        name: "alpha".into(),
+    };
+    let alpha = bag_of_words("alpha");
+    let vectors = FileVectors::new(
+        FAKE_DIMS,
+        vec![span(9), span(2)],
+        &[alpha.clone(), alpha.clone()],
+    );
+    let files = vec![("a.ts".to_owned(), vectors.unwrap())];
+    let lines: Vec<usize> = top(&alpha, &files, 2)
+        .iter()
+        .map(|hit| hit.span.start_line)
+        .collect();
+    assert_eq!(lines, [2, 9]);
+}

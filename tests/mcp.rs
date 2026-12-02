@@ -1,7 +1,9 @@
 mod support;
 
+use codeglance::embed::MODEL_ENV;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 use support::TempRepo;
@@ -15,9 +17,15 @@ struct Client {
 }
 
 impl Client {
+    /// Without a model: the model this machine may have is not looked for.
     fn start(repo: &TempRepo) -> Client {
+        Client::with_model(repo, &repo.root().join("no-model.mlpackage"))
+    }
+
+    fn with_model(repo: &TempRepo, model: &Path) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_codeglance"))
             .arg("serve")
+            .env(MODEL_ENV, model)
             .current_dir(repo.root())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -52,6 +60,33 @@ impl Client {
                 return message;
             }
         }
+    }
+
+    /// The server's instructions.
+    fn initialize(&mut self) -> String {
+        let reply = self.request(
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "0"}
+            }),
+        );
+        self.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        reply["result"]["instructions"].as_str().unwrap().to_owned()
+    }
+
+    fn tool_names(&mut self, id: u64) -> Vec<String> {
+        let list = self.request(id, "tools/list", json!({}));
+        let mut names: Vec<String> = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
     }
 
     fn call(&mut self, id: u64, tool: &str, arguments: Value) -> (bool, String) {
@@ -177,6 +212,59 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
     assert!(failed);
     assert!(
         !client.call(9, "list_projects", json!({})).0,
+        "still serving"
+    );
+    client.finish();
+}
+
+#[test]
+fn without_a_model_search_code_is_not_listed() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let mut client = Client::start(&repo);
+    assert!(!client.initialize().contains("search_code"));
+    assert!(!client.tool_names(2).contains(&"search_code".to_owned()));
+    let reply = client.request(
+        3,
+        "tools/call",
+        json!({"name": "search_code", "arguments": {"query": "a"}}),
+    );
+    assert!(reply["error"].is_object(), "not served either: {reply}");
+    client.finish();
+}
+
+/// The model is loaded on the first search, so a broken one is listed and
+/// answers with a tool error, and the server goes on serving.
+#[cfg(target_os = "macos")]
+#[test]
+fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let model = tempfile::tempdir().unwrap();
+    let package = model.path().join("broken.mlpackage");
+    std::fs::create_dir(&package).unwrap();
+    std::fs::write(model.path().join("tokenizer.json"), "not a tokenizer").unwrap();
+    let mut client = Client::with_model(&repo, &package);
+    assert!(client.initialize().contains("search_code"));
+    assert_eq!(
+        client.tool_names(2),
+        [
+            "find_symbol",
+            "list_projects",
+            "map_file",
+            "map_project",
+            "search_code"
+        ]
+    );
+    let (failed, text) = client.call(3, "search_code", json!({"query": "a"}));
+    assert!(failed && text.contains("tokenizer.json"), "{text}");
+    let (failed, text) = client.call(4, "search_code", json!({"query": "a"}));
+    assert!(
+        failed && text.contains("tokenizer.json"),
+        "tried again: {text}"
+    );
+    assert!(
+        !client.call(5, "list_projects", json!({})).0,
         "still serving"
     );
     client.finish();

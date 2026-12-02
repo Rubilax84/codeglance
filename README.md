@@ -95,9 +95,47 @@ libs/orders/src/lib/order-line.ts:3  class  OrderLine
 apps/shop/src/cart.ts:40  method  orderAll  (in Cart)
 ```
 
+**search_code** `query`, optional `target` - code found by what it does,
+when the agent does not know a name (see [Semantic search](#semantic-search)).
+
 Languages: TypeScript (`.ts .mts .cts`, `.tsx`) and JavaScript
 (`.js .mjs .cjs .jsx`), through tree-sitter. Every other file shows its
 line count. A new language is one more `Outliner` in `src/outline`.
+
+## Semantic search
+
+"Where is the code that retries a failed upload?" `search_code` embeds the
+question with [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed)
+on the Apple Neural Engine and answers with the ten closest chunks:
+
+```
+search_code "save the order in the database"
+libs/orders/src/orders.service.ts:57-98  method  OrdersService.save  0.612
+libs/orders/src/order.repo.ts:12-30  function  insertOrder  0.587
+...
+```
+
+- **Set-up (macOS only):** make the Core ML model once with
+  [scripts/coreml/README.md](scripts/coreml/README.md). It lands in
+  `~/.cache/codeglance/`, where codeglance looks by default; elsewhere,
+  pass `--model <path to .mlpackage>` (or set `CODEGLANCE_MODEL`), with
+  `tokenizer.json` beside it or `--tokenizer <file>`. Without a model the
+  server does not list `search_code` at all; on other systems it builds
+  and runs without it.
+- **What is embedded:** every TypeScript and JavaScript file git knows, cut
+  along its outline: one chunk per top-level function, type and const, a
+  class as its header plus one chunk per method (with the class line for
+  context), a file without declarations as one chunk. A chunk is read up
+  to 4 KB; the model reads its first 512 tokens.
+- **The CLI:** `codeglance index [target]` embeds whatever is not embedded
+  yet (progress on stderr, then files, chunks and seconds);
+  `codeglance search <query> [--target <target>]` prints what the tool
+  answers. A search embeds missing files itself for up to 3 seconds, then
+  ends with `N files not indexed yet: run codeglance index`.
+- **The vectors** are kept like the outlines, by blob id and model, in
+  `.agent-cache/codeglance/vectors-v1/` as f16, and ranked by brute force
+  (no approximate index). The compiled model is kept beside the
+  `.mlpackage` as `.mlmodelc`. The question is never written anywhere.
 
 ## The cache
 
@@ -130,7 +168,7 @@ so every path goes through one guard:
   followed.
 - `git` is run with argument lists, never through a shell.
 - It writes only inside `.agent-cache/codeglance` (and the one
-  `.agent-cache/.gitignore`).
+  `.agent-cache/.gitignore`), and the compiled model beside the model.
 - It talks only over stdio.
 
 ## Limits
@@ -143,7 +181,8 @@ so every path goes through one guard:
 
 ## Roadmap
 
-- Semantic search over the same cache.
+- Semantic search for more languages: it embeds whatever an `Outliner`
+  reads.
 - Several repositories in one server (a product split over a few): the
   tools already read the repository through a `RepoSource`, so this is one
   source per root and an optional `repo` argument, with the content-keyed

@@ -5,11 +5,17 @@
 //! `repo` knows which files git knows and guards every path; `outline`
 //! turns source into symbols; `outlines` and `cache` make that cheap;
 //! `scope` and `nx` turn a target into files; `render` writes text;
-//! `tools` joins them for the CLI and the MCP `server`.
+//! `tools` joins them for the CLI and the MCP `server`. Semantic search:
+//! `chunk` cuts files along their outlines, `embed` turns chunks into
+//! vectors, `vectors` keeps them by blob id (through `store`, like the
+//! outlines), `index` makes or finds a file's vectors and `search` ranks them.
 
 pub mod cache;
+pub mod chunk;
+pub mod embed;
 pub mod find;
 pub mod hash;
+pub mod index;
 pub mod jsonc;
 pub mod nx;
 pub mod outline;
@@ -17,5 +23,8 @@ pub mod outlines;
 pub mod render;
 pub mod repo;
 pub mod scope;
+pub mod search;
 pub mod server;
+pub mod store;
 pub mod tools;
+pub mod vectors;

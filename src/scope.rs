@@ -1,7 +1,7 @@
 //! What a tool's `target` names: a project (by name or import alias), a
 //! directory, or one file.
 
-use crate::nx::Project;
+use crate::nx::{self, Project};
 use crate::repo::{Repo, Target};
 use anyhow::Result;
 
@@ -37,5 +37,21 @@ pub fn resolve(repo: &Repo, projects: &[Project], target: &str) -> Result<Scope>
     Ok(match repo.resolve(target)? {
         Target::File(path) => Scope::File(path),
         Target::Dir(dir) => Scope::Dir(dir),
+    })
+}
+
+/// The files `target` covers (the whole repository without one), as
+/// find_symbol and search_code look through them.
+pub fn paths(repo: &Repo, target: Option<&str>) -> Result<Vec<String>> {
+    let dir = match target {
+        Some(target) => resolve(repo, &nx::discover(repo), target)?.dir().to_owned(),
+        None => String::new(),
+    };
+    Ok(match repo.blob(&dir) {
+        Some(_) => vec![dir],
+        None => repo
+            .files_under(&dir)
+            .map(|(path, _)| path.to_owned())
+            .collect(),
     })
 }

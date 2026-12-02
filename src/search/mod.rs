@@ -1,0 +1,123 @@
+//! "Where is the code that does X": the question embedded, compared with
+//! every chunk of the scope by brute force (no approximate index: tens of
+//! thousands of chunks take milliseconds), the best chunks as line ranges.
+
+mod rank;
+
+pub use rank::{Hit, top};
+
+use crate::cache::FileCache;
+use crate::embed::Embedder;
+use crate::index::Index;
+use crate::outline::Outliners;
+use crate::outlines::Outlines;
+use crate::render;
+use crate::repo::{Repo, RepoSource, SingleRoot};
+use crate::scope;
+use crate::vectors::DiskVectors;
+use anyhow::{Result, bail};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// How many chunks an answer lists.
+pub const TOP: usize = 10;
+/// How long a search may spend embedding files nobody indexed yet; the
+/// rest are counted and `codeglance index` is suggested.
+pub const INLINE_BUDGET: Duration = Duration::from_secs(3);
+
+pub struct Search {
+    source: Box<dyn RepoSource>,
+    index: Index,
+    budget: Duration,
+}
+
+/// What `codeglance index` did.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct IndexReport {
+    pub files: usize,
+    /// Files embedded now; the others were cached.
+    pub embedded: usize,
+    pub chunks: usize,
+}
+
+impl Search {
+    pub fn new(source: Box<dyn RepoSource>, index: Index, budget: Duration) -> Search {
+        Search {
+            source,
+            index,
+            budget,
+        }
+    }
+
+    /// Search over `root` with both caches on disk.
+    pub fn standard(root: PathBuf, embedder: Arc<dyn Embedder>) -> Search {
+        let outlines = Outlines::new(Box::new(FileCache::new(&root)), Outliners::standard());
+        let index = Index::new(outlines, Arc::new(DiskVectors::new(&root)), embedder);
+        Search::new(Box::new(SingleRoot::new(root)), index, INLINE_BUDGET)
+    }
+
+    /// The budget starts once the question is embedded, so loading the
+    /// model on the first search does not use it up.
+    pub fn search(&self, query: &str, target: Option<&str>) -> Result<String> {
+        let query = query.trim();
+        if query.is_empty() {
+            bail!("say what the code you are looking for does");
+        }
+        let repo = self.source.scan()?;
+        let paths = self.paths(&repo, target)?;
+        let wanted = self.index.embed_query(query)?;
+        let started = Instant::now();
+        let mut files = Vec::new();
+        let mut missing = Vec::new();
+        for path in paths {
+            match self.index.cached(&repo, &path)? {
+                Some(vectors) => files.push((path, vectors)),
+                None => missing.push(path),
+            }
+        }
+        let mut unindexed = 0;
+        for path in missing {
+            if started.elapsed() < self.budget {
+                let vectors = self.index.build(&repo, &path)?;
+                files.push((path, vectors));
+            } else {
+                unindexed += 1;
+            }
+        }
+        Ok(render::search_hits(&top(&wanted, &files, TOP), unindexed))
+    }
+
+    /// Embeds every file of the scope that is not cached yet;
+    /// `progress(done, total)` after each file.
+    pub fn index(
+        &self,
+        target: Option<&str>,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<IndexReport> {
+        let repo = self.source.scan()?;
+        let paths = self.paths(&repo, target)?;
+        let mut report = IndexReport {
+            files: paths.len(),
+            ..IndexReport::default()
+        };
+        for (done, path) in paths.iter().enumerate() {
+            let vectors = match self.index.cached(&repo, path)? {
+                Some(vectors) => vectors,
+                None => {
+                    report.embedded += 1;
+                    self.index.build(&repo, path)?
+                }
+            };
+            report.chunks += vectors.spans().len();
+            progress(done + 1, paths.len());
+        }
+        Ok(report)
+    }
+
+    fn paths(&self, repo: &Repo, target: Option<&str>) -> Result<Vec<String>> {
+        let mut paths = scope::paths(repo, target)?;
+        paths.retain(|path| self.index.reads(path));
+        Ok(paths)
+    }
+}

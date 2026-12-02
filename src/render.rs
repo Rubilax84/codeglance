@@ -4,6 +4,7 @@ use crate::find::Definition;
 use crate::nx::Project;
 use crate::outline::{BINARY, LARGE, Outline, Symbol};
 use crate::scope::Scope;
+use crate::search::Hit;
 
 /// No answer is longer than this many lines plus one saying what is left.
 pub const MAX_LINES: usize = 400;
@@ -102,6 +103,30 @@ pub fn definitions(name: &str, found: &[Definition], total: usize) -> String {
         })
         .collect();
     capped(None, lines, total - found.len())
+}
+
+/// `path:start-end  kind  name  score`, then how many files were left out.
+pub fn search_hits(hits: &[Hit], unindexed: usize) -> String {
+    let mut lines: Vec<String> = hits
+        .iter()
+        .map(|hit| {
+            let span = &hit.span;
+            format!(
+                "{}:{}-{}{COLUMN_GAP}{}{COLUMN_GAP}{}{COLUMN_GAP}{:.3}",
+                hit.path, span.start_line, span.end_line, span.kind, span.name, hit.score
+            )
+        })
+        .collect();
+    if unindexed > 0 {
+        let files = if unindexed == 1 { "file" } else { "files" };
+        lines.push(format!(
+            "{unindexed} {files} not indexed yet: run `codeglance index`"
+        ));
+    }
+    if lines.is_empty() {
+        return "no TypeScript or JavaScript code to search here".to_owned();
+    }
+    lines.join("\n")
 }
 
 fn tree(symbol: &Symbol, depth: usize, lines: &mut Vec<String>) {

@@ -1,8 +1,10 @@
-//! The four tools over MCP on stdio. A failure is a tool error the model
-//! reads, never a crash of the server.
+//! The tools over MCP on stdio: the four structural ones always,
+//! search_code only when a model was found. A failure is a tool error the
+//! model reads, never a crash of the server.
 
+use crate::search::Search;
 use crate::tools::Tools;
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{
@@ -15,6 +17,9 @@ pub const SERVER_NAME: &str = "codeglance";
 const INSTRUCTIONS: &str = "Look at the shape of the code before reading it: list_projects, \
 map_project for a project or directory, map_file for one file's symbols with line ranges, \
 find_symbol for where something is defined. Then read only the lines you need.";
+const SEARCH_INSTRUCTIONS: &str = " When you do not know a name, search_code finds code by \
+what it does.";
+const SEARCH_TOOL: &str = "search_code";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapProjectArgs {
@@ -36,18 +41,33 @@ pub struct FindSymbolArgs {
     pub target: Option<String>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SearchCodeArgs {
+    /// What the code does, in plain words: "where orders are saved", "retry a failed upload".
+    pub query: String,
+    /// Optional: a project name, alias, directory or file to search in instead of the whole repository.
+    pub target: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct Server {
     tools: Arc<Tools>,
+    search: Option<Arc<Search>>,
     tool_router: ToolRouter<Self>,
 }
 
 #[tool_router]
 impl Server {
-    pub fn new(tools: Tools) -> Self {
+    /// Without `search` the search_code tool is not listed at all.
+    pub fn new(tools: Tools, search: Option<Search>) -> Self {
+        let mut tool_router = Self::tool_router();
+        if search.is_none() {
+            tool_router.remove_route(SEARCH_TOOL);
+        }
         Server {
             tools: Arc::new(tools),
-            tool_router: Self::tool_router(),
+            search: search.map(Arc::new),
+            tool_router,
         }
     }
 
@@ -78,6 +98,19 @@ impl Server {
     fn find_symbol(&self, Parameters(args): Parameters<FindSymbolArgs>) -> CallToolResult {
         reply(self.tools.find_symbol(&args.name, args.target.as_deref()))
     }
+
+    #[tool(
+        description = "Find code by what it does when you do not know its name: the 10 closest functions, methods and classes as path:start-end, kind, name and a similarity score. Then read only those lines."
+    )]
+    async fn search_code(&self, Parameters(args): Parameters<SearchCodeArgs>) -> CallToolResult {
+        let Some(search) = self.search.clone() else {
+            return reply(Err(anyhow!(crate::embed::SETUP)));
+        };
+        let answer =
+            tokio::task::spawn_blocking(move || search.search(&args.query, args.target.as_deref()))
+                .await;
+        reply(answer.unwrap_or_else(|_| Err(anyhow!("the search stopped unexpectedly"))))
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -85,7 +118,10 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(SERVER_NAME, env!("CARGO_PKG_VERSION")))
-            .with_instructions(INSTRUCTIONS)
+            .with_instructions(match self.search {
+                Some(_) => format!("{INSTRUCTIONS}{SEARCH_INSTRUCTIONS}"),
+                None => INSTRUCTIONS.to_owned(),
+            })
     }
 }
 
@@ -97,8 +133,8 @@ fn reply(answer: Result<String>) -> CallToolResult {
 }
 
 /// Serves until the client closes stdin.
-pub async fn serve(tools: Tools) -> Result<()> {
-    let service = Server::new(tools).serve(stdio()).await?;
+pub async fn serve(tools: Tools, search: Option<Search>) -> Result<()> {
+    let service = Server::new(tools, search).serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
 }

@@ -1,4 +1,5 @@
-//! The four questions codeglance answers, the same for the CLI and MCP.
+//! The four structural questions codeglance answers, the same for the CLI
+//! and MCP; semantic search is `search::Search`.
 //! Each call scans git again, so an edit made a second ago is seen.
 
 use crate::cache::FileCache;
@@ -67,20 +68,12 @@ impl Tools {
             bail!("give a name to look for");
         }
         let repo = self.scan()?;
-        let dir = match target {
-            Some(target) => scope::resolve(&repo, &nx::discover(&repo), target)?
-                .dir()
-                .to_owned(),
-            None => String::new(),
-        };
         let mut found = Vec::new();
-        let files = match repo.blob(&dir) {
-            Some(_) => vec![dir.as_str()],
-            None => repo.files_under(&dir).map(|(path, _)| path).collect(),
-        };
-        for path in files.into_iter().filter(|path| self.outlines.reads(path)) {
-            let outline = self.outlines.of(&repo, path)?;
-            found.extend(find::matches(name, path, &outline.symbols));
+        for path in scope::paths(&repo, target)? {
+            if self.outlines.reads(&path) {
+                let outline = self.outlines.of(&repo, &path)?;
+                found.extend(find::matches(name, &path, &outline.symbols));
+            }
         }
         let (kept, total) = find::rank(name, found);
         Ok(render::definitions(name, &kept, total))

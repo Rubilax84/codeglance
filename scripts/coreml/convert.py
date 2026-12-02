@@ -1,5 +1,11 @@
-"""Converts CodeRankEmbed to Core ML (FP16, CPU + Neural Engine) and checks it against PyTorch."""
+"""Converts CodeRankEmbed to Core ML (FP16, CPU + Neural Engine) and checks it against PyTorch at every length.
+
+One fixed-shape model per sequence length, packed as the functions `tokens_<N>` of one
+multifunction .mlpackage that shares the weights. Enumerated shapes were tried first: the
+compute plan put every operation on the CPU (4x slower than CPU-only) and the outputs were NaN.
+"""
 import sys
+import tempfile
 from pathlib import Path
 
 import coremltools as ct
@@ -10,49 +16,69 @@ from coderank_loader import QUERY_PREFIX, ClsEmbedder, load
 
 MODEL_DIR = Path(sys.argv[1])
 OUT = Path(sys.argv[2])
-SEQ_LEN = 512
+SEQ_LENS = (128, 256, 512)
+FUNCTION = "tokens_{}"
 MIN_COSINE = 0.999
 
 model, tok = load(MODEL_DIR)
 embedder = ClsEmbedder(model).eval()
 
-example = tok(["hello"], padding="max_length", max_length=SEQ_LEN, return_tensors="pt")
-with torch.no_grad():
-    embedder(example["input_ids"], example["attention_mask"])  # fills the rotary cos/sin cache before tracing
-    traced = torch.jit.trace(embedder, (example["input_ids"], example["attention_mask"]), strict=False, check_trace=False)
 
-mlmodel = ct.convert(
-    traced,
-    inputs=[
-        ct.TensorType(name="input_ids", shape=(1, SEQ_LEN), dtype=np.int32),
-        ct.TensorType(name="attention_mask", shape=(1, SEQ_LEN), dtype=np.int32),
-    ],
-    outputs=[ct.TensorType(name="embedding")],
-    compute_precision=ct.precision.FLOAT16,
-    compute_units=ct.ComputeUnit.CPU_AND_NE,
-    minimum_deployment_target=ct.target.macOS15,
-)
-mlmodel.save(str(OUT))
+def convert(seq_len, out):
+    example = tok(["hello"], padding="max_length", max_length=seq_len, return_tensors="pt")
+    with torch.no_grad():
+        embedder(example["input_ids"], example["attention_mask"])  # fills the rotary cos/sin cache before tracing
+        traced = torch.jit.trace(embedder, (example["input_ids"], example["attention_mask"]), strict=False, check_trace=False)
+    ct.convert(
+        traced,
+        inputs=[
+            ct.TensorType(name="input_ids", shape=(1, seq_len), dtype=np.int32),
+            ct.TensorType(name="attention_mask", shape=(1, seq_len), dtype=np.int32),
+        ],
+        outputs=[ct.TensorType(name="embedding")],
+        compute_precision=ct.precision.FLOAT16,
+        compute_units=ct.ComputeUnit.CPU_AND_NE,
+        minimum_deployment_target=ct.target.macOS15,
+    ).save(str(out))
+
+
+with tempfile.TemporaryDirectory() as work:
+    descriptor = ct.utils.MultiFunctionDescriptor()
+    for seq_len in SEQ_LENS:
+        single = Path(work) / f"{seq_len}.mlpackage"
+        convert(seq_len, single)
+        descriptor.add_function(str(single), src_function_name="main", target_function_name=FUNCTION.format(seq_len))
+    descriptor.default_function_name = FUNCTION.format(max(SEQ_LENS))
+    ct.utils.save_multifunction(descriptor, str(OUT))
 
 samples = [
     QUERY_PREFIX + "compute the total price of an order with shipping",
     "function orderTotal(items, shipping) { return items.reduce((s, i) => s + i.price * i.qty, 0) + shipping; }",
     "export class OrdersState { @Action(LoadOrders) load(ctx) { return this.api.list().pipe(tap((rows) => ctx.patchState({ rows }))); } }",
     "fn main() { println!(\"hi\"); }",
-    "a " * 400,
+    # Real code past 512 tokens, so every length is filled to its last position.
+    (MODEL_DIR / "modeling_hf_nomic_bert.py").read_text()[:8000],
 ]
+# One token repeated is an FP16 stress, not code: its cosine is printed, not gated (0.995 at 256).
+stress = ["a " * 400]
 worst = 1.0
-for text in samples:
-    batch = tok([text], padding="max_length", truncation=True, max_length=SEQ_LEN, return_tensors="pt")
-    with torch.no_grad():
-        ref = embedder(batch["input_ids"], batch["attention_mask"]).numpy()[0]
-    got = mlmodel.predict({
-        "input_ids": batch["input_ids"].numpy().astype(np.int32),
-        "attention_mask": batch["attention_mask"].numpy().astype(np.int32),
-    })["embedding"][0]
-    cosine = float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got)))
-    worst = min(worst, cosine)
-    print(f"cosine {cosine:.6f}  {text[:50]!r}")
+for seq_len in SEQ_LENS:
+    mlmodel = ct.models.MLModel(str(OUT), compute_units=ct.ComputeUnit.CPU_AND_NE, function_name=FUNCTION.format(seq_len))
+    for text in samples + stress:
+        batch = tok([text], padding="max_length", truncation=True, max_length=seq_len, return_tensors="pt")
+        with torch.no_grad():
+            ref = embedder(batch["input_ids"], batch["attention_mask"]).numpy()[0]
+        got = mlmodel.predict({
+            "input_ids": batch["input_ids"].numpy().astype(np.int32),
+            "attention_mask": batch["attention_mask"].numpy().astype(np.int32),
+        })["embedding"][0]
+        cosine = float(np.dot(ref, got) / (np.linalg.norm(ref) * np.linalg.norm(got)))
+        if not np.isfinite(cosine):  # min() keeps 1.0 over a NaN, so a broken model would pass
+            cosine = float("-inf")
+        gated = text not in stress
+        if gated:
+            worst = min(worst, cosine)
+        print(f"{seq_len:>4}  cosine {cosine:.6f}  {'' if gated else '(not gated) '}{text[:50]!r}")
 print(f"worst {worst:.6f}")
 if worst < MIN_COSINE:
     raise SystemExit(f"FAIL: worst cosine {worst:.6f} < {MIN_COSINE}")

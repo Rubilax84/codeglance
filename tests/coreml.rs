@@ -1,0 +1,125 @@
+//! The real model on this machine; skipped (with a note) when it is absent.
+#![cfg(target_os = "macos")]
+
+use codeglance::embed::{self, Embedder, ModelLocation};
+
+const ORDER_TOTAL: &str = "function orderTotal(items, shipping) {\n  return items.reduce((sum, item) => sum + item.price * item.qty, 0) + shipping;\n}";
+const PARSE_COLOR: &str = "function parseColor(hex) {\n  return { r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16) };\n}";
+
+fn real() -> Option<Box<dyn Embedder>> {
+    let found = ModelLocation::find(None, None).and_then(embed::open);
+    if found.is_none() {
+        eprintln!("skipped: no Core ML model here ({})", embed::SETUP);
+    }
+    found
+}
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+#[test]
+fn the_real_model_ranks_the_matching_snippet_first() {
+    let Some(embedder) = real() else { return };
+    let codes = embedder.embed_code(&[PARSE_COLOR, ORDER_TOTAL]).unwrap();
+    let query = embedder
+        .embed_query("compute the total price of an order with shipping")
+        .unwrap();
+    assert_eq!(query.len(), embedder.dims());
+    assert!((dot(&query, &query) - 1.0).abs() < 0.01, "unit length");
+    let (color, order) = (dot(&query, &codes[0]), dot(&query, &codes[1]));
+    assert!(order > color + 0.05, "order {order} vs color {color}");
+    let as_code = embedder
+        .embed_code(&["compute the total price of an order with shipping"])
+        .unwrap();
+    assert!(
+        dot(&query, &as_code[0]) < 0.99,
+        "a question is embedded with the model's query prefix"
+    );
+}
+
+#[test]
+fn every_input_length_runs_and_gives_a_unit_vector() {
+    let Some(embedder) = real() else { return };
+    let line = "const value = compute(alpha, beta, gamma, delta);\n";
+    let texts = [
+        line.repeat(2),
+        line.repeat(15),
+        line.repeat(30),
+        line.repeat(200),
+    ];
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    for vector in embedder.embed_code(&texts).unwrap() {
+        assert_eq!(vector.len(), embedder.dims());
+        assert!((dot(&vector, &vector) - 1.0).abs() < 0.01);
+    }
+}
+
+#[test]
+fn a_package_core_ml_cannot_compile_is_an_error_not_a_crash() {
+    let Some(real) = ModelLocation::find(None, None) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let package = dir.path().join("empty.mlpackage");
+    std::fs::create_dir(&package).unwrap();
+    let location = ModelLocation {
+        model: package,
+        tokenizer: real.tokenizer,
+    };
+    let error = embed::open(location).unwrap().embed_query("x").unwrap_err();
+    assert!(format!("{error:#}").contains("Core ML"), "{error:#}");
+}
+
+#[test]
+fn the_cli_indexes_then_searches_a_repository_with_the_real_model() {
+    use std::process::Command;
+    if real().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    };
+    git(&["init", "-q"]);
+    std::fs::write(
+        dir.path().join("order.ts"),
+        format!("export {ORDER_TOTAL}\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("color.ts"),
+        format!("export {PARSE_COLOR}\n"),
+    )
+    .unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "--no-verify", "-m", "fixture"]);
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(args)
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert!(run(&["index"]).starts_with("2 files, 2 chunks (2 files embedded now) in "));
+    let answer = run(&["search", "total price of an order with shipping"]);
+    assert!(
+        answer.starts_with("order.ts:1-3  function  orderTotal  0."),
+        "{answer}"
+    );
+}

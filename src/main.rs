@@ -1,18 +1,30 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use codeglance::cache::{FileCache, PRUNE_AGE};
+use codeglance::embed::{self, ModelLocation, SETUP};
 use codeglance::repo::Repo;
+use codeglance::search::Search;
+use codeglance::vectors::DiskVectors;
 use codeglance::{server, tools::Tools};
+use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
 
 /// The shape of a repository for an AI coding agent: projects, file maps,
-/// outlines and definitions, read through git.
+/// outlines and definitions, read through git; and code found by what it does.
 #[derive(Parser)]
 #[command(name = "codeglance", version, about)]
 struct Cli {
     /// The repository to look at (default: the one holding the current directory).
     #[arg(long, global = true, value_name = "DIR")]
     repo: Option<PathBuf>,
+    /// The Core ML embedding model (default: $CODEGLANCE_MODEL, then ~/.cache/codeglance/coreml/).
+    #[arg(long, global = true, value_name = "MLPACKAGE")]
+    model: Option<PathBuf>,
+    /// The model's tokenizer.json (default: beside the model, then ~/.cache/codeglance/models/).
+    #[arg(long, global = true, value_name = "FILE")]
+    tokenizer: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -34,6 +46,15 @@ enum Command {
         #[arg(long = "in", value_name = "TARGET")]
         target: Option<String>,
     },
+    /// Embed every file of the repository (or of a target) not embedded yet.
+    Index { target: Option<String> },
+    /// Find code by what it does.
+    Search {
+        query: String,
+        /// A project, alias, directory or file to search in.
+        #[arg(long, visible_alias = "in", value_name = "TARGET")]
+        target: Option<String>,
+    },
 }
 
 fn main() {
@@ -49,13 +70,19 @@ fn run(cli: Cli) -> Result<()> {
         None => std::env::current_dir()?,
     };
     let root = Repo::toplevel(&start)?;
+    let search = || {
+        ModelLocation::find(cli.model.clone(), cli.tokenizer.clone())
+            .and_then(embed::open)
+            .map(|embedder| Search::standard(root.clone(), Arc::from(embedder)))
+    };
     let answer = match cli.command {
         Command::Serve => {
             FileCache::new(&root).prune(PRUNE_AGE);
+            DiskVectors::new(&root).prune(PRUNE_AGE);
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            return runtime.block_on(server::serve(Tools::standard(root)));
+            return runtime.block_on(server::serve(Tools::standard(root.clone()), search()));
         }
         Command::Projects => Tools::standard(root).list_projects()?,
         Command::Map { target } => Tools::standard(root).map_project(&target)?,
@@ -63,7 +90,32 @@ fn run(cli: Cli) -> Result<()> {
         Command::Find { name, target } => {
             Tools::standard(root).find_symbol(&name, target.as_deref())?
         }
+        Command::Index { target } => index(&search().context(SETUP)?, target.as_deref())?,
+        Command::Search { query, target } => {
+            search().context(SETUP)?.search(&query, target.as_deref())?
+        }
     };
     println!("{answer}");
     Ok(())
+}
+
+/// Progress on stderr, about a hundred updates whatever the size.
+fn index(search: &Search, target: Option<&str>) -> Result<String> {
+    let started = Instant::now();
+    let mut stderr = std::io::stderr();
+    let mut progress = |done: usize, total: usize| {
+        if done == total || done.is_multiple_of((total / 100).max(1)) {
+            let _ = write!(stderr, "\rindexing {done}/{total} files");
+            let _ = stderr.flush();
+        }
+    };
+    let report = search.index(target, &mut progress)?;
+    eprintln!();
+    Ok(format!(
+        "{} files, {} chunks ({} files embedded now) in {:.1} s",
+        report.files,
+        report.chunks,
+        report.embedded,
+        started.elapsed().as_secs_f64()
+    ))
 }
