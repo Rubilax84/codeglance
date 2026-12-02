@@ -1,0 +1,113 @@
+//! The files git knows in one repository, and the only way to read them.
+
+mod git;
+mod guard;
+
+pub use guard::Target;
+
+use anyhow::{Context, Result, bail};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// How the content of a known file is identified.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Blob {
+    /// Unchanged since the index: git already holds its blob id.
+    Indexed(String),
+    /// Modified or untracked: it has to be read and hashed from disk.
+    Changed,
+}
+
+/// A snapshot of the files git tracks plus the untracked ones it does not
+/// ignore, taken when the repository is scanned.
+#[derive(Debug)]
+pub struct Repo {
+    root: PathBuf,
+    files: BTreeMap<String, Blob>,
+}
+
+impl Repo {
+    /// The top level of the repository that holds `start`.
+    pub fn toplevel(start: &Path) -> Result<PathBuf> {
+        git::toplevel(start)
+    }
+
+    /// The repository that holds `start`, scanned now.
+    pub fn discover(start: &Path) -> Result<Repo> {
+        Repo::scan(git::toplevel(start)?)
+    }
+
+    /// Lists the files of the repository whose top level is `root`.
+    pub fn scan(root: PathBuf) -> Result<Repo> {
+        let mut files = BTreeMap::new();
+        for entry in git::index_entries(&root)? {
+            let blob = match entry.stage {
+                0 => Blob::Indexed(entry.sha),
+                _ => Blob::Changed,
+            };
+            files.insert(entry.path, blob);
+        }
+        for change in git::worktree_changes(&root)? {
+            match change {
+                git::Change::Deleted(path) => {
+                    files.remove(&path);
+                }
+                git::Change::Modified(path) => {
+                    if let Some(blob) = files.get_mut(&path) {
+                        *blob = Blob::Changed;
+                    }
+                }
+                git::Change::Untracked(path) => {
+                    if is_regular_file(&root.join(&path)) {
+                        files.insert(path, Blob::Changed);
+                    }
+                }
+            }
+        }
+        Ok(Repo { root, files })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Every known path, sorted.
+    pub fn files(&self) -> impl Iterator<Item = (&str, &Blob)> {
+        self.files.iter().map(|(path, blob)| (path.as_str(), blob))
+    }
+
+    /// The known paths inside directory `dir` ("" is the whole repository).
+    pub fn files_under<'a>(&'a self, dir: &'a str) -> impl Iterator<Item = (&'a str, &'a Blob)> {
+        let prefix = match dir {
+            "" => String::new(),
+            _ => format!("{dir}/"),
+        };
+        self.files
+            .range(prefix.clone()..)
+            .take_while(move |(path, _)| path.starts_with(&prefix))
+            .map(|(path, blob)| (path.as_str(), blob))
+    }
+
+    pub fn blob(&self, path: &str) -> Option<&Blob> {
+        self.files.get(path)
+    }
+
+    /// The bytes of a known file. Anything git does not list is refused, so
+    /// an ignored secret or a path outside the root is never read.
+    pub fn read(&self, path: &str) -> Result<Vec<u8>> {
+        if !self.files.contains_key(path) {
+            bail!("`{path}` is not a file git knows here");
+        }
+        let full = self.root.join(path);
+        if !is_regular_file(&full) {
+            bail!("`{path}` is not a regular file");
+        }
+        fs::read(&full).with_context(|| format!("reading `{path}`"))
+    }
+}
+
+/// A symlink is never followed: it could point outside the root.
+fn is_regular_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
+}
