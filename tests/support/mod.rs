@@ -3,7 +3,7 @@
 use codeglance::cache::MemoryCache;
 use codeglance::outline::{Outliner, Outliners, Symbol};
 use codeglance::outlines::Outlines;
-use codeglance::repo::Repo;
+use codeglance::repo::{Repo, SingleRoot};
 use codeglance::tools::Tools;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,7 +60,10 @@ impl TempRepo {
     /// Tools on an in-memory cache, every language counted as it parses.
     pub fn tools(&self) -> (Tools, Arc<AtomicUsize>) {
         let parses = Arc::new(AtomicUsize::new(0));
-        let tools = Tools::new(self.root.clone(), counting_outlines(&parses));
+        let tools = Tools::new(
+            Box::new(SingleRoot::new(self.root.clone())),
+            counting_outlines(&parses),
+        );
         (tools, parses)
     }
 }

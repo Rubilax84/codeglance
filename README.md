@@ -143,7 +143,12 @@ so every path goes through one guard:
 
 ## Roadmap
 
-Semantic search over the same cache, later.
+- Semantic search over the same cache.
+- Several repositories in one server (a product split over a few): the
+  tools already read the repository through a `RepoSource`, so this is one
+  source per root and an optional `repo` argument, with the content-keyed
+  cache unchanged.
+- More languages: each is one more `Outliner`.
 
 ## License
 

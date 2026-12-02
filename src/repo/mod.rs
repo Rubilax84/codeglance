@@ -2,8 +2,10 @@
 
 mod git;
 mod guard;
+mod source;
 
 pub use guard::Target;
+pub use source::{RepoSource, SingleRoot};
 
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;

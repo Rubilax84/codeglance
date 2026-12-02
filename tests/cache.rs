@@ -3,6 +3,7 @@ mod support;
 use codeglance::cache::{CACHE_DIR, FileCache, OutlineCache, PRUNE_AGE, TOOL_DIR};
 use codeglance::outline::{Outline, Outliners};
 use codeglance::outlines::Outlines;
+use codeglance::repo::SingleRoot;
 use codeglance::tools::Tools;
 use std::fs::{self, File};
 use std::sync::Arc;
@@ -53,9 +54,12 @@ fn the_disk_cache_is_not_shared_between_runs() {
             Box::new(FileCache::new(repo.root())),
             counting_parsers(parses),
         );
-        Tools::new(repo.root().to_path_buf(), outlines)
-            .map_file("a.ts")
-            .unwrap()
+        Tools::new(
+            Box::new(SingleRoot::new(repo.root().to_path_buf())),
+            outlines,
+        )
+        .map_file("a.ts")
+        .unwrap()
     };
     let first = Arc::new(AtomicUsize::new(0));
     let second = Arc::new(AtomicUsize::new(0));

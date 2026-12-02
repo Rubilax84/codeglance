@@ -7,25 +7,26 @@ use crate::nx;
 use crate::outline::Outliners;
 use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
-use crate::repo::{Repo, Target};
+use crate::repo::{Repo, RepoSource, SingleRoot, Target};
 use crate::scope::{self, Scope};
 use anyhow::{Result, bail};
 use std::path::PathBuf;
 
 pub struct Tools {
-    root: PathBuf,
+    source: Box<dyn RepoSource>,
     outlines: Outlines,
 }
 
 impl Tools {
-    pub fn new(root: PathBuf, outlines: Outlines) -> Tools {
-        Tools { root, outlines }
+    pub fn new(source: Box<dyn RepoSource>, outlines: Outlines) -> Tools {
+        Tools { source, outlines }
     }
 
     /// The tools for `root` with the cache on disk and every language.
     pub fn standard(root: PathBuf) -> Tools {
         let cache = FileCache::new(&root);
-        Tools::new(root, Outlines::new(Box::new(cache), Outliners::standard()))
+        let outlines = Outlines::new(Box::new(cache), Outliners::standard());
+        Tools::new(Box::new(SingleRoot::new(root)), outlines)
     }
 
     pub fn list_projects(&self) -> Result<String> {
@@ -86,6 +87,6 @@ impl Tools {
     }
 
     fn scan(&self) -> Result<Repo> {
-        Repo::scan(self.root.clone())
+        self.source.scan()
     }
 }
