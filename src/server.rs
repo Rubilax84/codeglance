@@ -14,11 +14,14 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 pub const SERVER_NAME: &str = "codeglance";
-const INSTRUCTIONS: &str = "Look at the shape of the code before reading it: list_projects, \
-map_project for a project or directory, map_file for one file's symbols with line ranges, \
-find_symbol for where something is defined. Then read only the lines you need.";
-const SEARCH_INSTRUCTIONS: &str = " When you do not know a name, search_code finds code by \
-what it does.";
+const INSTRUCTIONS: &str = "Use these tools before Read and Grep: their answers come from a \
+cache and cost a small part of the tokens. Before reading a source file longer than about 150 \
+lines, call map_file and then Read only the line range you need. To find where a function, \
+class, type or constant is defined, call find_symbol instead of Grep. To see what a directory or \
+project holds, call map_project instead of listing and opening files; list_projects names the \
+projects of a monorepo. Grep stays the tool for text and for every place something is used.";
+const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
+the code does before guessing names with Grep.";
 const SEARCH_TOOL: &str = "search_code";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
