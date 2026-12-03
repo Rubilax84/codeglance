@@ -384,3 +384,30 @@ fn nothing_to_keep_creates_nothing() {
     assert!(!dir.path().join("empty").exists());
     assert!(!dir.path().join("short").exists());
 }
+
+#[test]
+fn warming_embeds_what_a_later_search_would_wait_for() {
+    let session = Session::new(&story());
+    let embedder = MarkEmbedder::new();
+    let entries = codeglance::transcript::entries(&std::fs::read_to_string(&session.file).unwrap());
+    session
+        .recall(Some(embedder.clone()), Duration::ZERO)
+        .warm("5e551on", &entries);
+    assert_eq!(embedder.texts(), 0, "no time, nothing embedded");
+    session.recall(None, ENOUGH).warm("5e551on", &entries);
+    assert!(!session.sessions().exists(), "no model, nothing written");
+    session
+        .recall(Some(embedder.clone()), ENOUGH)
+        .warm("5e551on", &entries);
+    assert_eq!(embedder.texts(), 4);
+    let answer = session
+        .recall(Some(embedder.clone()), Duration::ZERO)
+        .search(&session.file, "meaning", 10)
+        .unwrap();
+    assert_eq!(
+        numbers(&answer),
+        ["#4"],
+        "by meaning, with no time left to embed: {answer}"
+    );
+    assert_eq!(embedder.texts(), 4);
+}

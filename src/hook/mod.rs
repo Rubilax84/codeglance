@@ -1,28 +1,34 @@
 //! Claude Code hooks, one command for all of them: `codeglance hook` reads
 //! the event on stdin and answers by its name. `read_guard` sends an agent
-//! to the outline instead of reading a long file whole; `keep_summary`
-//! keeps a compaction's summary, and `after_compact`, run next, puts back
-//! from it what the compaction dropped from the context.
+//! to the outline instead of reading a long file whole. After a
+//! compaction, in the order Claude Code runs them: `after_compact` says
+//! how to search the session, `keep_summary` keeps the new summary, and
+//! `put_back`, at the next prompt or tool call, puts back from it what the
+//! compaction dropped from the context.
 
 mod after_compact;
 mod keep_summary;
+mod put_back;
 mod read_guard;
 
-pub use after_compact::{AfterCompact, context_output};
+pub use after_compact::AfterCompact;
 pub use keep_summary::KeepSummary;
+pub use put_back::PutBack;
 pub use read_guard::{LONG_FILE_LINES, ReadGuard, refusal_output};
 
 use crate::embed::Embedder;
 use crate::recall::{Recall, sessions_dir};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
 const PRE_TOOL_USE: &str = "PreToolUse";
 const POST_COMPACT: &str = "PostCompact";
 const SESSION_START: &str = "SessionStart";
-/// How long the hook after a compaction may embed entries, so the searches
-/// after it find them embedded; the hook's own timeout must be longer.
+const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
+const POST_TOOL_USE: &str = "PostToolUse";
+/// How long the hooks after a compaction may embed entries, so the searches
+/// after them find them embedded; their own timeouts must be longer.
 pub const AFTER_COMPACT_BUDGET: Duration = Duration::from_secs(20);
 
 /// The hook's answer to `event`, or `None` to let it go as it would.
@@ -41,7 +47,22 @@ pub fn answer(
         }
         SESSION_START => AfterCompact::new(Recall::standard(embedder(), AFTER_COMPACT_BUDGET))
             .context(event)
-            .map(|text| context_output(&text)),
+            .map(|text| context_output(SESSION_START, &text)),
+        name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
+            PutBack::due(event, &sessions_dir().unwrap_or_default())?
+                .context(&Recall::standard(embedder(), AFTER_COMPACT_BUDGET))
+                .map(|text| context_output(name, &text))
+        }
         _ => None,
     }
+}
+
+/// The hook's answer on stdout that adds `text` to the context.
+pub fn context_output(event: &str, text: &str) -> Value {
+    json!({
+        "hookSpecificOutput": {
+            "hookEventName": event,
+            "additionalContext": text,
+        }
+    })
 }

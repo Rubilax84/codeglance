@@ -136,17 +136,6 @@ impl Reader {
     }
 }
 
-/// The summary written by the latest compaction, if the session has had one.
-pub fn latest_summary(jsonl: &str) -> Option<String> {
-    jsonl
-        .lines()
-        .rev()
-        .filter(|line| line.contains(COMPACT_SUMMARY_KEY))
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|event| event[COMPACT_SUMMARY_KEY] == true)
-        .find_map(|event| content_text(&event["message"]["content"]))
-}
-
 /// `path` canonical, when it is a transcript: a `.jsonl` file under a
 /// Claude Code configuration's `projects/` directory. A recall reads only
 /// that, whatever path a model or a hook hands it.
@@ -220,9 +209,4 @@ fn result_text(content: &Value) -> String {
             .join("\n"),
         _ => String::new(),
     }
-}
-
-fn content_text(content: &Value) -> Option<String> {
-    let text = result_text(content);
-    (!text.trim().is_empty()).then_some(text)
 }

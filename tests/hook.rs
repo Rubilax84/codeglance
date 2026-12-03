@@ -295,27 +295,45 @@ fn compact_event(transcript: &Path, source: &str) -> Value {
     json!({"hook_event_name": "SessionStart", "source": source, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
 }
 
-fn added_context(out: &str) -> String {
+fn post_compact(transcript: &Path, summary: &str) -> Value {
+    json!({"hook_event_name": "PostCompact", "trigger": "manual", "compact_summary": summary, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
+}
+
+fn prompt(transcript: &Path) -> Value {
+    json!({"hook_event_name": "UserPromptSubmit", "prompt": "go on", "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
+}
+
+fn tool_done(transcript: &Path) -> Value {
+    json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {}, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
+}
+
+fn kept_summary(home: &Path) -> std::path::PathBuf {
+    home.join(".cache/codeglance/sessions/5e551on/summary.txt")
+}
+
+/// The context `out` adds, answering the event named `event`.
+fn added_context(out: &str, event: &str) -> String {
     let answer: Value = serde_json::from_str(out).unwrap();
-    assert_eq!(
-        answer["hookSpecificOutput"]["hookEventName"],
-        "SessionStart"
-    );
+    assert_eq!(answer["hookSpecificOutput"]["hookEventName"], event);
     answer["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap()
         .to_owned()
 }
 
+/// The summary of the compaction before, still the transcript's last when
+/// the hooks of the next one run.
+const BEFORE: &str = "1. Earlier:\n x\n2. Current Work:\n the weather\n3. Next Step:\n the weather";
+const NOW: &str = "1. Primary Request:\n   the weather\n2. Current Work:\n   cloning the backend for review\n3. Next Step:\n   run the review in /tmp/review-clone";
+
 #[test]
-fn after_a_compaction_the_entries_the_work_in_flight_needs_come_back() {
+fn after_a_compaction_the_start_says_how_to_search_and_puts_back_nothing() {
     let home = tempfile::tempdir().unwrap();
-    let summary = "1. Primary Request:\n   the weather\n2. Current Work:\n   cloning the backend for review\n3. Next Step:\n   run the review in /tmp/review-clone";
-    let transcript = compacted_session(home.path(), Some(summary));
-    let context = added_context(&hook_at_home(
-        &compact_event(&transcript, "compact"),
-        home.path(),
-    ));
+    let transcript = compacted_session(home.path(), Some(BEFORE));
+    let context = added_context(
+        &hook_at_home(&compact_event(&transcript, "compact"), home.path()),
+        "SessionStart",
+    );
     let path = std::fs::canonicalize(&transcript).unwrap();
     assert!(
         context.contains(&format!("the whole session is in {}", path.display())),
@@ -325,6 +343,41 @@ fn after_a_compaction_the_entries_the_work_in_flight_needs_come_back() {
         "codeglance recall \"<what you need>\" --transcript {}",
         path.display()
     )));
+    assert!(
+        !context.contains("#") && !context.contains("weather"),
+        "no entries from the summary before: {context}"
+    );
+}
+
+/// What Claude Code does: SessionStart, then PostCompact with the new
+/// summary, both while the transcript still ends with the summary before;
+/// then the user's next prompt.
+#[test]
+fn the_new_summary_is_asked_about_at_the_next_prompt_once() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), Some(BEFORE));
+    hook_at_home(&compact_event(&transcript, "compact"), home.path());
+    assert_eq!(
+        hook_at_home(&post_compact(&transcript, NOW), home.path()),
+        "",
+        "PostCompact answers nothing"
+    );
+    assert_eq!(
+        std::fs::read_to_string(kept_summary(home.path())).unwrap(),
+        NOW
+    );
+    let context = added_context(
+        &hook_at_home(&prompt(&transcript), home.path()),
+        "UserPromptSubmit",
+    );
+    let path = std::fs::canonicalize(&transcript).unwrap();
+    assert!(
+        context.contains(&format!(
+            "`codeglance recall --show <number> --transcript {}`",
+            path.display()
+        )),
+        "{context}"
+    );
     assert!(
         context.contains("#2  2026-12-03 09:01  Bash\ncommand: git clone --no-hardlinks"),
         "{context}"
@@ -336,23 +389,92 @@ fn after_a_compaction_the_entries_the_work_in_flight_needs_come_back() {
     );
     assert!(
         !context.contains("the weather"),
-        "the first section is not asked about: {context}"
+        "neither the first section nor the summary before is asked about: {context}"
     );
+    assert!(!kept_summary(home.path()).exists(), "taken");
+    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "", "once");
+    assert_eq!(hook_at_home(&tool_done(&transcript), home.path()), "");
+}
+
+/// A compaction in the middle of the work: the next thing to happen is a
+/// tool call, not a prompt.
+#[test]
+fn after_a_compaction_mid_turn_the_first_tool_call_puts_back() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), Some(BEFORE));
+    hook_at_home(&post_compact(&transcript, NOW), home.path());
+    let context = added_context(
+        &hook_at_home(&tool_done(&transcript), home.path()),
+        "PostToolUse",
+    );
+    assert!(context.contains("command: git clone"), "{context}");
+    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "");
 }
 
 #[test]
-fn without_a_summary_only_the_way_to_search_comes_back() {
+fn a_subagent_or_a_file_that_is_no_transcript_leaves_the_summary_for_the_session() {
     let home = tempfile::tempdir().unwrap();
     let transcript = compacted_session(home.path(), None);
-    let context = added_context(&hook_at_home(
-        &compact_event(&transcript, "compact"),
+    hook_at_home(&post_compact(&transcript, NOW), home.path());
+    let mut subagent = tool_done(&transcript);
+    subagent["agent_id"] = json!("a1b2");
+    subagent["agent_type"] = json!("Explore");
+    assert_eq!(hook_at_home(&subagent, home.path()), "");
+    let outside = home.path().join("elsewhere");
+    std::fs::create_dir_all(&outside).unwrap();
+    let stray = outside.join("5e551on.jsonl");
+    std::fs::copy(&transcript, &stray).unwrap();
+    assert_eq!(hook_at_home(&prompt(&stray), home.path()), "");
+    let no_path = json!({"hook_event_name": "UserPromptSubmit", "prompt": "x"});
+    assert_eq!(hook_at_home(&no_path, home.path()), "");
+    assert!(kept_summary(home.path()).exists(), "still kept");
+    assert!(hook_at_home(&prompt(&transcript), home.path()).contains("git clone"));
+}
+
+#[test]
+fn without_a_kept_summary_a_prompt_or_a_tool_call_adds_and_writes_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), Some(NOW));
+    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "");
+    assert_eq!(hook_at_home(&tool_done(&transcript), home.path()), "");
+    assert!(!home.path().join(".cache").exists());
+}
+
+#[test]
+fn a_summary_no_entry_matches_adds_nothing_and_is_used_up() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), None);
+    hook_at_home(
+        &post_compact(&transcript, "2. Work:\n zzzq\n3. Next:\n qqqz"),
         home.path(),
-    ));
-    assert!(context.contains("codeglance recall"));
-    assert!(
-        !context.contains("closest to the work in flight"),
-        "{context}"
     );
+    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "");
+    assert!(!kept_summary(home.path()).exists());
+}
+
+#[test]
+fn an_empty_summary_leaves_none_kept() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), None);
+    hook_at_home(&post_compact(&transcript, NOW), home.path());
+    hook_at_home(&post_compact(&transcript, ""), home.path());
+    assert!(!kept_summary(home.path()).exists());
+    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "");
+}
+
+#[test]
+fn a_summary_for_a_file_that_is_no_transcript_is_not_kept() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), None);
+    let stray = home.path().join("stray.jsonl");
+    std::fs::copy(&transcript, &stray).unwrap();
+    assert_eq!(
+        hook_at_home(&post_compact(&stray, "2. Work:\n x"), home.path()),
+        ""
+    );
+    let no_path = json!({"hook_event_name": "PostCompact", "compact_summary": "2. Work:\n x"});
+    assert_eq!(hook_at_home(&no_path, home.path()), "");
+    assert!(!home.path().join(".cache").exists(), "nothing written");
 }
 
 #[test]
@@ -381,19 +503,25 @@ fn what_comes_back_stays_within_its_budget() {
     let home = tempfile::tempdir().unwrap();
     let slug = home.path().join(".claude/projects/-repo");
     std::fs::create_dir_all(&slug).unwrap();
-    let mut lines: Vec<Value> = (0..40)
+    let lines: Vec<Value> = (0..40)
         .map(|n| json!({"type": "user", "timestamp": "2026-12-03T09:00:00Z", "message": {"content": format!("deploy step {n} {}", "detail ".repeat(200))}}))
         .collect();
-    lines.push(json!({"type": "user", "isCompactSummary": true, "message": {"content": "1. Work:\n deploy step detail\n2. Next:\n deploy detail"}}));
-    let transcript = slug.join("big.jsonl");
+    let transcript = slug.join("5e551on.jsonl");
     let text: Vec<String> = lines.iter().map(Value::to_string).collect();
     std::fs::write(&transcript, text.join("\n")).unwrap();
-    let context = added_context(&hook_at_home(
-        &compact_event(&transcript, "compact"),
+    hook_at_home(
+        &post_compact(
+            &transcript,
+            "1. Work:\n deploy step detail\n2. Next:\n deploy detail",
+        ),
         home.path(),
-    ));
-    let pointer = context.find("The entries closest").unwrap();
-    let entries = context[pointer..].chars().count();
+    );
+    let context = added_context(
+        &hook_at_home(&prompt(&transcript), home.path()),
+        "UserPromptSubmit",
+    );
+    let first = context.find("\n\n#").unwrap();
+    let entries = context[first..].chars().count();
     assert!(entries <= 4100, "{entries} characters of entries");
     assert!(
         context.matches("more characters").count() >= 1,
@@ -417,82 +545,4 @@ fn the_hook_after_a_compaction_prunes_old_sessions() {
     let transcript = compacted_session(home.path(), None);
     hook_at_home(&compact_event(&transcript, "compact"), home.path());
     assert!(!old.exists());
-}
-
-fn post_compact(transcript: &Path, summary: &str) -> Value {
-    json!({"hook_event_name": "PostCompact", "trigger": "manual", "compact_summary": summary, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
-}
-
-fn kept_summary(home: &Path) -> std::path::PathBuf {
-    home.join(".cache/codeglance/sessions/5e551on/summary.txt")
-}
-
-/// What Claude Code does: PostCompact with the new summary, then
-/// SessionStart, both while the transcript still ends with the summary of
-/// the compaction before.
-#[test]
-fn the_summary_kept_after_a_compaction_is_asked_about_not_the_one_before() {
-    let home = tempfile::tempdir().unwrap();
-    let before = "1. Earlier:\n x\n2. Current Work:\n the weather\n3. Next Step:\n the weather";
-    let transcript = compacted_session(home.path(), Some(before));
-    let now = "2. Current Work:\n cloning the backend for review\n3. Next Step:\n run the review in /tmp/review-clone";
-    assert_eq!(
-        hook_at_home(&post_compact(&transcript, now), home.path()),
-        "",
-        "PostCompact answers nothing"
-    );
-    assert_eq!(
-        std::fs::read_to_string(kept_summary(home.path())).unwrap(),
-        now
-    );
-    let context = added_context(&hook_at_home(
-        &compact_event(&transcript, "compact"),
-        home.path(),
-    ));
-    assert!(
-        context.contains("command: git clone --no-hardlinks"),
-        "{context}"
-    );
-    assert!(!context.contains("the weather"), "{context}");
-    assert!(!kept_summary(home.path()).exists(), "taken");
-    let again = added_context(&hook_at_home(
-        &compact_event(&transcript, "compact"),
-        home.path(),
-    ));
-    assert!(
-        again.contains("Unrelated: the weather"),
-        "once taken, the transcript's own summary: {again}"
-    );
-}
-
-#[test]
-fn an_empty_summary_leaves_none_kept() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), Some("2. Current Work:\n the weather"));
-    hook_at_home(
-        &post_compact(&transcript, "2. Current Work:\n git clone"),
-        home.path(),
-    );
-    hook_at_home(&post_compact(&transcript, ""), home.path());
-    assert!(!kept_summary(home.path()).exists());
-    let context = added_context(&hook_at_home(
-        &compact_event(&transcript, "compact"),
-        home.path(),
-    ));
-    assert!(context.contains("Unrelated: the weather"), "{context}");
-}
-
-#[test]
-fn a_summary_for_a_file_that_is_no_transcript_is_not_kept() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), None);
-    let stray = home.path().join("stray.jsonl");
-    std::fs::copy(&transcript, &stray).unwrap();
-    assert_eq!(
-        hook_at_home(&post_compact(&stray, "2. Work:\n x"), home.path()),
-        ""
-    );
-    let no_path = json!({"hook_event_name": "PostCompact", "compact_summary": "2. Work:\n x"});
-    assert_eq!(hook_at_home(&no_path, home.path()), "");
-    assert!(!home.path().join(".cache").exists(), "nothing written");
 }

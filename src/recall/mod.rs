@@ -104,7 +104,7 @@ impl Recall {
         query: &str,
         limit: usize,
     ) -> Vec<&'a Entry> {
-        let texts: Vec<&str> = entries.iter().map(|entry| indexed(&entry.text)).collect();
+        let texts = indexed_texts(entries);
         let bags: Vec<Bag> = texts.iter().map(|text| Bag::of_text(text)).collect();
         let words = scores(&query_terms(query), &bags);
         let dense = self.dense(session, &texts, query);
@@ -124,6 +124,15 @@ impl Recall {
         order.into_iter().take(limit).map(|i| &entries[i]).collect()
     }
 
+    /// Embeds, within the budget, the entries of the session not embedded
+    /// yet, so that a search after it, given less time, ranks them by
+    /// meaning too. Nothing without a model.
+    pub fn warm(&self, session: &str, entries: &[Entry]) {
+        if let Some(embedder) = &self.embedder {
+            self.embedded(embedder.as_ref(), session, &indexed_texts(entries));
+        }
+    }
+
     /// The cosine of every text with the query. All zero - words alone
     /// rank - without a model, when it fails, or while any text is not
     /// embedded yet: the cosines of a part of the session would outrank the
@@ -136,14 +145,26 @@ impl Recall {
         let Ok(wanted) = embedder.embed_query(query) else {
             return none();
         };
-        let store = SessionVectors::new(&self.sessions, session, embedder.id(), embedder.dims());
-        let mut known = store.load();
-        self.embed_missing(embedder.as_ref(), &store, &mut known, texts);
+        let known = self.embedded(embedder.as_ref(), session, texts);
         texts
             .iter()
             .map(|text| known.get(&vectors::key(text)).map(|v| dot(&wanted, v)))
             .collect::<Option<Vec<f32>>>()
             .unwrap_or_else(none)
+    }
+
+    /// The vectors kept for the session, with the texts they lack embedded
+    /// as far as the budget goes.
+    fn embedded(
+        &self,
+        embedder: &dyn Embedder,
+        session: &str,
+        texts: &[&str],
+    ) -> HashMap<Key, Vec<f32>> {
+        let store = SessionVectors::new(&self.sessions, session, embedder.id(), embedder.dims());
+        let mut known = store.load();
+        self.embed_missing(embedder, &store, &mut known, texts);
+        known
     }
 
     /// Embeds the texts `known` lacks, in batches, until the budget is
@@ -194,6 +215,10 @@ pub fn session_name(path: &Path) -> String {
     path.file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+fn indexed_texts(entries: &[Entry]) -> Vec<&str> {
+    entries.iter().map(|entry| indexed(&entry.text)).collect()
 }
 
 /// The start of `text` that is searched, cut at a character boundary.

@@ -277,35 +277,49 @@ seconds, in batches of 16, and keeps the vectors.
 ```json
 {
   "hooks": {
-    "PostCompact": [
-      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
-    ],
     "SessionStart": [
       {
         "matcher": "compact",
         "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 60 }]
       }
+    ],
+    "PostCompact": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 30 }] }
+    ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 30 }] }
     ]
   }
 }
 ```
 
-The same `codeglance hook` answers both. Claude Code runs `PostCompact`,
-then `SessionStart`, and writes the new summary to the transcript only after
-both, so on `PostCompact` the hook keeps the summary it is handed (in the
-session's folder, 0600, until the next hook takes it) and on `SessionStart`
-it reads that one. Without the `PostCompact` entry it falls back on the
-transcript's last summary, which at that moment is the compaction before.
+The same `codeglance hook` answers all four, in the order Claude Code runs
+them after a compaction:
 
-On `SessionStart` it takes the summary's last two sections (what was being
-done and what comes next; a heading is an unindented `#` or `N.` line),
-finds the three entries closest to each and adds them to the new
-context, cut to 600 characters each, about a thousand tokens in all, with
-the two commands above and the transcript's path. It embeds for up to 20
-seconds first, so the searches after it find the session embedded; the
-hook's timeout must be longer. On a session of a thousand entries the first
-embedding took 18 s on an M-series Mac, later ones only the new entries.
-Any other start, a transcript it may not read or a failure adds nothing.
+1. `SessionStart` (`compact`) adds the transcript's path and the two
+   commands above to the new context. It cannot add entries: it runs before
+   the new summary is handed to anyone, and the summary reaches the
+   transcript later still, so the one it could read is the compaction
+   before. It embeds the session meanwhile, for up to 20 seconds, while the
+   compaction is waited for anyway; on a session of a thousand entries the
+   first embedding took 18 s on an M-series Mac, later ones only the new
+   entries.
+2. `PostCompact` keeps the summary it is handed, in the session's folder
+   (0600), and answers nothing: what it prints reaches the user, not the
+   model.
+3. The first `UserPromptSubmit` or `PostToolUse` after it, whichever comes
+   first (a compaction in the middle of the work goes on with a tool call),
+   takes that summary and adds to the context the entries closest to its
+   last two sections (what was being done and what comes next; a heading is
+   an unindented `#` or `N.` line): three each, cut to 600 characters, about
+   a thousand tokens in all. A subagent's tool call is skipped.
+
+On every other prompt and tool call the hook only finds no summary kept and
+exits, in under 10 ms. Any other start, a transcript it may not read or a
+failure adds nothing.
 
 ## The cache
 
@@ -345,7 +359,7 @@ so every path goes through one guard:
   `~/.cache/codeglance/sessions/<session>/`, created 0700, and remove a
   session's folder 30 days after it was last written. The one text kept
   there is a compaction's summary, 0600, from the `PostCompact` hook until
-  the `SessionStart` one right after it takes and deletes it.
+  the next prompt or tool call takes and deletes it.
 - It talks only over stdio.
 
 ## Limits

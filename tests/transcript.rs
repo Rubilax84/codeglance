@@ -1,4 +1,4 @@
-use codeglance::transcript::{Entry, EntryKind, allowed, entries, latest_summary};
+use codeglance::transcript::{Entry, EntryKind, allowed, entries};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -96,18 +96,6 @@ fn summaries_subagents_recalls_noise_and_broken_lines_are_left_out() {
     let texts: Vec<&str> = found.iter().map(|entry| entry.text.as_str()).collect();
     assert_eq!(texts, ["command: grep recall notes.md", "kept"]);
     assert_eq!(found[1].number, 2, "numbered after what is left out");
-}
-
-#[test]
-fn the_latest_summary_is_the_last_compaction() {
-    let summary = |text: &str| json!({"type": "user", "isCompactSummary": true, "message": {"content": text}});
-    assert_eq!(latest_summary(&jsonl(&[user(json!("hi"))])), None);
-    let lines = jsonl(&[
-        summary("first"),
-        json!({"type": "user", "isCompactSummary": true, "message": {"content": [{"type": "text", "text": "second"}]}}),
-        user(json!("isCompactSummary in words only")),
-    ]);
-    assert_eq!(latest_summary(&lines).as_deref(), Some("second"));
 }
 
 /// A `<config>/projects/<slug>/` tree with one transcript in it.
