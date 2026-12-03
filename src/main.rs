@@ -51,6 +51,13 @@ enum Command {
         #[arg(long = "in", value_name = "TARGET")]
         target: Option<String>,
     },
+    /// The source of a definition: its name, or Class.method.
+    Read {
+        name: String,
+        /// A project, alias or directory to search in.
+        #[arg(long = "in", value_name = "TARGET")]
+        target: Option<String>,
+    },
     /// Embed every file of the repository (or of a target) not embedded yet.
     Index { target: Option<String> },
     /// Find code by what it does.
@@ -231,6 +238,9 @@ fn run(cli: Cli) -> Result<()> {
         Command::File { path } => Tools::standard(&root).map_file(&path)?,
         Command::Find { name, target } => {
             Tools::standard(&root).find_symbol(&name, target.as_deref())?
+        }
+        Command::Read { name, target } => {
+            Tools::standard(&root).read_symbol(&name, target.as_deref())?
         }
         Command::Index { target } => index(&search().context(SETUP)?, target.as_deref())?,
         Command::Search { query, target } => {

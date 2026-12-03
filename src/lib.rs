@@ -5,6 +5,7 @@
 //! `repo` knows which files git knows and guards every path; `outline`
 //! turns source into symbols; `outlines` and `cache` make that cheap;
 //! `scope` and `nx` turn a target into files; `render` writes text;
+//! `body` cuts a definition's source out of its file;
 //! `tools` joins them for the CLI and the MCP `server`. Semantic search:
 //! `chunk` cuts files along their outlines, `embed` turns chunks into
 //! vectors, `vectors` keeps them by blob id (through `store`, like the
@@ -16,6 +17,7 @@
 //! Claude Code's hooks: the outline instead of a long file read whole, and
 //! after a compaction the entries the work in flight needs.
 
+pub mod body;
 pub mod cache;
 pub mod chunk;
 pub mod embed;

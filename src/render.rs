@@ -1,5 +1,6 @@
 //! The tools' answers as compact plain text: fewer tokens than JSON.
 
+use crate::body::Body;
 use crate::chunk::Span;
 use crate::find::Definition;
 use crate::nx::Project;
@@ -90,22 +91,69 @@ pub fn definitions(name: &str, found: &[Definition], total: usize) -> String {
     }
     let lines = found
         .iter()
-        .map(|d| {
-            let mut line = format!(
-                "{}:{}{COLUMN_GAP}{}{COLUMN_GAP}{}",
-                d.path,
-                d.line,
-                d.kind.label(),
-                d.name
-            );
-            if let Some(parent) = &d.parent {
-                line.push_str(&format!("{COLUMN_GAP}(in {parent})"));
-            }
-            line.push_str(&declared(d.name_line));
-            line
-        })
+        .map(|d| format!("{}:{}{COLUMN_GAP}{}", d.path, d.line, described(d)))
         .collect();
     capped(None, lines, total - found.len())
+}
+
+/// No definition is named exactly `asked`: those whose name starts with
+/// `name`, as find_symbol lists them.
+pub fn no_exact(asked: &str, name: &str, found: &[Definition], total: usize) -> String {
+    if found.is_empty() {
+        return format!("no definition of `{asked}`");
+    }
+    format!(
+        "no definition named exactly `{asked}`; these start with `{name}`:\n{}",
+        definitions(name, found, total)
+    )
+}
+
+/// Each definition as `path:start-end  kind  name`, then its lines
+/// numbered; `total` counts every definition of the name.
+pub fn bodies(bodies: &[Body], total: usize) -> String {
+    let mut blocks: Vec<String> = bodies.iter().map(body).collect();
+    let left = total - bodies.len();
+    if left > 0 {
+        blocks.push(format!(
+            "… {left} more of that name: find_symbol lists them, `Class.method` picks one"
+        ));
+    }
+    blocks.join("\n\n")
+}
+
+fn body(body: &Body) -> String {
+    let d = &body.definition;
+    let header = format!(
+        "{}:{}-{}{COLUMN_GAP}{}",
+        d.path,
+        d.line,
+        d.end_line,
+        described(d)
+    );
+    let mut lines = vec![header];
+    lines.extend(
+        body.lines
+            .iter()
+            .enumerate()
+            .map(|(at, text)| format!("{}\t{text}", d.line + at)),
+    );
+    if body.more > 0 {
+        lines.push(format!(
+            "… {} more lines to L{}: read them, or read_symbol one method of it",
+            body.more, d.end_line
+        ));
+    }
+    lines.join("\n")
+}
+
+/// `kind  name  (in Parent)  (declared at L4)`.
+fn described(d: &Definition) -> String {
+    let mut text = format!("{}{COLUMN_GAP}{}", d.kind.label(), d.name);
+    if let Some(parent) = &d.parent {
+        text.push_str(&format!("{COLUMN_GAP}(in {parent})"));
+    }
+    text.push_str(&declared(d.name_line));
+    text
 }
 
 /// `path:start-end  kind  name  score`, then how many files were left out.

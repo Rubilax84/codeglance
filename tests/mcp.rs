@@ -174,7 +174,13 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
     names.sort();
     assert_eq!(
         names,
-        ["find_symbol", "list_projects", "map_file", "map_project"]
+        [
+            "find_symbol",
+            "list_projects",
+            "map_file",
+            "map_project",
+            "read_symbol"
+        ]
     );
     let schema = list["result"]["tools"]
         .as_array()
@@ -221,6 +227,17 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
             "libs/orders/src/orders.service.ts:3  method  load  (in OrdersService)".into()
         )
     );
+    assert_eq!(
+        client.call(
+            10,
+            "read_symbol",
+            json!({"name": "OrdersService.load", "target": "orders"})
+        ),
+        (
+            false,
+            "libs/orders/src/orders.service.ts:3-3  method  load  (in OrdersService)\n3\t  load() {}".into()
+        )
+    );
     let (failed, text) = client.call(7, "map_file", json!({"path": "../../etc/passwd"}));
     assert!(failed && text.contains("outside"), "{text}");
     let (failed, _) = client.call(8, "map_file", json!({"path": ".env"}));
@@ -256,7 +273,7 @@ fn every_tool_is_listed_as_always_loaded() {
     let mut client = Client::start(&repo);
     client.initialize();
     assert_eq!(client.always_loaded(2), client.tool_names(3));
-    assert_eq!(client.always_loaded(4).len(), 4);
+    assert_eq!(client.always_loaded(4).len(), 5);
     client.finish();
 }
 
@@ -280,6 +297,7 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
             "list_projects",
             "map_file",
             "map_project",
+            "read_symbol",
             "search_code"
         ]
     );

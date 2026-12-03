@@ -2,8 +2,8 @@
 
 An [MCP](https://modelcontextprotocol.io) server that lets an AI coding agent
 look at the shape of a repository before it reads any of it: a map of a
-project (one line per file), the outline of a file with line ranges, and
-where a symbol is defined. Beside it, `codeglance recall` searches Claude Code
+project (one line per file), the outline of a file with line ranges,
+where a symbol is defined, and the source of one by its name. Beside it, `codeglance recall` searches Claude Code
 session transcripts, so nothing is lost when the context is compacted, and a
 new session finds what an earlier one did.
 
@@ -100,7 +100,8 @@ only the file the call names, to count its lines, and writes nothing.
 
 Every tool is also a CLI command that prints the same text:
 `codeglance projects`, `codeglance map <target>`, `codeglance file <path>`,
-`codeglance find <name> [--in <target>]` (and `codeglance similar`, see
+`codeglance find <name> [--in <target>]`,
+`codeglance read <name> [--in <target>]` (and `codeglance similar`, see
 [Similar code](#similar-code)), with `--repo <dir>` to look at
 another repository.
 
@@ -147,6 +148,23 @@ matches first, then names starting with it in any case.
 libs/orders/src/lib/order.ts:1  interface  Order
 libs/orders/src/lib/order-line.ts:3  class  OrderLine
 apps/shop/src/cart.ts:40  method  orderAll  (in Cart)
+```
+
+**read_symbol** `name`, optional `target` - the source of a definition by
+its exact name, or `Class.method` for the method of one class: the lines
+numbered from its decorators, at most 3 definitions of the name and 120
+lines of each. One call where an agent made two, `find_symbol` and then a
+read of the range. To edit the code the agent still reads the file: its
+editor wants the file read first. Without the exact name, it lists the
+names that start with it.
+
+```
+apps/shop/src/cart.ts:40-44  method  orderAll  (in Cart)
+40	  orderAll(): Order[] {
+41	    return this.lines
+42	      .filter((line) => line.quantity > 0)
+43	      .map(toOrder);
+44	  }
 ```
 
 **search_code** `query`, optional `target` - code found by what it does,
@@ -415,7 +433,8 @@ so every path goes through one guard:
 ## Limits
 
 - An answer is at most 400 lines, then `… N more (narrow the path)`;
-  `find_symbol` lists at most 50 definitions.
+  `find_symbol` lists at most 50 definitions, `read_symbol` shows 3 of 120
+  lines each.
 - A source file over 1 MiB is shown by its line count only.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined.

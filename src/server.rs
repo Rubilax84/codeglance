@@ -1,4 +1,4 @@
-//! The tools over MCP on stdio: the four structural ones always,
+//! The tools over MCP on stdio: the structural ones always,
 //! search_code only when a model was found. A failure is a tool error the
 //! model reads, never a crash of the server.
 
@@ -21,7 +21,9 @@ pub const SERVER_NAME: &str = "codeglance";
 const INSTRUCTIONS: &str = "Use these tools before Read and Grep: their answers come from a \
 cache and cost a small part of the tokens. Before reading a source file longer than about 150 \
 lines, call map_file and then Read only the line range you need. To find where a function, \
-class, type or constant is defined, call find_symbol instead of Grep. To see what a directory or \
+class, type or constant is defined, call find_symbol instead of Grep. To see \
+the code of a function, method, class or type you can name, call read_symbol: one call instead \
+of find_symbol and then Read (Read the lines before you edit them). To see what a directory or \
 project holds, call map_project instead of listing and opening files; list_projects names the \
 projects of a monorepo. Grep stays the tool for text and for every place something is used.";
 const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
@@ -46,6 +48,14 @@ pub struct MapFileArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct FindSymbolArgs {
     /// The symbol's name: exact matches come first, then names starting with it (any case).
+    pub name: String,
+    /// Optional: a project name, alias or directory to search in instead of the whole repository.
+    pub target: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ReadSymbolArgs {
+    /// The exact name, or `Class.method` for the method of one class.
     pub name: String,
     /// Optional: a project name, alias or directory to search in instead of the whole repository.
     pub target: Option<String>,
@@ -110,6 +120,13 @@ impl Server {
     )]
     fn find_symbol(&self, Parameters(args): Parameters<FindSymbolArgs>) -> CallToolResult {
         reply(self.tools.find_symbol(&args.name, args.target.as_deref()))
+    }
+
+    #[tool(
+        description = "Read the source of a definition by its exact name (or Class.method): its lines numbered, at most 3 definitions of the name and 120 lines each. Use it instead of find_symbol and then Read when you want to see the code."
+    )]
+    fn read_symbol(&self, Parameters(args): Parameters<ReadSymbolArgs>) -> CallToolResult {
+        reply(self.tools.read_symbol(&args.name, args.target.as_deref()))
     }
 
     #[tool(

@@ -1,9 +1,10 @@
-//! The four structural questions codeglance answers, the same for the CLI
+//! The structural questions codeglance answers, the same for the CLI
 //! and MCP; semantic search is `search::Search`.
 //! Each call scans git again, so an edit made a second ago is seen.
 
+use crate::body::{Body, READ_MAX, Wanted};
 use crate::cache::FileCache;
-use crate::find;
+use crate::find::{self, Definition};
 use crate::nx;
 use crate::outline::Outliners;
 use crate::outlines::Outlines;
@@ -60,25 +61,64 @@ impl Tools {
         }
     }
 
-    /// Reads only the files an outliner knows, through the same cache.
     pub fn find_symbol(&self, name: &str, target: Option<&str>) -> Result<String> {
-        let name = name.trim();
-        if name.is_empty() {
-            bail!("give a name to look for");
-        }
+        let name = asked(name)?;
         let repo = self.scan()?;
+        let (kept, total) = find::rank(name, self.definitions(&repo, name, target)?);
+        Ok(render::definitions(name, &kept, total))
+    }
+
+    /// The source of the definitions named exactly `name`, or `Class.method`;
+    /// with none of that name, the ones that start with it, as find_symbol
+    /// lists them.
+    pub fn read_symbol(&self, name: &str, target: Option<&str>) -> Result<String> {
+        let asked = asked(name)?;
+        let wanted = Wanted::parse(asked);
+        let repo = self.scan()?;
+        let (exact, others): (Vec<_>, Vec<_>) = self
+            .definitions(&repo, wanted.name, target)?
+            .into_iter()
+            .partition(|definition| wanted.is(definition));
+        if exact.is_empty() {
+            let (kept, total) = find::rank(wanted.name, others);
+            return Ok(render::no_exact(asked, wanted.name, &kept, total));
+        }
+        let (exact, total) = find::rank(wanted.name, exact);
+        let mut bodies = Vec::new();
+        for definition in exact.into_iter().take(READ_MAX) {
+            let source = repo.read(&definition.path)?;
+            bodies.push(Body::cut(definition, &source));
+        }
+        Ok(render::bodies(&bodies, total))
+    }
+
+    /// Every definition whose name starts with `name`, from the outlines of
+    /// the files an outliner reads, through the same cache.
+    fn definitions(
+        &self,
+        repo: &Repo,
+        name: &str,
+        target: Option<&str>,
+    ) -> Result<Vec<Definition>> {
         let mut found = Vec::new();
-        for path in scope::paths(&repo, target)? {
+        for path in scope::paths(repo, target)? {
             if self.outlines.reads(&path) {
-                let outline = self.outlines.of(&repo, &path)?;
+                let outline = self.outlines.of(repo, &path)?;
                 found.extend(find::matches(name, &path, &outline.symbols));
             }
         }
-        let (kept, total) = find::rank(name, found);
-        Ok(render::definitions(name, &kept, total))
+        Ok(found)
     }
 
     fn scan(&self) -> Result<Repo> {
         self.source.scan()
+    }
+}
+
+/// The name asked for, without the spaces around it.
+fn asked(name: &str) -> Result<&str> {
+    match name.trim() {
+        "" => bail!("give a name to look for"),
+        name => Ok(name),
     }
 }

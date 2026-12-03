@@ -210,3 +210,25 @@ fn show_needs_a_transcript_and_a_count_of_sessions_needs_none() {
         assert_eq!(out.status.code(), Some(2), "{args:?}: a usage error");
     }
 }
+
+#[test]
+fn read_prints_a_definition_and_fails_on_no_name() {
+    let repo = TempRepo::new();
+    repo.write("src/cart.ts", "export class Cart {\n  add() {}\n}\n")
+        .commit();
+    let read = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .arg("read")
+            .args(args)
+            .current_dir(repo.root())
+            .output()
+            .unwrap()
+    };
+    let out = read(&["Cart.add", "--in", "src"]);
+    assert!(out.status.success());
+    assert_eq!(
+        stdout(&out),
+        "src/cart.ts:2-2  method  add  (in Cart)\n2\t  add() {}\n"
+    );
+    assert!(!read(&[" "]).status.success());
+}

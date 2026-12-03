@@ -9,6 +9,8 @@ pub const FIND_MAX: usize = 50;
 pub struct Definition {
     pub path: String,
     pub line: usize,
+    /// The last line of its body.
+    pub end_line: usize,
     pub kind: SymbolKind,
     pub name: String,
     pub parent: Option<String>,
@@ -26,6 +28,7 @@ pub fn matches(name: &str, path: &str, symbols: &[Symbol]) -> Vec<Definition> {
             found.push(Definition {
                 path: path.to_owned(),
                 line: symbol.start_line,
+                end_line: symbol.end_line,
                 kind: symbol.kind,
                 name: symbol.name.clone(),
                 parent: parent.map(str::to_owned),
