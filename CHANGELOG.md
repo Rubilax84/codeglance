@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.1.0 - unreleased
+
+The first release.
+
+- **Map and outline** (`list_projects`, `map_project`, `map_file`): the
+  projects of a monorepo, a project one line per file, a file's classes,
+  functions, types and methods with their line ranges, for TypeScript,
+  JavaScript and Markdown (headings and numbered steps). Outlines are
+  cached by git blob id.
+- **Definitions** (`find_symbol`, `read_symbol`): where a name is defined,
+  and its source in one call.
+- **Semantic search** (`search_code`, macOS): CodeRankEmbed on the Apple
+  Neural Engine, fused with BM25 of the words and the doc comments.
+- **`codeglance similar`**: the closest existing code for each function a
+  change adds, to catch a second implementation.
+- **`codeglance review`**: for each definition a change adds or rewrites,
+  where it is used and which tests name it.
+- **`codeglance recall`**: a Claude Code transcript searched, the latest
+  sessions of the project by default, and the hook that puts the closest
+  entries back after a compaction.
+- **`codeglance hook`**: a long file read whole is refused with its
+  outline as the way in.
+- **`codeglance stats`**: how the latest sessions looked code up.
+- A folder of repositories answers as one; a worktree beside its
+  repository is listed once.

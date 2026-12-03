@@ -3,10 +3,11 @@ name = "codeglance"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
-description = "An MCP server that shows an AI coding agent the shape of a repository - a map of a project, the outline of a file, where a symbol is defined - so it reads 40 lines instead of 600"
+description = "An MCP server and CLI that shows an AI coding agent the shape of a repository - project maps, file outlines, definitions by name, semantic search, a review map - and recalls Claude Code sessions after a compaction"
+repository = "https://gitlab.com/dryaglin.andrei/codeglance"
 license = "MIT"
 readme = "README.md"
-keywords = ["mcp", "tree-sitter", "outline", "ai", "agent"]
+keywords = ["mcp", "tree-sitter", "claude-code", "code-search", "agent"]
 categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
