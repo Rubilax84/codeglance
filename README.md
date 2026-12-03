@@ -74,9 +74,12 @@ every subagent.
 ```
 
 Put it in `~/.claude/settings.json` (or a project's `.claude/settings.json`).
-`codeglance hook` refuses a Read with no offset, or a plain `cat FILE`
-(after an optional `cd DIR &&`), of a file over 150 lines that map_file
-outlines. The reason the agent reads names the way in: map_file, or
+`codeglance hook` refuses a Read with no offset, or a Bash call with a plain
+`cat FILE...` anywhere in it (agents chain their reads:
+`cd src && cat a.ts b.ts; grep ...`, each `cat` judged under the `cd`s
+before it), of a file over 150 lines that map_file outlines. A piece with
+a pipe, a redirect or quoting is not judged, nor a command with a heredoc.
+The reason the agent reads names each long file and the way in: map_file, or
 `codeglance file <path>` in Bash where the server is not connected, then a
 ranged Read. Everything else runs as asked: a ranged Read or `sed -n`, a
 short file, another language, a file over 1 MiB, outside git, ignored by it

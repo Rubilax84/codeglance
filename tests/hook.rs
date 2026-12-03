@@ -205,3 +205,36 @@ fn another_tool_or_input_that_is_not_an_event_runs() {
     assert_eq!(hook(""), "");
     assert_eq!(hook("{}"), "");
 }
+
+/// Agents chain their reads into one call: each plain cat in it is judged.
+#[test]
+fn a_long_file_cat_anywhere_in_a_compound_command_is_refused_by_name() {
+    let repo = TempRepo::new();
+    repo.write("REVIEW.md", &source(LONG_FILE_LINES * 2))
+        .write("src/short.ts", &source(10))
+        .write("src/long.ts", &source(LONG_FILE_LINES + 1))
+        .write("src/lib/other.ts", &source(LONG_FILE_LINES + 9));
+    let reason = refused(&bash(
+        repo.root(),
+        "cat REVIEW.md; grep -n x src/short.ts | head; cd src && cat short.ts long.ts",
+    ))
+    .unwrap();
+    assert!(reason.starts_with("src/long.ts is 151 lines."), "{reason}");
+    let reason = refused(&bash(
+        repo.root(),
+        "cd src; cat long.ts; cd lib && cat other.ts",
+    ))
+    .unwrap();
+    assert!(
+        reason.starts_with("src/long.ts is 151 lines, src/lib/other.ts is 159 lines."),
+        "{reason}"
+    );
+    assert!(reason.contains("`codeglance file src/long.ts`"), "{reason}");
+    assert_eq!(
+        refused(&bash(
+            repo.root(),
+            "cat REVIEW.md src/short.ts; sed -n 1,40p src/long.ts"
+        )),
+        None
+    );
+}

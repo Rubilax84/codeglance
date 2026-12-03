@@ -17,10 +17,16 @@ use std::process::{Command, Stdio};
 pub const LONG_FILE_LINES: usize = 150;
 const READ_TOOL: &str = "Read";
 const BASH_TOOL: &str = "Bash";
-/// Characters that make a command more than one plain `cat` of one file.
+/// Characters that make a piece of a command more than a plain `cat` of
+/// files: quoting, expansion, redirection, a pipe (whose output is filtered,
+/// so not the whole file) or a background job.
 const SHELL_SPECIAL: &[char] = &[
     '|', '&', ';', '<', '>', '$', '`', '*', '?', '(', ')', '"', '\'', '\\',
 ];
+/// What joins the commands of one Bash call, in the order they are split.
+const SEPARATORS: &[&str] = &["&&", "||", ";", "\n"];
+/// A heredoc's body is text, not commands, and splitting it would read it as them.
+const HEREDOC: &str = "<<";
 
 /// What a tool call is about to read from its start: the file, and the
 /// number of lines it stops at, if it gave one.
@@ -28,6 +34,12 @@ const SHELL_SPECIAL: &[char] = &[
 struct WholeRead {
     path: PathBuf,
     limit: Option<usize>,
+}
+
+/// A file that is too long to read whole, as the agent should name it.
+struct LongFile {
+    relative: String,
+    lines: usize,
 }
 
 pub struct ReadGuard {
@@ -46,9 +58,28 @@ impl ReadGuard {
     /// Why the tool call of this `PreToolUse` event should not run, or
     /// `None` to let it run.
     pub fn refusal(&self, event: &Value) -> Option<String> {
-        let read = whole_read(event)?;
-        let path = read.path.to_str()?;
-        self.outliners.for_path(path)?;
+        let long: Vec<LongFile> = whole_reads(event)
+            .iter()
+            .filter_map(|read| self.long_file(read))
+            .collect();
+        let first = &long.first()?.relative;
+        let files: Vec<String> = long
+            .iter()
+            .map(|file| format!("{} is {} lines", file.relative, file.lines))
+            .collect();
+        Some(format!(
+            "{}. Outline it first: map_file from the codeglance MCP server, or \
+             `codeglance file {first}` in Bash. Then read only the line range you need \
+             (Read with offset and limit, or sed -n), and run the rest of the command \
+             without reading the whole file.",
+            files.join(", ")
+        ))
+    }
+
+    /// `read` when it would take in a file map_file outlines that is longer
+    /// than `LONG_FILE_LINES`.
+    fn long_file(&self, read: &WholeRead) -> Option<LongFile> {
+        self.outliners.for_path(read.path.to_str()?)?;
         let file = std::fs::canonicalize(&read.path).ok()?;
         let size = std::fs::metadata(&file).ok()?;
         if size.len() > MAX_PARSE_BYTES as u64 {
@@ -63,11 +94,10 @@ impl ReadGuard {
         if git_ignores(root, relative) {
             return None;
         }
-        Some(format!(
-            "{relative} is {lines} lines. Outline it first: map_file from the codeglance MCP \
-             server, or `codeglance file {relative}` in Bash. Then Read only the line range \
-             you need with offset and limit."
-        ))
+        Some(LongFile {
+            relative: relative.to_owned(),
+            lines,
+        })
     }
 }
 
@@ -82,49 +112,65 @@ pub fn refusal_output(reason: &str) -> Value {
     })
 }
 
-/// A Read with no offset, or a Bash command that is one plain `cat` of
-/// one file (after an optional `cd`), resolved against the event's cwd.
-fn whole_read(event: &Value) -> Option<WholeRead> {
+/// A Read with no offset, or every file a Bash command `cat`s whole,
+/// resolved against the event's cwd.
+fn whole_reads(event: &Value) -> Vec<WholeRead> {
     let input = &event["tool_input"];
     let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
-    match event["tool_name"].as_str()? {
-        READ_TOOL if input["offset"].is_null() => Some(WholeRead {
-            path: cwd.join(input["file_path"].as_str()?),
+    match (
+        event["tool_name"].as_str(),
+        input["file_path"].as_str(),
+        input["command"].as_str(),
+    ) {
+        (Some(READ_TOOL), Some(file), _) if input["offset"].is_null() => vec![WholeRead {
+            path: cwd.join(file),
             limit: input["limit"].as_u64().map(|limit| limit as usize),
-        }),
-        BASH_TOOL => {
-            let (dir, file) = cat_target(input["command"].as_str()?)?;
-            Some(WholeRead {
-                path: cwd.join(dir).join(file),
+        }],
+        (Some(BASH_TOOL), _, Some(command)) => cat_targets(command)
+            .into_iter()
+            .map(|path| WholeRead {
+                path: cwd.join(path),
                 limit: None,
             })
-        }
-        _ => None,
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
-/// `cat FILE`, `cd DIR && cat FILE` or `cd DIR; cat FILE`: the directory
-/// (empty without a `cd`) and the file.
-fn cat_target(command: &str) -> Option<(&str, &str)> {
-    let command = command.trim();
-    let (dir, rest) = match command.strip_prefix("cd ") {
-        Some(after_cd) => {
-            let (dir, rest) = after_cd
-                .split_once("&&")
-                .or_else(|| after_cd.split_once(';'))?;
-            (dir.trim(), rest.trim())
-        }
-        None => ("", command),
-    };
-    if dir.contains(char::is_whitespace) || dir.contains(SHELL_SPECIAL) {
-        return None;
+/// The files the commands of `command` print whole with a plain `cat`, each
+/// under the directories its earlier plain `cd`s moved to. A piece with a
+/// pipe, a redirect or quoting is not judged, nor is anything after a `cd`
+/// it cannot follow, nor a command with a heredoc.
+fn cat_targets(command: &str) -> Vec<PathBuf> {
+    if command.contains(HEREDOC) {
+        return Vec::new();
     }
-    match rest.split_whitespace().collect::<Vec<_>>()[..] {
-        ["cat", file] if !file.starts_with('-') && !file.contains(SHELL_SPECIAL) => {
-            Some((dir, file))
+    let mut dir = PathBuf::new();
+    let mut targets = Vec::new();
+    for piece in pieces(command) {
+        let words: Vec<&str> = piece.split_whitespace().collect();
+        let plain = !piece.contains(SHELL_SPECIAL);
+        match words[..] {
+            ["cd", to] if plain && to != "-" => dir.push(to),
+            ["cd", ..] => break,
+            ["cat", ref files @ ..] if plain && files.iter().all(|f| !f.starts_with('-')) => {
+                targets.extend(files.iter().map(|file| dir.join(file)));
+            }
+            _ => {}
         }
-        _ => None,
     }
+    targets
+}
+
+/// `command` cut at every separator. A separator inside quotes cuts too, but
+/// leaves a quote in both pieces, so neither is judged.
+fn pieces(command: &str) -> Vec<&str> {
+    SEPARATORS.iter().fold(vec![command], |pieces, separator| {
+        pieces
+            .into_iter()
+            .flat_map(|piece| piece.split(separator))
+            .collect()
+    })
 }
 
 /// An ignored file is one map_file refuses, so it is no way in.
@@ -144,29 +190,72 @@ fn git_ignores(root: &Path, relative: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn targets(command: &str) -> Vec<String> {
+        cat_targets(command)
+            .iter()
+            .map(|path| path.to_str().unwrap().to_owned())
+            .collect()
+    }
+
     #[test]
-    fn a_cat_is_one_plain_cat_of_one_file() {
-        assert_eq!(cat_target("cat a.ts"), Some(("", "a.ts")));
-        assert_eq!(cat_target("  cat   src/a.ts "), Some(("", "src/a.ts")));
-        assert_eq!(cat_target("cd /r && cat a.ts"), Some(("/r", "a.ts")));
-        assert_eq!(cat_target("cd /r; cat a.ts"), Some(("/r", "a.ts")));
-        for other in [
-            "cat a.ts | head",
-            "cat a.ts b.ts",
-            "cat -n a.ts",
-            "cat --version",
-            "cat \"a.ts\"",
-            "cat $F",
-            "cat src/*.ts",
-            "sed -n 1,20p a.ts",
-            "cd /r && cat a.ts | grep x",
-            "cd /r || cat a.ts",
+    fn every_plain_cat_of_a_compound_command_is_found() {
+        assert_eq!(targets("cat a.ts"), ["a.ts"]);
+        assert_eq!(targets("  cat   src/a.ts "), ["src/a.ts"]);
+        assert_eq!(targets("cat a.ts b.ts"), ["a.ts", "b.ts"]);
+        assert_eq!(
+            targets("cat REVIEW.md; grep -n x CLAUDE.md | head; cat a.ts"),
+            ["REVIEW.md", "a.ts"]
+        );
+        assert_eq!(targets("ls && cat a.ts\ncat b.ts"), ["a.ts", "b.ts"]);
+        assert_eq!(targets("false || cat a.ts"), ["a.ts"]);
+    }
+
+    #[test]
+    fn a_cat_is_found_under_the_cds_before_it() {
+        assert_eq!(targets("cd /r && cat a.ts"), ["/r/a.ts"]);
+        assert_eq!(targets("cd /r; cat a.ts"), ["/r/a.ts"]);
+        assert_eq!(
+            targets("cd src && cat a.ts; cd lib && cat b.ts"),
+            ["src/a.ts", "src/lib/b.ts"]
+        );
+        assert_eq!(targets("cat a.ts; cd /x; cat b.ts"), ["a.ts", "/x/b.ts"]);
+        for lost in [
             "cd $(pwd) && cat a.ts",
             "cd my dir && cat a.ts",
+            "cd - && cat a.ts",
+            "cd && cat a.ts",
+        ] {
+            assert!(targets(lost).is_empty(), "{lost}");
+        }
+        assert_eq!(
+            targets("cat a.ts; cd \"x\"; cat b.ts"),
+            ["a.ts"],
+            "nothing after a lost cd"
+        );
+    }
+
+    #[test]
+    fn a_piece_that_is_more_than_a_plain_cat_is_not_judged() {
+        for other in [
+            "cat a.ts | head",
+            "cat -n a.ts",
+            "cat --version",
+            "cat a.ts -",
+            "cat \"a.ts\"",
+            "cat 'a.ts'",
+            "cat $F",
+            "cat src/*.ts",
+            "cat a.ts > b.ts",
+            "cat < a.ts",
+            "cat a.ts &",
+            "sed -n 1,20p a.ts",
+            "echo \"x; cat a.ts\"",
+            "echo 'x && cat a.ts'",
+            "python3 - <<'EOF'\ncat a.ts\nEOF",
             "cat",
             "",
         ] {
-            assert_eq!(cat_target(other), None, "{other}");
+            assert!(targets(other).is_empty(), "{other}");
         }
     }
 
@@ -174,45 +263,45 @@ mod tests {
     fn a_read_from_its_start_is_whole_and_keeps_its_limit() {
         let event = |input: Value| json!({"tool_name": "Read", "cwd": "/r", "tool_input": input});
         assert_eq!(
-            whole_read(&event(json!({"file_path": "/r/a.ts"}))),
-            Some(WholeRead {
+            whole_reads(&event(json!({"file_path": "/r/a.ts"}))),
+            [WholeRead {
                 path: "/r/a.ts".into(),
                 limit: None
-            })
+            }]
         );
         assert_eq!(
-            whole_read(&event(json!({"file_path": "a.ts", "limit": 40}))),
-            Some(WholeRead {
+            whole_reads(&event(json!({"file_path": "a.ts", "limit": 40}))),
+            [WholeRead {
                 path: "/r/a.ts".into(),
                 limit: Some(40)
-            })
+            }]
         );
-        assert_eq!(
-            whole_read(&event(json!({"file_path": "/r/a.ts", "offset": 1}))),
-            None
-        );
-        assert_eq!(whole_read(&event(json!({}))), None);
+        assert!(whole_reads(&event(json!({"file_path": "/r/a.ts", "offset": 1}))).is_empty());
+        assert!(whole_reads(&event(json!({}))).is_empty());
         let grep = json!({"tool_name": "Grep", "tool_input": {"path": "/r/a.ts"}});
-        assert_eq!(whole_read(&grep), None);
+        assert!(whole_reads(&grep).is_empty());
     }
 
     #[test]
-    fn a_bash_cat_is_resolved_against_cwd_and_its_cd() {
+    fn a_bash_cat_is_resolved_against_cwd() {
         let bash = |command: &str| {
-            whole_read(
+            whole_reads(
                 &json!({"tool_name": "Bash", "cwd": "/r", "tool_input": {"command": command}}),
             )
         };
-        assert_eq!(bash("cat a.ts").unwrap().path, PathBuf::from("/r/a.ts"));
         assert_eq!(
-            bash("cd sub && cat a.ts").unwrap().path,
-            PathBuf::from("/r/sub/a.ts")
+            bash("cd sub && cat a.ts; cat /x/b.ts"),
+            [
+                WholeRead {
+                    path: "/r/sub/a.ts".into(),
+                    limit: None
+                },
+                WholeRead {
+                    path: "/x/b.ts".into(),
+                    limit: None
+                },
+            ]
         );
-        assert_eq!(
-            bash("cd /x && cat a.ts").unwrap().path,
-            PathBuf::from("/x/a.ts")
-        );
-        assert_eq!(bash("cat a.ts").unwrap().limit, None);
-        assert_eq!(bash("ls"), None);
+        assert!(bash("ls").is_empty());
     }
 }
