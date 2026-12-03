@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 - 2026-12-03
+
+- Listed in the MCP Registry as `io.github.Rubilax84/codeglance`
+  (`server.json`); mirrored on GitHub.
+
 ## 0.2.0 - 2026-12-03
 
 - **Search ranks a chunk of three lines or fewer below the rest** unless

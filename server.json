@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Rubilax84/codeglance",
+  "title": "codeglance",
+  "description": "Repository maps, file outlines, definitions and semantic search for AI coding agents; session recall",
+  "repository": {
+    "url": "https://github.com/Rubilax84/codeglance",
+    "source": "github",
+    "id": "1482682498"
+  },
+  "version": "0.2.1",
+  "packages": [
+    {
+      "registryType": "cargo",
+      "identifier": "codeglance",
+      "version": "0.2.1",
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

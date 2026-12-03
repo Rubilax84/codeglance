@@ -39,6 +39,10 @@ the embedding model on Core ML, so they are macOS only (see
 [Semantic search](#semantic-search)), and without the model `recall`
 ranks by words alone.
 
+- Source: [GitLab](https://gitlab.com/dryaglin.andrei/codeglance), mirrored
+  on [GitHub](https://github.com/Rubilax84/codeglance)
+- MCP Registry name: `mcp-name: io.github.Rubilax84/codeglance`
+
 ## Add it to Claude Code
 
 From inside the repository:
