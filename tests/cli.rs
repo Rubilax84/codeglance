@@ -232,3 +232,39 @@ fn read_prints_a_definition_and_fails_on_no_name() {
     );
     assert!(!read(&[" "]).status.success());
 }
+
+#[test]
+fn review_maps_a_change_of_one_repository_and_leaves_documents_out() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n")
+        .write("b.ts", "a();\n")
+        .write("guide.md", "# a\n")
+        .commit();
+    repo.write("a.ts", "export function a() { return 1; }\n")
+        .write("guide.md", "# a\n\nmore\n");
+    let review = |dir: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(["review", "--diff", "HEAD"])
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    };
+    let out = review(repo.root());
+    assert!(out.status.success());
+    assert!(
+        stdout(&out).starts_with("a.ts\n  1-1  function  a\n    used   1: b.ts:1\n"),
+        "{}",
+        stdout(&out)
+    );
+    assert!(!stdout(&out).contains("guide.md"));
+
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::rename(repo.root(), folder.path().join("a")).unwrap();
+    let out = review(folder.path());
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("run it inside the repository"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

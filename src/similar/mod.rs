@@ -4,12 +4,11 @@
 //! a neighbour is a duplicate or only looks like one is the reviewer's
 //! call, since a lookalike scores like a rewrite.
 
-mod diff;
 mod neighbours;
 mod outside;
 mod targets;
 
-pub use diff::{Hunks, Lines, parse as parse_diff};
+pub use crate::diff::{Hunks, Lines, parse as parse_diff};
 pub use neighbours::{
     FLOOR, NEIGHBOURS, Neighbours, Probe, SHAPE_KINDS, SHORT_CHUNK_LINES, SHORT_FLOOR, floor_for,
     is_shape,

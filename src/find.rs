@@ -18,6 +18,21 @@ pub struct Definition {
     pub name_line: Option<usize>,
 }
 
+impl Definition {
+    /// `symbol` of the file `path`, a member of `parent` when it has one.
+    pub fn of(path: &str, symbol: &Symbol, parent: Option<&str>) -> Definition {
+        Definition {
+            path: path.to_owned(),
+            line: symbol.start_line,
+            end_line: symbol.end_line,
+            kind: symbol.kind,
+            name: symbol.name.clone(),
+            parent: parent.map(str::to_owned),
+            name_line: symbol.name_line,
+        }
+    }
+}
+
 /// The definitions in `symbols` (children included) whose name equals
 /// `name`, or starts with it ignoring case.
 pub fn matches(name: &str, path: &str, symbols: &[Symbol]) -> Vec<Definition> {
@@ -25,15 +40,7 @@ pub fn matches(name: &str, path: &str, symbols: &[Symbol]) -> Vec<Definition> {
     let mut found = Vec::new();
     let mut visit = |symbol: &Symbol, parent: Option<&str>| {
         if symbol.name.to_lowercase().starts_with(&wanted) {
-            found.push(Definition {
-                path: path.to_owned(),
-                line: symbol.start_line,
-                end_line: symbol.end_line,
-                kind: symbol.kind,
-                name: symbol.name.clone(),
-                parent: parent.map(str::to_owned),
-                name_line: symbol.name_line,
-            });
+            found.push(Definition::of(path, symbol, parent));
         }
     };
     for symbol in symbols {

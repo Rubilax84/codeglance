@@ -101,8 +101,9 @@ only the file the call names, to count its lines, and writes nothing.
 Every tool is also a CLI command that prints the same text:
 `codeglance projects`, `codeglance map <target>`, `codeglance file <path>`,
 `codeglance find <name> [--in <target>]`,
-`codeglance read <name> [--in <target>]` (and `codeglance similar`, see
-[Similar code](#similar-code)), with `--repo <dir>` to look at
+`codeglance read <name> [--in <target>]` (and `codeglance similar` and
+`codeglance review`, see [Similar code](#similar-code) and
+[Review map](#review-map)), with `--repo <dir>` to look at
 another repository.
 
 **list_projects** - the projects of a monorepo, from its `project.json`
@@ -297,6 +298,34 @@ change should call `resolvePaymentStanding` instead.
 - It writes nothing: a probe's vector is not cached. `--diff` resolves the
   ref with `git rev-parse` first and refuses one that starts with `-`.
 
+## Review map
+
+`codeglance review --diff <ref>` walks a change the way a reviewer does:
+for each function, method, class, type or const it adds or rewrites since
+`<ref>` (uncommitted edits and new files included, tests left out), where
+it is used and which tests name it. A definition no test names, or that
+nothing uses, is the first thing to look at.
+
+```
+libs/orders/src/lib/order.ts
+  16-40  function  toTotal
+    used   3 in 2 files: apps/shop/src/cart.ts:40 Cart.orderAll, 52 Cart.reset; apps/shop/src/api.ts:12 handler
+    tests  none names it
+  44-58  method  Basket.add
+    used   1: apps/shop/src/cart.ts:61 Cart.fill
+    tests  2: libs/orders/src/lib/basket.spec.ts:8, 19
+```
+
+Of a class it lists the members the change touched, and the class itself
+when only its own lines or its constructor changed. Uses are found by
+name, as whole identifiers, with comment and one-line import lines left
+out: a method shares its name with the methods of that name in other
+classes, which the reviewer judges (a language server's references are
+exact, but take a project load to start). It reads every file of code
+once, about a second for 7,000 files and 37 MB, and needs no model; for a
+second implementation of what the change adds, run `codeglance similar`
+beside it.
+
 ## Recall: nothing lost after a compaction
 
 When a session's context fills up, Claude Code replaces the conversation
@@ -454,7 +483,9 @@ so every path goes through one guard:
 
 - An answer is at most 400 lines, then `… N more (narrow the path)`;
   `find_symbol` lists at most 50 definitions, `read_symbol` shows 3 of 120
-  lines each.
+  lines each, `review` 100 definitions and 5 files of uses for each.
+- `review` sees what a change adds or rewrites, not what it removes: the
+  callers of a deleted function are for the build to find.
 - A source file over 1 MiB is shown by its line count only.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined; nor are Markdown's underlined (setext) headings or a numbered

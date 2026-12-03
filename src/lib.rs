@@ -12,7 +12,8 @@
 //! outlines), `index` makes or finds a file's vectors, `lexical` counts the words of
 //! every chunk, and `search` ranks chunks by both; `similar` lists the
 //! code closest to what a change adds, for a reviewer to catch a second
-//! implementation. `transcript` reads a Claude Code session's history and
+//! implementation, and `review` where each definition a change touched is
+//! used and tested. `transcript` reads a Claude Code session's history and
 //! `recall` searches it, so a compaction loses nothing; `hook` answers
 //! Claude Code's hooks: the outline instead of a long file read whole, and
 //! after a compaction the entries the work in flight needs.
@@ -20,6 +21,7 @@
 pub mod body;
 pub mod cache;
 pub mod chunk;
+pub mod diff;
 pub mod embed;
 pub mod find;
 pub mod hash;
@@ -33,6 +35,7 @@ pub mod outlines;
 pub mod recall;
 pub mod render;
 pub mod repo;
+pub mod review;
 pub mod scope;
 pub mod search;
 pub mod server;

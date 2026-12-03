@@ -7,6 +7,7 @@ use codeglance::hook;
 use codeglance::lexical::DiskTerms;
 use codeglance::recall::{self, Recall};
 use codeglance::repo::Root;
+use codeglance::review::Review;
 use codeglance::search::Search;
 use codeglance::similar::{Changes, Similar};
 use codeglance::vectors::DiskVectors;
@@ -84,6 +85,13 @@ enum Command {
         /// Every function of these files or directories (a file outside
         /// any git repository is read as it is, to try a snippet).
         paths: Vec<String>,
+    },
+    /// For each definition a change since a git ref adds or rewrites: where
+    /// it is used and which tests name it.
+    Review {
+        /// The git ref the change is measured from: a branch, a tag, a commit.
+        #[arg(long, value_name = "REF")]
+        diff: String,
     },
     /// Claude Code hooks (the event on stdin): PreToolUse refuses reading a
     /// long source file whole, pointing to its outline; SessionStart after
@@ -207,9 +215,9 @@ fn recall(
 const NO_CONFIG: &str =
     "no Claude Code configuration: set CLAUDE_CONFIG_DIR or HOME, or pass --transcript";
 
-/// `similar` reads one repository's changes, and a folder has several.
-const SIMILAR_IN_A_FOLDER: &str =
-    "similar compares the changes of one repository: run it inside the repository";
+/// `similar` and `review` read one repository's changes, and a folder has several.
+const ONE_REPOSITORY: &str =
+    "this reads the changes of one repository: run it inside the repository";
 
 fn run(cli: Cli) -> Result<()> {
     let start = match cli.repo {
@@ -246,12 +254,16 @@ fn run(cli: Cli) -> Result<()> {
         Command::Search { query, target } => {
             search().context(SETUP)?.search(&query, target.as_deref())?
         }
+        Command::Review { diff } => {
+            let repository = root.repository().context(ONE_REPOSITORY)?;
+            Review::standard(repository.to_path_buf()).review(&diff)?
+        }
         Command::Similar { diff, paths } => {
             let changes = match diff {
                 Some(reference) => Changes::Since(reference),
                 None => Changes::Files(paths),
             };
-            let repository = root.repository().context(SIMILAR_IN_A_FOLDER)?;
+            let repository = root.repository().context(ONE_REPOSITORY)?;
             let embedder = embedder().context(SETUP)?;
             Similar::standard(repository.to_path_buf(), embedder).similar(&changes)?
         }

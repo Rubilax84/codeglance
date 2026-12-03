@@ -1,8 +1,8 @@
 //! Which files to look at and which of their lines: those a change since
 //! a ref touched, or every line of the files named.
 
-use super::diff::{self, Lines};
 use super::outside;
+use crate::diff::{self, Lines};
 use crate::repo::{Repo, Target as Known};
 use crate::search::is_test;
 use anyhow::Result;
