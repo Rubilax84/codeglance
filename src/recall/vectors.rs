@@ -3,6 +3,7 @@
 //! saw, secrets included, so its vectors live beside nothing else and are
 //! readable by their owner only.
 
+use super::session_dir::{create_private_dir, plain};
 use half::f16;
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -15,8 +16,6 @@ pub type Key = [u8; 20];
 const KEY_BYTES: usize = 20;
 const VALUE_BYTES: usize = 2;
 const ENTRY_EXTENSION: &str = "vec";
-#[cfg(unix)]
-const PRIVATE_DIR_MODE: u32 = 0o700;
 
 pub fn key(text: &str) -> Key {
     sha1_smol::Sha1::from(text).digest().bytes()
@@ -32,7 +31,7 @@ pub struct SessionVectors {
 
 impl SessionVectors {
     pub fn new(sessions: &Path, session: &str, space: &str, dims: usize) -> SessionVectors {
-        let dir = sessions.join(plain(session));
+        let dir = super::session_dir::of(sessions, session);
         let file = dir.join(format!("{}-{dims}.{ENTRY_EXTENSION}", plain(space)));
         SessionVectors { dir, file, dims }
     }
@@ -103,29 +102,4 @@ fn last_written(dir: &Path) -> Option<SystemTime> {
         .chain(files)
         .filter_map(|path| modified(&path))
         .max()
-}
-
-/// Only letters, digits, `-` and `_`, so no name can leave the folder.
-fn plain(name: &str) -> String {
-    let kept: String = name
-        .chars()
-        .map(
-            |c| match c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                true => c,
-                false => '_',
-            },
-        )
-        .collect();
-    match kept.is_empty() {
-        true => "_".to_owned(),
-        false => kept,
-    }
-}
-
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, PRIVATE_DIR_MODE);
-    builder.create(dir)
 }

@@ -277,6 +277,9 @@ seconds, in batches of 16, and keeps the vectors.
 ```json
 {
   "hooks": {
+    "PostCompact": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
+    ],
     "SessionStart": [
       {
         "matcher": "compact",
@@ -287,9 +290,16 @@ seconds, in batches of 16, and keeps the vectors.
 }
 ```
 
-The same `codeglance hook` answers `SessionStart` after a compaction. It
-takes the summary's last two sections (what was being done and what comes
-next), finds the three entries closest to each and adds them to the new
+The same `codeglance hook` answers both. Claude Code runs `PostCompact`,
+then `SessionStart`, and writes the new summary to the transcript only after
+both, so on `PostCompact` the hook keeps the summary it is handed (in the
+session's folder, 0600, until the next hook takes it) and on `SessionStart`
+it reads that one. Without the `PostCompact` entry it falls back on the
+transcript's last summary, which at that moment is the compaction before.
+
+On `SessionStart` it takes the summary's last two sections (what was being
+done and what comes next; a heading is an unindented `#` or `N.` line),
+finds the three entries closest to each and adds them to the new
 context, cut to 600 characters each, about a thousand tokens in all, with
 the two commands above and the transcript's path. It embeds for up to 20
 seconds first, so the searches after it find the session embedded; the
@@ -333,7 +343,9 @@ so every path goes through one guard:
   under a `projects/` directory of a `~/.claude*` config, judged after
   links are resolved. They keep a session's vectors (no text) in
   `~/.cache/codeglance/sessions/<session>/`, created 0700, and remove a
-  session's vectors 30 days after they were last written.
+  session's folder 30 days after it was last written. The one text kept
+  there is a compaction's summary, 0600, from the `PostCompact` hook until
+  the `SessionStart` one right after it takes and deletes it.
 - It talks only over stdio.
 
 ## Limits

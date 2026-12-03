@@ -2,7 +2,11 @@
 //! the summary keeps the story but drops the exact command, path and
 //! number. This puts back, without waiting to be asked, the transcript
 //! entries closest to the work in flight, and says how to find the rest.
+//! The summary is the one `keep_summary` kept a moment before: Claude Code
+//! writes it to the transcript only after both hooks. The transcript's own
+//! last summary stands in when that hook is not set up.
 
+use crate::recall::handoff::SummaryHandoff;
 use crate::recall::render::{cut, heading};
 use crate::recall::{Recall, session_name, vectors};
 use crate::store::PRUNE_AGE;
@@ -40,8 +44,11 @@ impl AfterCompact {
         let path = transcript::allowed(Path::new(event["transcript_path"].as_str()?)).ok()?;
         let jsonl = std::fs::read_to_string(&path).ok()?;
         let entries = transcript::entries(&jsonl);
-        let found = match transcript::latest_summary(&jsonl) {
-            Some(summary) => self.closest(&session_name(&path), &entries, &summary),
+        let session = session_name(&path);
+        let kept =
+            SummaryHandoff::at(self.recall.sessions(), &session).and_then(|kept| kept.take());
+        let found = match kept.or_else(|| transcript::latest_summary(&jsonl)) {
+            Some(summary) => self.closest(&session, &entries, &summary),
             None => Vec::new(),
         };
         vectors::prune(self.recall.sessions(), PRUNE_AGE);
@@ -68,8 +75,9 @@ pub fn context_output(text: &str) -> Value {
     })
 }
 
-/// The last sections of the summary (a heading is a line starting with
-/// `#` or `N.`), each cut short; without headings, its end.
+/// The last sections of the summary, each cut short; without headings,
+/// its end. A heading is a line that starts with `#` or `N.`, unindented:
+/// an indented `3.` is an item of the section above it.
 fn queries(summary: &str) -> Vec<String> {
     let mut sections: Vec<String> = vec![String::new()];
     for line in summary.lines() {
@@ -89,7 +97,6 @@ fn queries(summary: &str) -> Vec<String> {
 }
 
 fn is_heading(line: &str) -> bool {
-    let line = line.trim_start();
     let digits = line.chars().take_while(char::is_ascii_digit).count();
     line.starts_with('#') || (digits > 0 && line[digits..].starts_with(". "))
 }
@@ -123,12 +130,15 @@ mod tests {
             "# Work",
             "## Next",
             "8. Current Work:",
-            "  12. Next step",
+            "12. Next step",
             "1. a",
         ] {
             assert!(is_heading(heading), "{heading}");
         }
         for line in [
+            "  12. Next step",
+            "     3. an item of the section above",
+            " # indented",
             "8.5 percent",
             "Work:",
             "- 1. item",
@@ -150,6 +160,15 @@ mod tests {
         );
         assert_eq!(queries("no headings at all"), ["no headings at all\n"]);
         assert_eq!(queries("1. Only:\n one"), ["1. Only:\n one\n"]);
+        let nested = "8. Current Work:\n   1. built it\n   2. checked it\n9. Next Step:\n   ship";
+        assert_eq!(
+            queries(nested),
+            [
+                "8. Current Work:\n   1. built it\n   2. checked it\n",
+                "9. Next Step:\n   ship\n"
+            ],
+            "an item is part of its section"
+        );
         assert!(queries("").is_empty());
         let long = format!("1. A:\n{}", "é".repeat(QUERY_CHARS * 2));
         assert_eq!(queries(&long)[0].chars().count(), QUERY_CHARS);

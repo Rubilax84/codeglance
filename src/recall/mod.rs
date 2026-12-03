@@ -2,10 +2,13 @@
 //! decision a compaction left out of the context, found by its words and,
 //! where the model runs, by what it means; then printed whole.
 //!
-//! `vectors` keeps the embedded entries of each session; `render` writes
-//! the answers.
+//! `vectors` keeps the embedded entries of each session, `handoff` the
+//! summary of a compaction on its way from one hook to the next, both in
+//! the session's folder (`session_dir`); `render` writes the answers.
 
+pub mod handoff;
 pub mod render;
+mod session_dir;
 pub mod vectors;
 
 use crate::embed::Embedder;
@@ -53,11 +56,11 @@ impl Recall {
         }
     }
 
-    /// Vectors under `$HOME/.cache/codeglance/sessions`; without a home
-    /// directory, words alone.
+    /// Vectors under `sessions_dir()`; without a home directory, words
+    /// alone.
     pub fn standard(embedder: Option<Arc<dyn Embedder>>, budget: Duration) -> Self {
-        match std::env::var_os(HOME_ENV) {
-            Some(home) => Recall::new(embedder, PathBuf::from(home).join(SESSIONS_DIR), budget),
+        match sessions_dir() {
+            Some(sessions) => Recall::new(embedder, sessions, budget),
             None => Recall::new(None, PathBuf::new(), budget),
         }
     }
@@ -182,6 +185,11 @@ impl Recall {
 
 /// The folder a transcript's vectors are kept in: its file name, which
 /// Claude Code makes the session id.
+/// `$HOME/.cache/codeglance/sessions`, or `None` without a home directory.
+pub fn sessions_dir() -> Option<PathBuf> {
+    std::env::var_os(HOME_ENV).map(|home| PathBuf::from(home).join(SESSIONS_DIR))
+}
+
 pub fn session_name(path: &Path) -> String {
     path.file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
