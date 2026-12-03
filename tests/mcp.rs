@@ -195,7 +195,7 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
             false,
             "project orders  libs/orders  2 files\n\
              project.json  1\n\
-             src/orders.service.ts  4  @Injectable class OrdersService L1-4"
+             src/orders.service.ts  4  @Injectable class OrdersService L1-4  (declared at L2)"
                 .into()
         )
     );
@@ -207,7 +207,7 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
         ),
         (
             false,
-            "export @Injectable class OrdersService L1-4\n  method load L3-3\n4 lines".into()
+            "export @Injectable class OrdersService L1-4  (declared at L2)\n  method load L3-3\n4 lines".into()
         )
     );
     assert_eq!(

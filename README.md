@@ -127,7 +127,9 @@ src/lib/orders.service.ts  212  @Injectable class OrdersService L8-212
 
 **map_file** `path` - every class, interface, type, enum, function and
 top-level const of one file, with methods, the constructor, getters and
-setters under their class.
+setters under their class. A range starts at the decorators; when the name
+is further down, its line follows: `@Module class AppModule L12-60  (declared
+at L58)`.
 
 ```
 export interface Order L1-12

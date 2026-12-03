@@ -9,7 +9,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// Raised whenever what an outline holds changes shape or meaning.
-pub const FORMAT_VERSION: &str = "v1";
+pub const FORMAT_VERSION: &str = "v2";
+/// The folders of the formats before it: never read again, removed whole.
+pub const OLDER_FORMATS: &[&str] = &["v1"];
 const ENTRY_EXTENSION: &str = "json";
 
 pub trait OutlineCache: Send + Sync {
@@ -18,7 +20,7 @@ pub trait OutlineCache: Send + Sync {
     fn put(&self, sha: &str, outline: &Outline);
 }
 
-/// `<root>/.agent-cache/codeglance/v1/<sha[0..2]>/<sha>.json`.
+/// `<root>/.agent-cache/codeglance/v2/<sha[0..2]>/<sha>.json`.
 pub struct FileCache {
     store: BlobStore,
 }
@@ -30,9 +32,12 @@ impl FileCache {
         }
     }
 
-    /// Removes entries (and abandoned temp files) not written for `age`;
-    /// returns how many went.
+    /// Removes the older formats' folders, then the entries (and abandoned
+    /// temp files) not written for `age`; returns how many entries went.
     pub fn prune(&self, age: Duration) -> usize {
+        for folder in OLDER_FORMATS {
+            self.store.drop_sibling(folder);
+        }
         self.store.prune(age)
     }
 }

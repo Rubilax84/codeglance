@@ -1,7 +1,9 @@
 mod support;
 
-use codeglance::cache::{CACHE_DIR, FileCache, OutlineCache, PRUNE_AGE, TOOL_DIR};
-use codeglance::outline::{Outline, Outliners};
+use codeglance::cache::{
+    CACHE_DIR, FORMAT_VERSION, FileCache, OLDER_FORMATS, OutlineCache, PRUNE_AGE, TOOL_DIR,
+};
+use codeglance::outline::{Outline, Outliner, Outliners, TypeScript};
 use codeglance::outlines::Outlines;
 use codeglance::repo::{Root, SingleRoot};
 use codeglance::tools::Tools;
@@ -25,7 +27,7 @@ fn entry_path(repo: &TempRepo, sha: &str) -> std::path::PathBuf {
     repo.root()
         .join(CACHE_DIR)
         .join(TOOL_DIR)
-        .join("v1")
+        .join(FORMAT_VERSION)
         .join(&sha[..2])
         .join(format!("{sha}.json"))
 }
@@ -176,4 +178,41 @@ fn listing_projects_creates_a_cache_folder_in_a_repository_it_never_parsed() {
         .list_projects()
         .unwrap();
     assert!(!repo.root().join(CACHE_DIR).exists());
+}
+
+#[test]
+fn the_line_of_a_name_is_lost_on_the_way_through_the_cache() {
+    let repo = TempRepo::new();
+    let cache = FileCache::new(repo.root());
+    let symbols = TypeScript
+        .outline("@Module({})\nexport class A {}\nexport const b = 1;\n")
+        .unwrap();
+    let outline = Outline {
+        parsed_as: "typescript".into(),
+        lines: 3,
+        symbols,
+    };
+    assert_eq!(outline.symbols[0].name_line, Some(2));
+    assert_eq!(outline.symbols[1].name_line, None);
+    cache.put(SHA, &outline);
+    assert_eq!(cache.get(SHA), Some(outline));
+}
+
+#[test]
+fn an_older_format_s_folder_stays_on_disk_or_the_current_one_goes() {
+    let repo = TempRepo::new();
+    let cache = FileCache::new(repo.root());
+    cache.put(SHA, &outline());
+    let tool = repo.root().join(CACHE_DIR).join(TOOL_DIR);
+    for folder in OLDER_FORMATS {
+        fs::create_dir_all(tool.join(folder).join("01")).unwrap();
+        fs::write(tool.join(folder).join("01/old.json"), "{}").unwrap();
+    }
+    fs::create_dir_all(tool.join("vectors-v1")).unwrap();
+    cache.prune(PRUNE_AGE);
+    for folder in OLDER_FORMATS {
+        assert!(!tool.join(folder).exists(), "{folder}");
+    }
+    assert!(tool.join("vectors-v1").exists(), "another store's folder");
+    assert_eq!(cache.get(SHA), Some(outline()));
 }

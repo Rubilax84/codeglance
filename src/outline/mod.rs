@@ -56,6 +56,10 @@ pub struct Symbol {
     pub decorator: Option<String>,
     pub start_line: usize,
     pub end_line: usize,
+    /// The line its name is on, when that is not `start_line`: a decorated
+    /// class starts at `@Module(...)`, and the agent may want `class X`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_line: Option<usize>,
     pub children: Vec<Symbol>,
 }
 

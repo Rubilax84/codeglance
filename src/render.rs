@@ -101,6 +101,7 @@ pub fn definitions(name: &str, found: &[Definition], total: usize) -> String {
             if let Some(parent) = &d.parent {
                 line.push_str(&format!("{COLUMN_GAP}(in {parent})"));
             }
+            line.push_str(&declared(d.name_line));
             line
         })
         .collect();
@@ -211,9 +212,17 @@ fn symbol_label(symbol: &Symbol) -> String {
         false => format!("{kind} {}", symbol.name),
     };
     format!(
-        "{decorator}{what} L{}-{}",
-        symbol.start_line, symbol.end_line
+        "{decorator}{what} L{}-{}{}",
+        symbol.start_line,
+        symbol.end_line,
+        declared(symbol.name_line)
     )
+}
+
+/// `  (declared at L116)` when the name is not on the first line.
+fn declared(line: Option<usize>) -> String {
+    line.map(|line| format!("{COLUMN_GAP}(declared at L{line})"))
+        .unwrap_or_default()
 }
 
 fn length(outline: &Outline) -> String {

@@ -12,6 +12,8 @@ pub struct Definition {
     pub kind: SymbolKind,
     pub name: String,
     pub parent: Option<String>,
+    /// The line of the name, when the definition starts above it.
+    pub name_line: Option<usize>,
 }
 
 /// The definitions in `symbols` (children included) whose name equals
@@ -27,6 +29,7 @@ pub fn matches(name: &str, path: &str, symbols: &[Symbol]) -> Vec<Definition> {
                 kind: symbol.kind,
                 name: symbol.name.clone(),
                 parent: parent.map(str::to_owned),
+                name_line: symbol.name_line,
             });
         }
     };

@@ -58,6 +58,12 @@ impl BlobStore {
         }
     }
 
+    /// Removes the whole folder of another format of the same store, which
+    /// nothing reads any more; `folder` is one of the tool's own names.
+    pub fn drop_sibling(&self, folder: &str) {
+        let _ = fs::remove_dir_all(self.base.join(TOOL_DIR).join(folder));
+    }
+
     /// Removes entries (and abandoned temp files) not written for `age`;
     /// returns how many went.
     pub fn prune(&self, age: Duration) -> usize {

@@ -13,6 +13,7 @@ fn function(name: &str, line: usize) -> Symbol {
         decorator: None,
         start_line: line,
         end_line: line,
+        name_line: None,
         children: Vec::new(),
     }
 }
@@ -70,12 +71,12 @@ fn a_map_row_shows_private_symbols_or_drops_the_decorator_and_line_count() {
         tools.map_project("libs/orders").unwrap(),
         "dir libs/orders  3 files\n\
          logo.png  binary\n\
-         src/page.ts  5  @Component class OrdersPage L1-4\n\
+         src/page.ts  5  @Component class OrdersPage L1-4  (declared at L2)\n\
          src/styles.css  2"
     );
     assert_eq!(
         tools.map_file("libs/orders/src/page.ts").unwrap(),
-        "export @Component class OrdersPage L1-4\n  method open L3-3\nfunction local L5-5\n5 lines"
+        "export @Component class OrdersPage L1-4  (declared at L2)\n  method open L3-3\nfunction local L5-5\n5 lines"
     );
     assert_eq!(
         tools.map_file("libs/orders/src/styles.css").unwrap(),
@@ -134,4 +135,25 @@ fn find_lists_every_match_however_many_or_hides_the_rest() {
     assert_eq!(lines.len(), FIND_MAX + 1);
     assert_eq!(lines[0], "items.ts:1  function  item00");
     assert_eq!(*lines.last().unwrap(), "… 10 more (narrow the path)");
+}
+
+#[test]
+fn a_decorated_class_shows_only_the_line_of_its_decorator() {
+    let repo = TempRepo::new();
+    repo.write(
+        "src/app.module.ts",
+        "@Module({\n  imports: [],\n})\nexport class AppModule {}\n",
+    )
+    .commit();
+    let (tools, _) = repo.tools();
+    let outline = tools.map_file("src/app.module.ts").unwrap();
+    assert!(
+        outline.contains("export @Module class AppModule L1-4  (declared at L4)"),
+        "{outline}"
+    );
+    let found = tools.find_symbol("AppModule", None).unwrap();
+    assert_eq!(
+        found,
+        "src/app.module.ts:1  class  AppModule  (declared at L4)"
+    );
 }

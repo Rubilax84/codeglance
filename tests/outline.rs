@@ -180,3 +180,24 @@ fn a_path_is_read_by_the_wrong_grammar_or_not_at_all() {
         assert_eq!(language(path), None, "{path}");
     }
 }
+
+#[test]
+fn the_line_of_a_name_below_its_decorators_is_lost() {
+    let source = "@Module({\n  imports: [],\n})\nexport class ControllersModule {\n  @Get()\n  list() {}\n\n  @Post() save() {}\n}\n\n@Component class Inline {}\n\nexport function plain() {}\n";
+    let symbols = TypeScript.outline(source).unwrap();
+    let lines: Vec<(&str, usize, Option<usize>)> = symbols
+        .iter()
+        .flat_map(|symbol| std::iter::once(symbol).chain(&symbol.children))
+        .map(|symbol| (symbol.name.as_str(), symbol.start_line, symbol.name_line))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("ControllersModule", 1, Some(4)),
+            ("list", 5, Some(6)),
+            ("save", 8, None),
+            ("Inline", 11, None),
+            ("plain", 13, None),
+        ]
+    );
+}

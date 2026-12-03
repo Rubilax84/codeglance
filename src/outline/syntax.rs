@@ -176,13 +176,19 @@ impl Walker<'_> {
     }
 
     fn symbol(&self, kind: SymbolKind, name: String, node: Node, context: &Enclosing) -> Symbol {
+        let start_line = context.start_row.unwrap_or(node.start_position().row) + 1;
+        let name_line = node
+            .child_by_field_name("name")
+            .map(|name| name.start_position().row + 1)
+            .filter(|line| *line != start_line);
         Symbol {
             kind,
             name,
             exported: context.exported,
             decorator: None,
-            start_line: context.start_row.unwrap_or(node.start_position().row) + 1,
+            start_line,
             end_line: node.end_position().row + 1,
+            name_line,
             children: Vec::new(),
         }
     }
