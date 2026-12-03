@@ -3,10 +3,11 @@
 //! start of a longer one. `class OrdersService`, `fn\s+total(`,
 //! `export const LIMIT\b`; not `class Order.*Service`, `function (\w+)`,
 //! `class (Cart|Basket)`, nor `const store = inject`, which looks for what
-//! is assigned. A pattern that names no single definition gives `None`.
-//! The keyword also names the kinds the definition may be, so a pattern
-//! that reads as a declaration by chance (`the type of`) is answered only
-//! by a type of that name.
+//! is assigned, nor `the class Cart`, a phrase: before the keyword only
+//! what declarations start with (`export`, `pub(crate)`, `async`) may
+//! stand. A pattern that names no single definition gives `None`. The
+//! keyword also names the kinds the definition may be, so `fn total` is
+//! answered by a function or a method, not by a field of that name.
 
 use crate::outline::SymbolKind;
 
@@ -35,6 +36,23 @@ const KEYWORDS: &[(&str, &[SymbolKind])] = &[
     ("impl", &[SymbolKind::Impl]),
     ("mod", &[SymbolKind::Module]),
 ];
+/// The words a declaration may start with before its keyword.
+const MODIFIERS: &[&str] = &[
+    "export",
+    "default",
+    "declare",
+    "abstract",
+    "async",
+    "public",
+    "private",
+    "protected",
+    "override",
+    "pub",
+    "crate",
+    "super",
+    "unsafe",
+    "extern",
+];
 /// Past it a pattern looks for the value given, not the name.
 const ASSIGNMENT: char = '=';
 /// Escapes that stand for a blank or a word boundary in a pattern.
@@ -51,13 +69,18 @@ const AFTER_NAME: &[char] = &[' ', '(', '{', '<', ':', ';', '=', ',', '$', '"', 
 pub fn wanted(pattern: &str) -> Option<Wanted> {
     let text = cleaned(pattern)?;
     let words = identifiers(&text);
-    words.windows(2).find_map(|pair| {
+    words.windows(2).enumerate().find_map(|(at, pair)| {
         let ((_, keyword_end, keyword), (start, end, name)) = (pair[0], pair[1]);
         let kinds = keywords(keyword)?;
+        let starts_a_declaration = words[..at]
+            .iter()
+            .all(|(_, _, word)| keywords(word).is_some() || MODIFIERS.contains(word));
         let gap = &text[keyword_end..start];
         let after = &text[end..];
-        let declares = gap.chars().all(|c| GAP.contains(&c))
+        let declares = starts_a_declaration
+            && gap.chars().all(|c| GAP.contains(&c))
             && keywords(name).is_none()
+            && !MODIFIERS.contains(&name)
             && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && after.chars().next().is_none_or(|c| AFTER_NAME.contains(&c))
             && !assigns(after);
@@ -145,6 +168,14 @@ mod tests {
             (r"fn\s+total(", "total"),
             (r"export const LIMIT\b", "LIMIT"),
             ("pub(crate) fn total", "total"),
+            ("pub(super) unsafe fn total", "total"),
+            ("export declare abstract class Cart", "Cart"),
+            ("export async function save", "save"),
+            ("protected static create(", "create"),
+            ("public static create(", "create"),
+            ("private static create(", "create"),
+            ("extern fn total", "total"),
+            ("export const enum Size", "Size"),
             ("const enum Size", "Size"),
             ("export default class Cart", "Cart"),
             ("interface Props<T>", "Props"),
@@ -160,7 +191,6 @@ mod tests {
             ("static  COUNT,", "COUNT"),
             (r"mod\ tests", "tests"),
             ("interface\\s*Props", "Props"),
-            ("the type of", "of"),
         ];
         for (pattern, name) in cases {
             assert_eq!(name_of(pattern).as_deref(), Some(name), "{pattern}");
@@ -194,6 +224,10 @@ mod tests {
             "const store = inject",
             "type Id = string",
             "const save = (x) =>",
+            "the type of",
+            "the class Cart",
+            "see class Cart",
+            "static override create(",
         ] {
             assert_eq!(wanted(pattern), None, "{pattern}");
         }
@@ -203,7 +237,7 @@ mod tests {
     fn the_keyword_names_the_kinds_the_definition_may_be() {
         let cases = [
             ("class Cart", &[SymbolKind::Class][..]),
-            ("the type of", &[SymbolKind::Type]),
+            ("type Id", &[SymbolKind::Type]),
             ("fn total", &[SymbolKind::Function, SymbolKind::Method]),
             ("static create(", &[SymbolKind::Static, SymbolKind::Method]),
             ("mod tests", &[SymbolKind::Module]),

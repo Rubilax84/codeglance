@@ -123,13 +123,16 @@ A pattern names a definition when a keyword (`class`, `interface`, `type`,
 `enum`, `function`, `fn`, `struct`, `trait`, `const`, `static`, `impl`,
 `mod`) is followed by a name and nothing that could lengthen it
 (`class Order.*Service`, `class (Cart|Basket)` and `function (\w+)` do
-not), nor a value (`const store = inject` looks for what is assigned).
-The keyword also says what the name must be: `the type of` is answered
-only by a type `of`, not by a method of that name. It reads `grep`,
-`egrep`, `fgrep`, `rg`, `ag` and `git grep`, after plain `cd`s, with pipes
-after it, and `2>/dev/null` or `2>&1`; anything more (a second command, a
+not), nor a value (`const store = inject` looks for what is assigned),
+with only what a declaration starts with before the keyword (`export`,
+`pub(crate)`, `async`; `the class Cart` is a phrase). The keyword also
+says what the name must be: `fn total` is answered by a function or a
+method, not by a field. It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and
+`git grep`, after plain `cd`s, piped only to `head`, `tail`, `sort` or
+`cat`, and `2>/dev/null` or `2>&1`; anything more (a second command, a
 redirect, `$`, a pattern file, `-v`, a filter on the files such as
-`--include`, `-g` or `-t`) runs. So does a grep it cannot answer in full:
+`--include`, `-g` or `-t`, a count or a list of files such as `-c` or
+`-L`, a pipe to `wc`, `xargs` or another grep) runs. So does a grep it cannot answer in full:
 a name defined nowhere it outlines, a path outside a repository, one git
 ignores or not there. A grep for the bare
 name, every use, is never judged. The judged grep costs one `find_symbol`,

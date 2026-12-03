@@ -1,9 +1,11 @@
 //! The search a Bash command runs, when it is one the guard can read: some
 //! plain `cd`s, then one grep (`grep`, `egrep`, `fgrep`, `rg`, `ag` or
-//! `git grep`) that only pipes go on from, with one pattern, over every
-//! file of its paths. Anything else - a second command, a redirection, an
-//! expansion, a pattern from a file, an inverted match, a filter on the
-//! files searched - is not read.
+//! `git grep`) with one pattern, over every file of its paths, printing the
+//! lines it matches, with only `head`, `tail`, `sort` or `cat` after it.
+//! Anything else - a second command, a redirection, an expansion, a pattern
+//! from a file, an inverted match, a filter on the files searched, a count
+//! or a list of files, a pipe that turns the lines into something else -
+//! is not read.
 
 use crate::shell::{self, GREPS, Segment};
 use std::path::PathBuf;
@@ -12,6 +14,8 @@ use std::path::PathBuf;
 /// stop the reading; they change nothing of what it finds.
 const ERRORS_REDIRECTED: &[&str] = &["2>/dev/null", "2>&1"];
 const CD: &str = "cd";
+/// What a pipe may go on to and still show the lines the grep found.
+const SHOWING_PIPES: &[&str] = &["head", "tail", "sort", "cat"];
 const GIT: &str = "git";
 const GIT_GREP: &str = "grep";
 const END_OF_OPTIONS: &str = "--";
@@ -32,6 +36,16 @@ const FILE_FILTERS: &[&str] = &[
     "--exclude-dir",
     "--max-depth",
     "--file-search-regex",
+];
+/// Long options that print something else than the lines matched: a count,
+/// the files without a match, nothing.
+const OTHER_OUTPUT: &[&str] = &[
+    "--files-without-match",
+    "--count",
+    "--count-matches",
+    "--quiet",
+    "--silent",
+    "--files",
 ];
 /// Long options of grep, ripgrep and ag whose value may be the next word.
 const LONG_WITH_VALUE: &[&str] = &[
@@ -55,8 +69,8 @@ pub struct Search {
     pub paths: Vec<PathBuf>,
 }
 
-/// The program, for its short options that take a value and the ones that
-/// filter the files: the same letter means another thing in grep and in
+/// The program, for its short options that take a value and the ones whose
+/// output an answer of definitions is not: the same letter means another thing in grep and in
 /// ripgrep (`-r`, `-E`); `git grep` takes grep's.
 #[derive(Clone, Copy)]
 enum Program {
@@ -82,11 +96,13 @@ impl Program {
         }
     }
 
-    fn letters_filtering(self) -> &'static str {
+    /// A filter on the files (`-g`, `-t`) or another output than the lines
+    /// matched (`-L`, `-c`, `-q`).
+    fn letters_not_answered(self) -> &'static str {
         match self {
-            Program::Grep => "",
-            Program::Ripgrep => "gtT",
-            Program::Ag => "Gg",
+            Program::Grep => "Lcq",
+            Program::Ripgrep => "gtTcq",
+            Program::Ag => "GgLc",
         }
     }
 }
@@ -112,7 +128,7 @@ pub fn search(command: &str) -> Option<Search> {
         }
     }
     let grep = &segments[at];
-    if grep.piped || !segments[at + 1..].iter().all(|segment| segment.piped) {
+    if grep.piped || !segments[at + 1..].iter().all(shows_lines) {
         return None;
     }
     if !shell::is_plain(&grep.text) {
@@ -136,6 +152,14 @@ pub fn search(command: &str) -> Option<Search> {
     Some(Search { pattern, paths })
 }
 
+/// Whether a segment after the grep is a pipe that still shows its lines.
+fn shows_lines(segment: &Segment) -> bool {
+    segment.piped
+        && shell::command(&shell::words(&segment.text))
+            .first()
+            .is_some_and(|program| SHOWING_PIPES.contains(&shell::program(program)))
+}
+
 fn is_cd(segment: &Segment) -> bool {
     shell::words(&segment.text)
         .first()
@@ -143,7 +167,8 @@ fn is_cd(segment: &Segment) -> bool {
 }
 
 /// The one pattern and the paths of a grep's arguments; `None` for several
-/// patterns, a pattern file, an inverted match or a filter on the files.
+/// patterns, a pattern file, an inverted match, a filter on the files or
+/// another output than the lines matched.
 fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
     let mut patterns = Vec::new();
     let mut positional = Vec::new();
@@ -161,6 +186,7 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
             if name == INVERT_OPTION
                 || PATTERN_FILE_OPTIONS.contains(&name.as_str())
                 || FILE_FILTERS.contains(&name.as_str())
+                || OTHER_OUTPUT.contains(&name.as_str())
             {
                 return None;
             }
@@ -179,7 +205,7 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
             continue;
         };
         for (at, letter) in letters.char_indices() {
-            if letter == INVERT_LETTER || kind.letters_filtering().contains(letter) {
+            if letter == INVERT_LETTER || kind.letters_not_answered().contains(letter) {
                 return None;
             }
             if !kind.letters_with_value().contains(letter) {
@@ -268,7 +294,7 @@ mod tests {
             ("grep -r 'class Cart' src", found("class Cart", "src")),
             ("rg -r x 'class Cart' src", found("class Cart", "src")),
             ("rg -M 80 'class Cart' src", found("class Cart", "src")),
-            ("rg -j2 'class Cart' src", found("class Cart", "src")),
+            ("rg -j 2 'class Cart' src", found("class Cart", "src")),
             (
                 "rg --max-count 1 'class Cart' src",
                 found("class Cart", "src"),
@@ -302,6 +328,15 @@ mod tests {
             found("class Cart", "src")
         );
         assert_eq!(
+            read("grep -rn 'class Cart' src | tail -2 | cat"),
+            found("class Cart", "src")
+        );
+        assert_eq!(
+            read("rg -L 'class Cart' src | /usr/bin/sort"),
+            found("class Cart", "src"),
+            "ripgrep's -L follows links"
+        );
+        assert_eq!(
             read("grep -rn 'class Cart' src 2>&1 | head"),
             found("class Cart", "src")
         );
@@ -323,6 +358,7 @@ mod tests {
             "cat x | grep 'class Cart'",
             "grep 'class Cart' src && ls",
             "grep 'class Cart' src; ls",
+            "grep 'class Cart' src; head -3 notes",
             "grep 'class Cart' src > out",
             "grep \"$NAME\" src",
             "grep -f patterns src",
@@ -352,6 +388,23 @@ mod tests {
             "ag -G 'ts$' 'class Cart' lib",
             "ag -g cart",
             "ag --file-search-regex ts 'class Cart'",
+            "grep -rL 'class Cart' src",
+            "grep -rc 'class Cart' src",
+            "grep -rq 'class Cart' src",
+            "grep --files-without-match 'class Cart' src",
+            "grep --count 'class Cart' src",
+            "rg --count-matches 'class Cart'",
+            "rg -c 'class Cart'",
+            "rg -q 'class Cart'",
+            "rg --quiet 'class Cart'",
+            "ag --silent 'class Cart'",
+            "rg --files 'class Cart'",
+            "ag -L 'class Cart'",
+            "ag -c 'class Cart'",
+            "grep -rl 'class Cart' src | xargs wc -l",
+            "grep -rn 'class Cart' src | grep spec",
+            "grep -rn 'class Cart' src | wc -l",
+            "grep -rn 'class Cart' src | head -3 | wc -l",
             "echo grep 'class Cart'",
         ] {
             assert_eq!(read(command), None, "{command}");

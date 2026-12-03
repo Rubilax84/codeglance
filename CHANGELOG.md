@@ -6,10 +6,12 @@
   `rg 'fn total'` and the like are refused with where the name is
   defined, as find_symbol lists it, when it is defined under the grep's
   paths; any other grep runs. The keyword says what the name must be
-  (`the type of` is not answered by a method `of`), a pattern that goes
-  on to a value (`const store = inject`) and a grep that filters the files
-  (`--include`, `-g`, `-t`) run, and the answer names only the paths the
-  name was found under.
+  (`fn total` is not answered by a field `total`); a phrase (`the class
+  Cart`), a pattern that goes on to a value (`const store = inject`), a
+  grep that filters the files (`--include`, `-g`, `-t`), one that counts
+  or lists files (`-c`, `-L`, `-q`) and one piped to anything but `head`,
+  `tail`, `sort` or `cat` run; the answer names only the paths the name
+  was found under.
 - The read guard's refusal of a Read no longer ends with advice for a
   Bash command.
 
