@@ -3,7 +3,8 @@
 An [MCP](https://modelcontextprotocol.io) server that lets an AI coding agent
 look at the shape of a repository before it reads any of it: a map of a
 project (one line per file), the outline of a file with line ranges, and
-where a symbol is defined.
+where a symbol is defined. Beside it, `codeglance recall` searches a Claude Code
+session's own transcript, so nothing is lost when the context is compacted.
 
 ## Why
 
@@ -245,6 +246,57 @@ change should call `resolvePaymentStanding` instead.
 - It writes nothing: a probe's vector is not cached. `--diff` resolves the
   ref with `git rev-parse` first and refuses one that starts with `-`.
 
+## Recall: nothing lost after a compaction
+
+When a session's context fills up, Claude Code replaces the conversation
+with a summary. The summary keeps the story and drops the exact things: the
+command that worked, the path, the number, the error text. The session then
+works them out again, or guesses. The transcript still has every one of
+them, so `codeglance recall` searches it:
+
+```sh
+codeglance recall "clone the backend" --transcript ~/.claude/projects/<slug>/<session>.jsonl
+codeglance recall --show 874 --transcript ~/.claude/projects/<slug>/<session>.jsonl
+```
+
+The first lists the entries that match, one line each (`#874  2026-12-03
+14:02  Bash  command: git clone ...`); the second prints entry 874 whole,
+cut at 10,000 characters. An entry is one thing said by the user or the
+assistant, or one tool call with its result. Subagents' lines, the
+summaries themselves, thinking and earlier `recall` calls are left out.
+
+It ranks by BM25 over each entry's first 4 KiB and, with a model (see
+Semantic search), by its vector too. Vectors are used only when every entry
+has one: a cosine for some entries next to words for the rest ranks the
+embedded ones first whatever they say, so until the session is embedded
+whole it ranks by words alone. Each call embeds what is missing within 10
+seconds, in batches of 16, and keeps the vectors.
+
+### Put it back without being asked: the hook
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 60 }]
+      }
+    ]
+  }
+}
+```
+
+The same `codeglance hook` answers `SessionStart` after a compaction. It
+takes the summary's last two sections (what was being done and what comes
+next), finds the three entries closest to each and adds them to the new
+context, cut to 600 characters each, about a thousand tokens in all, with
+the two commands above and the transcript's path. It embeds for up to 20
+seconds first, so the searches after it find the session embedded; the
+hook's timeout must be longer. On a session of a thousand entries the first
+embedding took 18 s on an M-series Mac, later ones only the new entries.
+Any other start, a transcript it may not read or a failure adds nothing.
+
 ## The cache
 
 An outline is kept under the git blob id of the content it was read from,
@@ -277,6 +329,11 @@ so every path goes through one guard:
 - `git` is run with argument lists, never through a shell.
 - It writes only inside `.agent-cache/codeglance` (and the one
   `.agent-cache/.gitignore`), and the compiled model beside the model.
+- `recall` and the hook read a transcript only if it is a `.jsonl` file
+  under a `projects/` directory of a `~/.claude*` config, judged after
+  links are resolved. They keep a session's vectors (no text) in
+  `~/.cache/codeglance/sessions/<session>/`, created 0700, and remove a
+  session's vectors 30 days after they were last written.
 - It talks only over stdio.
 
 ## Limits

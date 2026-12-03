@@ -1,9 +1,11 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use codeglance::cache::{FileCache, PRUNE_AGE};
+use codeglance::embed::Embedder;
 use codeglance::embed::{self, ModelLocation, SETUP};
-use codeglance::hook::{ReadGuard, refusal_output};
+use codeglance::hook;
 use codeglance::lexical::DiskTerms;
+use codeglance::recall::{self, Recall};
 use codeglance::repo::Repo;
 use codeglance::search::Search;
 use codeglance::similar::{Changes, Similar};
@@ -12,7 +14,7 @@ use codeglance::{server, tools::Tools};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The shape of a repository for an AI coding agent: projects, file maps,
 /// outlines and definitions, read through git; and code found by what it does.
@@ -76,33 +78,86 @@ enum Command {
         /// any git repository is read as it is, to try a snippet).
         paths: Vec<String>,
     },
-    /// A Claude Code PreToolUse hook (the event on stdin): refuse reading a
-    /// long source file whole, pointing to its outline.
+    /// Claude Code hooks (the event on stdin): PreToolUse refuses reading a
+    /// long source file whole, pointing to its outline; SessionStart after
+    /// a compaction puts back the entries the work in flight needs.
     Hook,
+    /// Search a Claude Code session transcript for what a compaction left
+    /// out of the context: a command, a path, a number, a decision.
+    Recall {
+        /// What you are looking for, in words or by a name it contains.
+        #[arg(required_unless_present = "show")]
+        query: Option<String>,
+        /// The session's transcript (a .jsonl under <config>/projects/).
+        #[arg(long, value_name = "JSONL")]
+        transcript: PathBuf,
+        /// Print these entries whole instead of searching.
+        #[arg(long, value_name = "NUMBER", num_args = 1.., conflicts_with = "query")]
+        show: Vec<usize>,
+        /// How many entries to list.
+        #[arg(long, default_value_t = recall::TOP)]
+        limit: usize,
+    },
 }
+
+/// How long one recall from the command line may embed entries.
+const RECALL_BUDGET: Duration = Duration::from_secs(10);
 
 fn main() {
     let cli = Cli::parse();
-    if matches!(cli.command, Command::Hook) {
-        return hook();
-    }
-    if let Err(error) = run(cli) {
+    let result = match &cli.command {
+        Command::Hook => {
+            hook(&cli);
+            Ok(())
+        }
+        Command::Recall {
+            query,
+            transcript,
+            show,
+            limit,
+        } => recall(&cli, query.as_deref(), transcript, show, *limit),
+        _ => run(cli),
+    };
+    if let Err(error) = result {
         eprintln!("codeglance: {error:#}");
         std::process::exit(1);
     }
 }
 
-/// Always exits 0: a hook that fails must leave the tool call alone, never
-/// block an agent's work, so unreadable input is simply no refusal.
-fn hook() {
+/// The embedding model, when it is set up and this platform runs it.
+fn embedder(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Option<Arc<dyn Embedder>> {
+    ModelLocation::find(model.clone(), tokenizer.clone())
+        .and_then(embed::open)
+        .map(Arc::from)
+}
+
+/// Always exits 0: a hook that fails must leave Claude Code alone, never
+/// block an agent's work, so unreadable input is simply no answer.
+fn hook(cli: &Cli) {
     let mut input = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
     let Ok(event) = serde_json::from_str(&input) else {
         return;
     };
-    if let Some(reason) = ReadGuard::standard().refusal(&event) {
-        println!("{}", refusal_output(&reason));
+    if let Some(answer) = hook::answer(&event, || embedder(&cli.model, &cli.tokenizer)) {
+        println!("{answer}");
     }
+}
+
+fn recall(
+    cli: &Cli,
+    query: Option<&str>,
+    transcript: &std::path::Path,
+    show: &[usize],
+    limit: usize,
+) -> Result<()> {
+    let recall = Recall::standard(embedder(&cli.model, &cli.tokenizer), RECALL_BUDGET);
+    let answer = match query {
+        Some(query) => recall.search(transcript, query, limit)?,
+        None => recall.show(transcript, show)?,
+    };
+    println!("{answer}");
+    Ok(())
 }
 
 fn run(cli: Cli) -> Result<()> {
@@ -111,11 +166,8 @@ fn run(cli: Cli) -> Result<()> {
         None => std::env::current_dir()?,
     };
     let root = Repo::toplevel(&start)?;
-    let embedder = || {
-        ModelLocation::find(cli.model.clone(), cli.tokenizer.clone())
-            .and_then(embed::open)
-            .map(Arc::from)
-    };
+    let (model, tokenizer) = (cli.model, cli.tokenizer);
+    let embedder = || embedder(&model, &tokenizer);
     let search = || embedder().map(|embedder| Search::standard(root.clone(), embedder));
     let answer = match cli.command {
         Command::Serve => {
@@ -127,7 +179,9 @@ fn run(cli: Cli) -> Result<()> {
                 .build()?;
             return runtime.block_on(server::serve(Tools::standard(root.clone()), search()));
         }
-        Command::Hook => unreachable!("main runs the hook before looking for a repository"),
+        Command::Hook | Command::Recall { .. } => {
+            unreachable!("main runs these before looking for a repository")
+        }
         Command::Projects => Tools::standard(root).list_projects()?,
         Command::Map { target } => Tools::standard(root).map_project(&target)?,
         Command::File { path } => Tools::standard(root).map_file(&path)?,

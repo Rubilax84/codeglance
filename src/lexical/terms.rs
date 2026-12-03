@@ -36,11 +36,21 @@ impl Bag {
     pub fn of(path: &str, chunk: &Chunk) -> Bag {
         let file = path.rsplit('/').next().unwrap_or(path);
         let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-        let mut terms: Vec<Term> = [chunk.text.as_str(), &chunk.span.name, stem]
-            .iter()
-            .flat_map(|text| words(text))
-            .map(|word| term(&word))
-            .collect();
+        Bag::counted(
+            [chunk.text.as_str(), &chunk.span.name, stem]
+                .iter()
+                .flat_map(|text| words(text))
+                .map(|word| term(&word))
+                .collect(),
+        )
+    }
+
+    /// The words of any text, such as one entry of a session transcript.
+    pub fn of_text(text: &str) -> Bag {
+        Bag::counted(words(text).iter().map(|word| term(word)).collect())
+    }
+
+    fn counted(mut terms: Vec<Term>) -> Bag {
         let len = u32::try_from(terms.len()).unwrap_or(u32::MAX);
         terms.sort_unstable();
         let mut counts: Vec<(Term, u16)> = Vec::new();

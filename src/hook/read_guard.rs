@@ -1,7 +1,7 @@
-//! A Claude Code `PreToolUse` hook: a long source file read whole is
-//! refused, and the refusal names the outline as the way in. Hooks run in
-//! subagents too, where a line in the prompt asking for the outline first
-//! does not reach and a deferred tool goes unseen.
+//! `PreToolUse`: a long source file read whole is refused, and the refusal
+//! names the outline as the way in. Hooks run in subagents too, where a
+//! line in the prompt asking for the outline first does not reach and a
+//! deferred tool goes unseen.
 //!
 //! It only ever refuses or stays silent: whatever it cannot judge (another
 //! tool, a ranged read, a language without an outliner, a file outside git

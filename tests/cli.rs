@@ -20,3 +20,51 @@ fn without_a_model_index_and_search_say_how_to_set_one_up() {
         assert!(stderr.contains("scripts/coreml/README.md"), "{stderr}");
     }
 }
+
+#[test]
+fn recall_lists_shows_and_refuses_what_is_no_transcript() {
+    let home = tempfile::tempdir().unwrap();
+    let slug = home.path().join(".claude/projects/-repo");
+    std::fs::create_dir_all(&slug).unwrap();
+    let transcript = slug.join("s.jsonl");
+    std::fs::write(
+        &transcript,
+        r#"{"type":"user","timestamp":"2026-12-03T09:00:00Z","message":{"content":"rotate the signing key"}}"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .arg("recall")
+            .args(args)
+            .arg("--transcript")
+            .arg(&transcript)
+            .env("HOME", home.path())
+            .env_remove(MODEL_ENV)
+            .current_dir(home.path())
+            .output()
+            .unwrap()
+    };
+    let listed = run(&["signing key"]);
+    assert!(listed.status.success());
+    assert!(
+        String::from_utf8_lossy(&listed.stdout)
+            .starts_with("#1  2026-12-03 09:00  user  rotate the signing key")
+    );
+    let shown = run(&["--show", "1"]);
+    assert_eq!(
+        String::from_utf8_lossy(&shown.stdout),
+        "#1  2026-12-03 09:00  user\nrotate the signing key\n"
+    );
+    assert!(!run(&[]).status.success(), "a question or --show is needed");
+    assert!(!run(&["key", "--show", "1"]).status.success(), "not both");
+    let stray = home.path().join("stray.jsonl");
+    std::fs::copy(&transcript, &stray).unwrap();
+    let refused = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["recall", "key", "--transcript"])
+        .arg(&stray)
+        .current_dir(home.path())
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("not a Claude Code transcript"));
+}

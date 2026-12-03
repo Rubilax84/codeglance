@@ -32,11 +32,11 @@ fn read(path: &Path, extra: Value) -> String {
         .as_object_mut()
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
-    hook(&json!({"tool_name": "Read", "cwd": "/", "tool_input": input}).to_string())
+    hook(&json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": "/", "tool_input": input}).to_string())
 }
 
 fn bash(cwd: &Path, command: &str) -> String {
-    hook(&json!({"tool_name": "Bash", "cwd": cwd, "tool_input": {"command": command}}).to_string())
+    hook(&json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd, "tool_input": {"command": command}}).to_string())
 }
 
 fn source(lines: usize) -> String {
@@ -148,7 +148,7 @@ fn a_relative_path_or_a_symlinked_root_is_judged_from_the_real_file() {
     let repo = TempRepo::new();
     repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
     let relative = hook(
-        &json!({"tool_name": "Read", "cwd": repo.root().join("src"), "tool_input": {"file_path": "long.ts"}})
+        &json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": repo.root().join("src"), "tool_input": {"file_path": "long.ts"}})
             .to_string(),
     );
     assert!(refused(&relative).unwrap().starts_with("src/long.ts is"));
@@ -199,11 +199,15 @@ fn a_plain_cat_is_refused_like_a_read_and_anything_more_runs() {
 fn another_tool_or_input_that_is_not_an_event_runs() {
     let repo = TempRepo::new();
     repo.write("long.ts", &source(LONG_FILE_LINES + 1));
-    let grep = json!({"tool_name": "Grep", "cwd": repo.root(), "tool_input": {"path": repo.root().join("long.ts")}});
+    let grep = json!({"hook_event_name": "PreToolUse", "tool_name": "Grep", "cwd": repo.root(), "tool_input": {"path": repo.root().join("long.ts")}});
     assert_eq!(hook(&grep.to_string()), "");
     assert_eq!(hook("not json"), "");
     assert_eq!(hook(""), "");
     assert_eq!(hook("{}"), "");
+    let unnamed = json!({"tool_name": "Read", "cwd": "/", "tool_input": {"file_path": repo.root().join("long.ts")}});
+    assert_eq!(hook(&unnamed.to_string()), "", "an event without its name");
+    let other = json!({"hook_event_name": "PostToolUse", "tool_name": "Read", "cwd": "/", "tool_input": {"file_path": repo.root().join("long.ts")}});
+    assert_eq!(hook(&other.to_string()), "", "another event");
 }
 
 /// Agents chain their reads into one call: each plain cat in it is judged.
@@ -237,4 +241,180 @@ fn a_long_file_cat_anywhere_in_a_compound_command_is_refused_by_name() {
         )),
         None
     );
+}
+
+/// What the hook prints for `event` with `home` as the home directory: no
+/// model there, and the vectors stay in it.
+fn hook_at_home(event: &Value, home: &Path) -> String {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .arg("hook")
+        .env("HOME", home)
+        .env_remove("CODEGLANCE_MODEL")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn compacted_session(home: &Path, summary: Option<&str>) -> std::path::PathBuf {
+    let slug = home.join(".claude/projects/-repo");
+    std::fs::create_dir_all(&slug).unwrap();
+    let mut lines = vec![
+        json!({"type": "user", "timestamp": "2026-12-03T09:00:00Z", "message": {"content": "set up the review clone"}}),
+        json!({"type": "assistant", "timestamp": "2026-12-03T09:01:00Z", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "git clone --no-hardlinks ~/src/backend /tmp/review-clone"}}
+        ]}}),
+        json!({"type": "user", "timestamp": "2026-12-03T09:01:00Z", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "Cloning into '/tmp/review-clone'"}
+        ]}}),
+        json!({"type": "assistant", "timestamp": "2026-12-03T09:02:00Z", "message": {"content": [
+            {"type": "text", "text": "Unrelated: the weather"}
+        ]}}),
+    ];
+    if let Some(summary) = summary {
+        lines.push(
+            json!({"type": "user", "isCompactSummary": true, "message": {"content": summary}}),
+        );
+    }
+    let file = slug.join("5e551on.jsonl");
+    let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+    std::fs::write(&file, text.join("\n")).unwrap();
+    file
+}
+
+fn compact_event(transcript: &Path, source: &str) -> Value {
+    json!({"hook_event_name": "SessionStart", "source": source, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
+}
+
+fn added_context(out: &str) -> String {
+    let answer: Value = serde_json::from_str(out).unwrap();
+    assert_eq!(
+        answer["hookSpecificOutput"]["hookEventName"],
+        "SessionStart"
+    );
+    answer["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn after_a_compaction_the_entries_the_work_in_flight_needs_come_back() {
+    let home = tempfile::tempdir().unwrap();
+    let summary = "1. Primary Request:\n   the weather\n2. Current Work:\n   cloning the backend for review\n3. Next Step:\n   run the review in /tmp/review-clone";
+    let transcript = compacted_session(home.path(), Some(summary));
+    let context = added_context(&hook_at_home(
+        &compact_event(&transcript, "compact"),
+        home.path(),
+    ));
+    let path = std::fs::canonicalize(&transcript).unwrap();
+    assert!(
+        context.contains(&format!("the whole session is in {}", path.display())),
+        "{context}"
+    );
+    assert!(context.contains(&format!(
+        "codeglance recall \"<what you need>\" --transcript {}",
+        path.display()
+    )));
+    assert!(
+        context.contains("#2  2026-12-03 09:01  Bash\ncommand: git clone --no-hardlinks"),
+        "{context}"
+    );
+    assert_eq!(
+        context.matches("#2  ").count(),
+        1,
+        "found by both sections, shown once"
+    );
+    assert!(
+        !context.contains("the weather"),
+        "the first section is not asked about: {context}"
+    );
+}
+
+#[test]
+fn without_a_summary_only_the_way_to_search_comes_back() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), None);
+    let context = added_context(&hook_at_home(
+        &compact_event(&transcript, "compact"),
+        home.path(),
+    ));
+    assert!(context.contains("codeglance recall"));
+    assert!(
+        !context.contains("closest to the work in flight"),
+        "{context}"
+    );
+}
+
+#[test]
+fn any_other_start_or_a_file_that_is_no_transcript_adds_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), Some("2. Current Work:\n clone"));
+    for source in ["startup", "resume", "clear"] {
+        assert_eq!(
+            hook_at_home(&compact_event(&transcript, source), home.path()),
+            "",
+            "{source}"
+        );
+    }
+    let stray = home.path().join("stray.jsonl");
+    std::fs::copy(&transcript, &stray).unwrap();
+    assert_eq!(
+        hook_at_home(&compact_event(&stray, "compact"), home.path()),
+        ""
+    );
+    let no_path = json!({"hook_event_name": "SessionStart", "source": "compact"});
+    assert_eq!(hook_at_home(&no_path, home.path()), "");
+}
+
+#[test]
+fn what_comes_back_stays_within_its_budget() {
+    let home = tempfile::tempdir().unwrap();
+    let slug = home.path().join(".claude/projects/-repo");
+    std::fs::create_dir_all(&slug).unwrap();
+    let mut lines: Vec<Value> = (0..40)
+        .map(|n| json!({"type": "user", "timestamp": "2026-12-03T09:00:00Z", "message": {"content": format!("deploy step {n} {}", "detail ".repeat(200))}}))
+        .collect();
+    lines.push(json!({"type": "user", "isCompactSummary": true, "message": {"content": "1. Work:\n deploy step detail\n2. Next:\n deploy detail"}}));
+    let transcript = slug.join("big.jsonl");
+    let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+    std::fs::write(&transcript, text.join("\n")).unwrap();
+    let context = added_context(&hook_at_home(
+        &compact_event(&transcript, "compact"),
+        home.path(),
+    ));
+    let pointer = context.find("The entries closest").unwrap();
+    let entries = context[pointer..].chars().count();
+    assert!(entries <= 4100, "{entries} characters of entries");
+    assert!(
+        context.matches("more characters").count() >= 1,
+        "long entries are cut"
+    );
+}
+
+#[test]
+fn the_hook_after_a_compaction_prunes_old_sessions() {
+    let home = tempfile::tempdir().unwrap();
+    let old = home.path().join(".cache/codeglance/sessions/old");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("s-2.vec"), [0u8; 4]).unwrap();
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 24 * 60 * 60);
+    for path in [old.join("s-2.vec"), old.clone()] {
+        std::fs::File::open(path)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+    }
+    let transcript = compacted_session(home.path(), None);
+    hook_at_home(&compact_event(&transcript, "compact"), home.path());
+    assert!(!old.exists());
 }
