@@ -192,6 +192,35 @@ fn past_the_budget_the_answer_counts_what_is_not_indexed() {
     assert!(answer.starts_with("libs/orders/src/orders.ts:1-3"));
 }
 
+/// One embedding takes longer than the whole budget, so the search embeds
+/// exactly one file: the first in its order.
+#[test]
+fn out_of_budget_the_file_with_the_question_s_words_is_embedded_first() {
+    let repo = TempRepo::new();
+    repo.write(
+        "a-old-scripts/backfill.ts",
+        "export function backfillImages() {\n  return images.copy();\n}\n",
+    )
+    .write(
+        "b-tools/colors.ts",
+        "export function parseColor(hex) {\n  return parseInt(hex, 16);\n}\n",
+    )
+    .write(
+        "src/accounts/session.ts",
+        "export function renewAccessToken(account) {\n  return account.refresh();\n}\n",
+    )
+    .commit();
+    let embedder = FakeEmbedder::slow(Duration::from_millis(300));
+    let search = repo.search(embedder.clone(), memory(), Duration::from_millis(100));
+    let answer = search.search("refresh the access token", None).unwrap();
+    assert_eq!(embedder.calls(), 1, "{answer}");
+    assert!(
+        answer.starts_with("src/accounts/session.ts:1-3"),
+        "the budget went to a file that sorts first: {answer}"
+    );
+    assert!(answer.ends_with("2 files not indexed yet: run `codeglance index`"));
+}
+
 #[test]
 fn index_counts_the_words_of_every_file_too() {
     let repo = shop();

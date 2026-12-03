@@ -6,6 +6,7 @@
 mod fuse;
 mod hybrid;
 mod prior;
+mod promise;
 mod rank;
 
 pub use fuse::{Signals, WEIGHTS, Weights, fuse};
@@ -84,6 +85,7 @@ impl Search {
         let repo = self.source.scan()?;
         let paths = self.paths(&repo, target)?;
         let wanted = self.index.embed_query(query)?;
+        let question = query_terms(query);
         let started = Instant::now();
         let mut files = Vec::new();
         let mut missing = Vec::new();
@@ -94,7 +96,7 @@ impl Search {
             }
         }
         let mut unindexed = 0;
-        for path in missing {
+        for path in promise::promising_first(&repo, missing, query) {
             if started.elapsed() < self.budget {
                 let vectors = self.index.build(&repo, &path)?;
                 files.push((path, vectors));
@@ -113,7 +115,7 @@ impl Search {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let found = hits(&wanted, &query_terms(query), &indexed, WEIGHTS, TOP);
+        let found = hits(&wanted, &question, &indexed, WEIGHTS, TOP);
         Ok(render::search_hits(&found, unindexed))
     }
 

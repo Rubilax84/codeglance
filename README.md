@@ -194,8 +194,11 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
 - **The CLI:** `codeglance index [target]` embeds whatever is not embedded
   yet (progress on stderr, then files, chunks and seconds);
   `codeglance search <query> [--target <target>]` prints what the tool
-  answers. A search embeds missing files itself for up to 3 seconds, then
-  ends with `N files not indexed yet: run codeglance index`.
+  answers. A search embeds missing files itself for up to 3 seconds, those
+  whose path and text hold the most of the question's words first, so a
+  first search in a large repository spends them on likely answers rather
+  than on what sorts first; then it ends with `N files not indexed yet:
+  run codeglance index`.
 - **The vectors** are kept like the outlines, by blob id and model, in
   `.agent-cache/codeglance/vectors-v1/` as f16, and the word counts of
   every chunk in `terms-v1/` (counted without the model, so never left

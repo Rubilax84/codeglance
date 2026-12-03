@@ -139,6 +139,8 @@ pub const FAKE_DIMS: usize = 32;
 pub struct FakeEmbedder {
     pub id: String,
     pub fail: bool,
+    /// How long one embedding of code takes, to run a search out of budget.
+    delay: Duration,
     texts: AtomicUsize,
     calls: AtomicUsize,
     queries: AtomicUsize,
@@ -149,6 +151,7 @@ impl FakeEmbedder {
         Arc::new(FakeEmbedder {
             id: id.to_owned(),
             fail: false,
+            delay: Duration::ZERO,
             texts: AtomicUsize::new(0),
             calls: AtomicUsize::new(0),
             queries: AtomicUsize::new(0),
@@ -159,6 +162,14 @@ impl FakeEmbedder {
         Arc::new(FakeEmbedder {
             fail: true,
             ..Arc::into_inner(FakeEmbedder::new("broken")).unwrap()
+        })
+    }
+
+    /// One whose every embedding of code takes `delay`.
+    pub fn slow(delay: Duration) -> Arc<FakeEmbedder> {
+        Arc::new(FakeEmbedder {
+            delay,
+            ..Arc::into_inner(FakeEmbedder::new("slow")).unwrap()
         })
     }
 
@@ -211,6 +222,7 @@ impl Embedder for FakeEmbedder {
         if self.fail {
             anyhow::bail!("the fake model is broken");
         }
+        std::thread::sleep(self.delay);
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.texts.fetch_add(texts.len(), Ordering::SeqCst);
         Ok(texts.iter().map(|text| bag_of_words(text)).collect())
