@@ -85,13 +85,13 @@ pub fn worktree_changes(root: &Path) -> Result<Vec<Change>> {
 }
 
 /// NUL-separated records; a path that is not UTF-8 is skipped.
-fn records(out: &[u8]) -> impl Iterator<Item = &str> {
+pub(crate) fn records(out: &[u8]) -> impl Iterator<Item = &str> {
     out.split(|byte| *byte == 0)
         .filter(|record| !record.is_empty())
         .filter_map(|record| std::str::from_utf8(record).ok())
 }
 
-fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let output = Command::new("git")
         .arg("-C")
         .arg(dir)

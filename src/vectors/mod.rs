@@ -56,6 +56,13 @@ impl FileVectors {
         &self.spans
     }
 
+    /// The vector of `spans()[i]`, widened to f32.
+    pub fn vector(&self, i: usize) -> Option<Vec<f32>> {
+        let start = i.checked_mul(self.dims)?;
+        let row = self.values.get(start..start + self.dims)?;
+        Some(row.iter().map(|x| x.to_f32()).collect())
+    }
+
     pub(crate) fn values(&self) -> &[f16] {
         &self.values
     }

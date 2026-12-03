@@ -68,6 +68,11 @@ impl Index {
         Ok(file)
     }
 
+    /// Embeds code in this index's space without keeping it anywhere.
+    pub fn embed_code(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
+        self.embedder.embed_code(texts)
+    }
+
     pub fn embed_query(&self, query: &str) -> Result<Vec<f32>> {
         self.embedder.embed_query(query)
     }

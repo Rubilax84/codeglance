@@ -119,6 +119,8 @@ fn tests_fixtures_and_stories_are_told_from_code() {
         "test/fixtures/order.json",
         "src/__mocks__/fs.js",
         "apps/shop.e2e.ts",
+        "src/split-fixtures.spec-helper.ts",
+        "src/db.test-utils.ts",
     ] {
         assert!(is_test(path), "{path}");
     }
@@ -128,6 +130,7 @@ fn tests_fixtures_and_stories_are_told_from_code() {
         "src/latest/orders.ts",
         "src/spec.ts",
         "contest/rules.ts",
+        "src/inspect-specs.ts",
     ] {
         assert!(!is_test(path), "{path}");
     }

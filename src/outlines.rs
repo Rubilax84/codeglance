@@ -48,12 +48,13 @@ impl Outlines {
             Some(bytes) => bytes,
             None => repo.read(path)?,
         };
-        let outline = self.read(path, &bytes);
+        let outline = self.parse(path, &bytes);
         self.cache.put(&sha, &outline);
         Ok(outline)
     }
 
-    fn read(&self, path: &str, bytes: &[u8]) -> Outline {
+    /// The outline of `bytes` as the file `path` would be read, cached nowhere.
+    pub fn parse(&self, path: &str, bytes: &[u8]) -> Outline {
         let lines = count_lines(bytes);
         let only_lines = |parsed_as: &str| Outline {
             parsed_as: parsed_as.to_owned(),

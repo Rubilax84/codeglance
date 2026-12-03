@@ -5,6 +5,7 @@ use codeglance::embed::{self, ModelLocation, SETUP};
 use codeglance::lexical::DiskTerms;
 use codeglance::repo::Repo;
 use codeglance::search::Search;
+use codeglance::similar::{Changes, Similar};
 use codeglance::vectors::DiskVectors;
 use codeglance::{server, tools::Tools};
 use std::io::Write;
@@ -56,6 +57,24 @@ enum Command {
         #[arg(long, visible_alias = "in", value_name = "TARGET")]
         target: Option<String>,
     },
+    /// For each function a change adds or rewrites, the 3 closest chunks
+    /// elsewhere in the repository: is it a second implementation?
+    #[command(
+        override_usage = "codeglance similar --diff <REF>\n       codeglance similar <PATH>..."
+    )]
+    Similar {
+        /// The functions touched between this git ref and the working tree.
+        #[arg(
+            long,
+            value_name = "REF",
+            conflicts_with = "paths",
+            required_unless_present = "paths"
+        )]
+        diff: Option<String>,
+        /// Every function of these files or directories (a file outside
+        /// any git repository is read as it is, to try a snippet).
+        paths: Vec<String>,
+    },
 }
 
 fn main() {
@@ -71,11 +90,12 @@ fn run(cli: Cli) -> Result<()> {
         None => std::env::current_dir()?,
     };
     let root = Repo::toplevel(&start)?;
-    let search = || {
+    let embedder = || {
         ModelLocation::find(cli.model.clone(), cli.tokenizer.clone())
             .and_then(embed::open)
-            .map(|embedder| Search::standard(root.clone(), Arc::from(embedder)))
+            .map(Arc::from)
     };
+    let search = || embedder().map(|embedder| Search::standard(root.clone(), embedder));
     let answer = match cli.command {
         Command::Serve => {
             FileCache::new(&root).prune(PRUNE_AGE);
@@ -95,6 +115,14 @@ fn run(cli: Cli) -> Result<()> {
         Command::Index { target } => index(&search().context(SETUP)?, target.as_deref())?,
         Command::Search { query, target } => {
             search().context(SETUP)?.search(&query, target.as_deref())?
+        }
+        Command::Similar { diff, paths } => {
+            let changes = match diff {
+                Some(reference) => Changes::Since(reference),
+                None => Changes::Files(paths),
+            };
+            let embedder = embedder().context(SETUP)?;
+            Similar::standard(root, embedder).similar(&changes)?
         }
     };
     println!("{answer}");

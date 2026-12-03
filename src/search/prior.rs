@@ -2,8 +2,18 @@
 //! mocks and stories repeat the words of the code they exercise and crowd
 //! it out, so they rank below it unless they match far better.
 
-/// File name parts that mark a test or a story (`orders.spec.ts`).
-const TEST_INFIXES: &[&str] = &[".spec.", ".test.", ".e2e.", ".stories.", ".story.", ".cy."];
+/// File name parts that mark a test, a test helper or a story
+/// (`orders.spec.ts`, `split-fixtures.spec-helper.ts`).
+const TEST_INFIXES: &[&str] = &[
+    ".spec.",
+    ".spec-",
+    ".test.",
+    ".test-",
+    ".e2e.",
+    ".stories.",
+    ".story.",
+    ".cy.",
+];
 /// Directories whose files only test (`__tests__/`, `e2e/`, `fixtures/`).
 const TEST_DIRS: &[&str] = &[
     "__tests__",

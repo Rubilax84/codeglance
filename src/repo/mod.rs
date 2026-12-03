@@ -1,6 +1,6 @@
 //! The files git knows in one repository, and the only way to read them.
 
-mod git;
+pub(crate) mod git;
 mod guard;
 mod source;
 

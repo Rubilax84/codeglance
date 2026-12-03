@@ -1,10 +1,12 @@
 //! The tools' answers as compact plain text: fewer tokens than JSON.
 
+use crate::chunk::Span;
 use crate::find::Definition;
 use crate::nx::Project;
 use crate::outline::{BINARY, LARGE, Outline, Symbol};
 use crate::scope::Scope;
 use crate::search::Hit;
+use crate::similar::{FLOOR, Report};
 
 /// No answer is longer than this many lines plus one saying what is left.
 pub const MAX_LINES: usize = 400;
@@ -127,6 +129,41 @@ pub fn search_hits(hits: &[Hit], unindexed: usize) -> String {
         return "no TypeScript or JavaScript code to search here".to_owned();
     }
     lines.join("\n")
+}
+
+/// One block per chunk that has a neighbour: the chunk, then each
+/// neighbour as `  ~ path:start-end kind name  cos 0.87`.
+pub fn similar(report: &Report) -> String {
+    let (findings, unindexed) = (&report.findings, report.unindexed);
+    let mut lines = Vec::new();
+    for finding in findings.iter().filter(|f| !f.neighbours.is_empty()) {
+        lines.push(location(&finding.path, &finding.span));
+        for hit in &finding.neighbours {
+            let at = location(&hit.path, &hit.span);
+            lines.push(format!("{INDENT}~ {at}{COLUMN_GAP}cos {:.2}", hit.score));
+        }
+    }
+    if lines.is_empty() {
+        lines.push(match findings.len() {
+            0 => "no TypeScript or JavaScript chunk to compare".to_owned(),
+            1 => format!("nothing similar (cos {FLOOR:.2} or more) to the 1 chunk"),
+            n => format!("nothing similar (cos {FLOOR:.2} or more) to any of {n} chunks"),
+        });
+    }
+    if unindexed > 0 {
+        let files = if unindexed == 1 { "file" } else { "files" };
+        lines.push(format!(
+            "{unindexed} {files} not indexed yet: run `codeglance index`"
+        ));
+    }
+    lines.join("\n")
+}
+
+fn location(path: &str, span: &Span) -> String {
+    format!(
+        "{path}:{}-{} {} {}",
+        span.start_line, span.end_line, span.kind, span.name
+    )
 }
 
 fn tree(symbol: &Symbol, depth: usize, lines: &mut Vec<String>) {

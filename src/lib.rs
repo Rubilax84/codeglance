@@ -9,7 +9,9 @@
 //! `chunk` cuts files along their outlines, `embed` turns chunks into
 //! vectors, `vectors` keeps them by blob id (through `store`, like the
 //! outlines), `index` makes or finds a file's vectors, `lexical` counts the words of
-//! every chunk, and `search` ranks chunks by both.
+//! every chunk, and `search` ranks chunks by both; `similar` lists the
+//! code closest to what a change adds, for a reviewer to catch a second
+//! implementation.
 
 pub mod cache;
 pub mod chunk;
@@ -27,6 +29,7 @@ pub mod repo;
 pub mod scope;
 pub mod search;
 pub mod server;
+pub mod similar;
 pub mod store;
 pub mod tools;
 pub mod vectors;

@@ -49,7 +49,8 @@ over stdio.
 
 Every tool is also a CLI command that prints the same text:
 `codeglance projects`, `codeglance map <target>`, `codeglance file <path>`,
-`codeglance find <name> [--in <target>]`, with `--repo <dir>` to look at
+`codeglance find <name> [--in <target>]` (and `codeglance similar`, see
+[Similar code](#similar-code)), with `--repo <dir>` to look at
 another repository.
 
 **list_projects** - the projects of a monorepo, from its `project.json`
@@ -151,6 +152,50 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   for later); both are ranked by brute force (no approximate index). The
   compiled model is kept beside the `.mlpackage` as `.mlmodelc`. The
   question is never written anywhere.
+
+## Similar code
+
+A code review should catch a second implementation of something the
+repository already has. `codeglance similar` shows, for every function,
+method or class a change adds or rewrites, the three closest chunks
+elsewhere in the repository; whether one is a duplicate or only looks like
+one is for the reviewer to judge, so there is no verdict:
+
+```
+$ codeglance similar --diff origin/dev
+libs/billing/src/standing.ts:9-28 function billingStateFor
+  ~ libs/settings/src/billing.state.ts:56-69 interface BillingStateModel  cos 0.57
+  ~ libs/billing/src/billing-grace.ts:31-61 function resolvePaymentStanding  cos 0.52
+  ~ libs/orders/src/order-due-state.ts:16-23 function orderDueStateOf  cos 0.46
+```
+
+A reviewer (an agent, through Bash) runs it on the branch, reads the
+lines of each neighbour and asks: does this do what the new code does?
+Here the second one does - the same grace-period rule, renamed - so the
+change should call `resolvePaymentStanding` instead.
+
+- `--diff <ref>`: the TypeScript and JavaScript chunks whose lines overlap
+  what `git diff -U0 <ref>` added in the working tree, untracked files
+  whole; lines only deleted add nothing. `<path>...` instead: every chunk
+  of those files or directories. An absolute path to a file outside every
+  git repository is read as it is, to try a snippet.
+- Each chunk is embedded as code (cached vectors are used when its file is
+  indexed) and compared by cosine with every embedded chunk of the
+  repository except its own file's and tests'; one chunk per file, the
+  best three, none under cos 0.35 (0.9 for a chunk under 3 lines, so a
+  one-line constant shows only a near-copy). Tests, specs, stories,
+  fixtures and mocks of the repository are neither probed nor offered as
+  neighbours. Files not indexed yet are counted.
+- Measured on a TypeScript monorepo (28k chunks): 24 functions rewritten
+  from existing ones (renamed, restructured) found their original in the
+  three 24 times, first 17 times, at cos 0.38-0.78; functions that only
+  look like an existing one (same inputs, other result) score the same, so
+  the reviewer gets both. Random pairs: median 0.11, 1.7% at 0.35 or more.
+  Fusing BM25 of the chunk's words moved the original first in 20 of 24
+  but not into the three more often, so it is left out. One file takes
+  about 0.3 s, a 30-file diff under 2 s.
+- It writes nothing: a probe's vector is not cached. `--diff` resolves the
+  ref with `git rev-parse` first and refuses one that starts with `-`.
 
 ## The cache
 
