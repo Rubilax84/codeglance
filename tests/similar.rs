@@ -58,7 +58,7 @@ impl Fixture {
     }
 
     fn similar(&self) -> Similar {
-        let outlines = || Outlines::new(Box::new(MemoryCache::default()), Outliners::standard());
+        let outlines = || Outlines::new(Box::new(MemoryCache::default()), Outliners::code());
         let index = Index::new(outlines(), self.cache.clone(), self.embedder.clone());
         let source = Box::new(SingleRoot::new(self.repo.root().to_path_buf()));
         Similar::new(source, outlines(), index)
@@ -514,4 +514,20 @@ fn a_one_line_chunk_lists_only_a_near_copy() {
     let found = &report.findings[0];
     assert_eq!(neighbours(found), ["src/copy.ts:pearl"]);
     assert!(found.neighbours[0].score >= SHORT_FLOOR);
+}
+
+#[test]
+fn the_standard_similar_compares_no_document() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", &function("save", "return 1;"))
+        .write("guide.md", "# Save\n\n1. Save it\n   twice\n")
+        .commit();
+    let similar = Similar::standard(repo.root().to_path_buf(), FakeEmbedder::new("fake"));
+    let answer = similar
+        .similar(&Changes::Files(vec!["guide.md".into()]))
+        .unwrap();
+    assert!(
+        answer.starts_with("no TypeScript or JavaScript chunk to compare\n"),
+        "{answer}"
+    );
 }

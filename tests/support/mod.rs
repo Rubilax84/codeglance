@@ -255,7 +255,7 @@ impl TempRepo {
         terms: Arc<dyn TermCache>,
         budget: Duration,
     ) -> Search {
-        let outlines = || Outlines::new(Box::new(MemoryCache::default()), Outliners::standard());
+        let outlines = || Outlines::new(Box::new(MemoryCache::default()), Outliners::code());
         let index = Index::new(outlines(), cache, embedder);
         let lexicon = Lexicon::new(outlines(), terms);
         let source = Box::new(SingleRoot::new(self.root.clone()));

@@ -27,6 +27,13 @@ impl Outlines {
         self.outliners.for_path(path).is_some()
     }
 
+    /// Whether `path` is code an outliner reads, where definitions are.
+    pub fn defines(&self, path: &str) -> bool {
+        self.outliners
+            .for_path(path)
+            .is_some_and(|outliner| outliner.is_code())
+    }
+
     /// A clean file is looked up by the blob id git already has, without
     /// being read; a changed one is read and hashed.
     pub fn of(&self, repo: &Repo, path: &str) -> Result<Outline> {

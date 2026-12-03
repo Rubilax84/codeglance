@@ -65,7 +65,7 @@ impl Similar {
     }
 
     pub fn standard(root: PathBuf, embedder: Arc<dyn Embedder>) -> Similar {
-        let outlines = || Outlines::new(Box::new(FileCache::new(&root)), Outliners::standard());
+        let outlines = || Outlines::new(Box::new(FileCache::new(&root)), Outliners::code());
         let index = Index::new(outlines(), Arc::new(DiskVectors::new(&root)), embedder);
         Similar::new(Box::new(SingleRoot::new(root.clone())), outlines(), index)
     }

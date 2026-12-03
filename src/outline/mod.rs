@@ -1,9 +1,11 @@
 //! What a source file declares, and where.
 
 mod languages;
+mod markdown;
 mod syntax;
 
 pub use languages::{JavaScript, Tsx, TypeScript};
+pub use markdown::Markdown;
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +29,10 @@ pub enum SymbolKind {
     Constructor,
     Getter,
     Setter,
+    /// A heading of a document and what is under it.
+    Section,
+    /// A numbered item of a document that runs over several lines.
+    Item,
 }
 
 impl SymbolKind {
@@ -42,6 +48,8 @@ impl SymbolKind {
             SymbolKind::Constructor => "constructor",
             SymbolKind::Getter => "get",
             SymbolKind::Setter => "set",
+            SymbolKind::Section => "section",
+            SymbolKind::Item => "item",
         }
     }
 }
@@ -86,6 +94,11 @@ pub trait Outliner: Send + Sync {
     fn supports(&self, path: &str) -> bool;
     /// The symbols of `source`; a file with syntax errors gives what parsed.
     fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>>;
+    /// Code defines things; a document has sections, and a heading `Cart`
+    /// is no definition of `Cart`, nothing to embed and fine to read whole.
+    fn is_code(&self) -> bool {
+        true
+    }
 }
 
 pub struct Outliners(Vec<Box<dyn Outliner>>);
@@ -95,13 +108,21 @@ impl Outliners {
         Outliners(list)
     }
 
-    /// Every language codeglance reads.
+    /// Every language codeglance outlines: the code and Markdown.
     pub fn standard() -> Self {
         Outliners::new(vec![
             Box::new(TypeScript),
             Box::new(Tsx),
             Box::new(JavaScript),
+            Box::new(Markdown),
         ])
+    }
+
+    /// The languages of code: what search embeds, `similar` compares and
+    /// the read hook guards.
+    pub fn code() -> Self {
+        let Outliners(all) = Outliners::standard();
+        Outliners::new(all.into_iter().filter(|o| o.is_code()).collect())
     }
 
     pub fn for_path(&self, path: &str) -> Option<&dyn Outliner> {

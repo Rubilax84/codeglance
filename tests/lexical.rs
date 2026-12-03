@@ -151,7 +151,7 @@ fn a_file_scores_as_the_sum_of_its_chunks() {
 
 fn lexicon(cache: Arc<dyn TermCache>) -> Lexicon {
     Lexicon::new(
-        Outlines::new(Box::new(MemoryCache::default()), Outliners::standard()),
+        Outlines::new(Box::new(MemoryCache::default()), Outliners::code()),
         cache,
     )
 }

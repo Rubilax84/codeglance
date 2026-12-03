@@ -176,9 +176,20 @@ fn a_path_is_read_by_the_wrong_grammar_or_not_at_all() {
     for path in ["a.js", "a.mjs", "a.cjs", "a.jsx"] {
         assert_eq!(language(path), Some("javascript"), "{path}");
     }
-    for path in ["README.md", "Cargo.toml", ".ts", "dir.ts/file", "ts"] {
+    for path in ["Cargo.toml", ".ts", "dir.ts/file", "ts", "md"] {
         assert_eq!(language(path), None, "{path}");
     }
+    for path in ["README.md", "docs/Guide.MARKDOWN"] {
+        assert_eq!(language(path), Some("markdown"), "{path}");
+        assert!(
+            Outliners::code().for_path(path).is_none(),
+            "{path}: no code"
+        );
+    }
+    assert_eq!(
+        Outliners::code().for_path("a.ts").map(|o| o.language()),
+        Some("typescript")
+    );
 }
 
 #[test]

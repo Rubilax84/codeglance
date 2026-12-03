@@ -52,7 +52,7 @@ impl ReadGuard {
     }
 
     pub fn standard() -> Self {
-        ReadGuard::new(Outliners::standard())
+        ReadGuard::new(Outliners::code())
     }
 
     /// Why the tool call of this `PreToolUse` event should not run, or

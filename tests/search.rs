@@ -374,7 +374,7 @@ impl Embedder for Short {
 }
 
 fn index_with(embedder: Arc<dyn Embedder>) -> Index {
-    let outlines = Outlines::new(Box::new(MemoryCache::default()), Outliners::standard());
+    let outlines = Outlines::new(Box::new(MemoryCache::default()), Outliners::code());
     Index::new(outlines, memory(), embedder)
 }
 
@@ -417,4 +417,28 @@ fn equal_scores_in_one_file_go_by_line_whatever_the_chunk_order() {
         .map(|hit| hit.span.start_line)
         .collect();
     assert_eq!(lines, [2, 9]);
+}
+
+/// What the server and the CLI build: a document is outlined for map_file
+/// but never embedded, so search answers with code.
+#[test]
+fn the_standard_search_leaves_documents_out() {
+    let repo = shop();
+    repo.write(
+        "docs/orders.md",
+        "# Save the order\n\nsave order database\n",
+    )
+    .commit();
+    let root = codeglance::repo::Root::find(repo.root()).unwrap();
+    let embedder = FakeEmbedder::new("fake");
+    let search = codeglance::search::Search::standard(&root, embedder.clone());
+    let answer = search
+        .search("save the order in the database", None)
+        .unwrap();
+    assert!(
+        answer.starts_with("libs/orders/src/orders.ts:1-3"),
+        "{answer}"
+    );
+    assert!(!answer.contains(".md"), "{answer}");
+    assert_eq!(embedder.texts(), 4, "the four chunks of code only");
 }

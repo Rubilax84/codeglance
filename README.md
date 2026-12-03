@@ -170,9 +170,29 @@ apps/shop/src/cart.ts:40-44  method  orderAll  (in Cart)
 **search_code** `query`, optional `target` - code found by what it does,
 when the agent does not know a name (see [Semantic search](#semantic-search)).
 
+A Markdown file (`.md`, `.markdown`) is outlined by its headings, nested by
+level, and under them each numbered item that starts a line and runs over
+more than one: the steps of a playbook or a runbook, which an agent
+otherwise finds with `grep -n '^2\.'`. A section runs to its last line
+of text before the next heading of its level or above; nothing inside a
+fenced code block counts.
+
+```
+section Release runbook L1-212
+  section Before the release L9-120
+    item 1. Freeze the branch L11-24
+    item 2. Run the checks once, uncached L25-61
+  section Rolling back L122-212
+```
+
+A heading is no definition: `find_symbol` and `read_symbol` answer from
+code only, search does not embed documents, and the read hook lets a long
+document be read whole.
+
 Languages: TypeScript (`.ts .mts .cts`, `.tsx`) and JavaScript
-(`.js .mjs .cjs .jsx`), through tree-sitter. Every other file shows its
-line count. A new language is one more `Outliner` in `src/outline`.
+(`.js .mjs .cjs .jsx`), through tree-sitter, and Markdown. Every other file
+shows its line count. A new language is one more `Outliner` in
+`src/outline`.
 
 ## Semantic search
 
@@ -437,7 +457,8 @@ so every path goes through one guard:
   lines each.
 - A source file over 1 MiB is shown by its line count only.
 - Class fields, nested functions and CommonJS `module.exports` are not
-  outlined.
+  outlined; nor are Markdown's underlined (setext) headings or a numbered
+  item that fits on one line.
 
 ## Roadmap
 

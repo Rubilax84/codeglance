@@ -93,7 +93,7 @@ impl Tools {
     }
 
     /// Every definition whose name starts with `name`, from the outlines of
-    /// the files an outliner reads, through the same cache.
+    /// the code files, through the same cache; a document is not opened.
     fn definitions(
         &self,
         repo: &Repo,
@@ -102,7 +102,7 @@ impl Tools {
     ) -> Result<Vec<Definition>> {
         let mut found = Vec::new();
         for path in scope::paths(repo, target)? {
-            if self.outlines.reads(&path) {
+            if self.outlines.defines(&path) {
                 let outline = self.outlines.of(repo, &path)?;
                 found.extend(find::matches(name, &path, &outline.symbols));
             }

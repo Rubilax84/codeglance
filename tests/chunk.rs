@@ -2,7 +2,7 @@ use codeglance::chunk::{Chunk, FILE_KIND, MAX_CHUNK_BYTES, Span, chunks};
 use codeglance::outline::{LARGE, Outline, Outliners, Symbol, SymbolKind};
 
 fn outline(path: &str, source: &str) -> Outline {
-    let outliners = Outliners::standard();
+    let outliners = Outliners::code();
     let outliner = outliners.for_path(path).unwrap();
     Outline {
         parsed_as: outliner.language().to_owned(),
