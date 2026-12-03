@@ -13,9 +13,10 @@ const TRANSCRIPT_EXTENSION: &str = "jsonl";
 /// `<config>/projects/`; a config directory's name starts with this.
 const CONFIG_DIR_PREFIX: &str = ".claude";
 const PROJECTS_DIR: &str = "projects";
-/// What every tool call that runs a recall contains: its own entries would
-/// only find themselves.
+/// What every tool call that runs a recall contains, one way or the other:
+/// its own entries would only find themselves.
 const RECALL_MARKS: [&str; 2] = ["recall", "--transcript"];
+const RECALL_COMMAND: &str = "codeglance recall";
 /// The flag Claude Code sets on the message that holds a compaction's summary.
 const COMPACT_SUMMARY_KEY: &str = "isCompactSummary";
 
@@ -101,7 +102,7 @@ impl Reader {
             }
             Some("tool_use") => {
                 let input = input_text(&block["input"]);
-                if RECALL_MARKS.iter().all(|mark| input.contains(mark)) {
+                if is_recall(&input) {
                     return;
                 }
                 let name = block["name"].as_str().unwrap_or("tool").to_owned();
@@ -166,6 +167,11 @@ fn in_config_dir(projects: &Path) -> bool {
         Some(Component::Normal(name)) => name.to_string_lossy().starts_with(CONFIG_DIR_PREFIX),
         _ => false,
     }
+}
+
+/// A recall of one transcript, or one of a project's latest sessions.
+fn is_recall(input: &str) -> bool {
+    input.contains(RECALL_COMMAND) || RECALL_MARKS.iter().all(|mark| input.contains(mark))
 }
 
 /// A tool call's input as `field: value` lines, a string as it is (a

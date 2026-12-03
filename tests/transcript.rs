@@ -88,6 +88,8 @@ fn summaries_subagents_recalls_noise_and_broken_lines_are_left_out() {
         assistant(json!([{"type": "text", "text": "\n"}])).to_string(),
         assistant(json!([{"type": "tool_use", "id": "r", "name": "Bash", "input": {"command": "codeglance recall \"x\" --transcript /t.jsonl"}}])).to_string(),
         user(json!([{"type": "tool_result", "tool_use_id": "r", "content": "#1 ..."}])).to_string(),
+        assistant(json!([{"type": "tool_use", "id": "p", "name": "Bash", "input": {"command": "codeglance recall \"x\" --sessions 20"}}])).to_string(),
+        assistant(json!([{"type": "tool_use", "id": "d", "name": "Bash", "input": {"command": "cargo run -- recall \"x\" --transcript /t.jsonl"}}])).to_string(),
         assistant(json!([{"type": "tool_use", "id": "k", "name": "Bash", "input": {"command": "grep recall notes.md"}}])).to_string(),
         user(json!("kept")).to_string(),
     ]

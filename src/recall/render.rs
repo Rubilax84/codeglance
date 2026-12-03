@@ -1,6 +1,7 @@
 //! The text a recall answers with: one line per entry found, or entries
 //! whole, each headed by its number, time and kind.
 
+use super::Session;
 use crate::transcript::Entry;
 use std::path::Path;
 
@@ -22,6 +23,44 @@ pub fn hits(found: &[&Entry], transcript: &Path) -> String {
         "codeglance recall --show <number> --transcript {} prints an entry whole",
         transcript.display()
     ));
+    out.join("\n")
+}
+
+/// Hits from several sessions: each line starts with the short name of
+/// its session, and the sessions' transcripts follow, for `--show`.
+pub fn hits_across(found: &[(&Session, &Entry)], searched: usize) -> String {
+    if found.is_empty() {
+        return format!(
+            "nothing found in {searched} of the project's latest sessions: try other words \
+             (a file name, a command, a number), or more sessions with --sessions <count>"
+        );
+    }
+    let mut out: Vec<String> = found
+        .iter()
+        .map(|(session, entry)| {
+            format!(
+                "{}  {}  {}",
+                session.short_name(),
+                heading(entry),
+                first_line(&entry.text)
+            )
+        })
+        .collect();
+    out.push(
+        "codeglance recall --show <number> --transcript <its session's transcript> prints an entry whole:"
+            .to_owned(),
+    );
+    let mut listed: Vec<&Path> = Vec::new();
+    for (session, _) in found {
+        if !listed.contains(&session.path.as_path()) {
+            listed.push(&session.path);
+            out.push(format!(
+                "  {}  {}",
+                session.short_name(),
+                session.path.display()
+            ));
+        }
+    }
     out.join("\n")
 }
 

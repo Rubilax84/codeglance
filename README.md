@@ -3,8 +3,9 @@
 An [MCP](https://modelcontextprotocol.io) server that lets an AI coding agent
 look at the shape of a repository before it reads any of it: a map of a
 project (one line per file), the outline of a file with line ranges, and
-where a symbol is defined. Beside it, `codeglance recall` searches a Claude Code
-session's own transcript, so nothing is lost when the context is compacted.
+where a symbol is defined. Beside it, `codeglance recall` searches Claude Code
+session transcripts, so nothing is lost when the context is compacted, and a
+new session finds what an earlier one did.
 
 ## Why
 
@@ -277,12 +278,46 @@ cut at 10,000 characters. An entry is one thing said by the user or the
 assistant, or one tool call with its result. Subagents' lines, the
 summaries themselves, thinking and earlier `recall` calls are left out.
 
+### What an earlier session did
+
+Without `--transcript` it searches the latest sessions of the project it is
+run in, so a new session finds what an earlier one did without being told
+which file that was:
+
+```sh
+codeglance recall "the review of the coupon form"
+codeglance recall "validateCoupon" --sessions 30
+```
+
+The project is the folder Claude Code keeps for the current directory, or
+for the nearest directory above it that has sessions (a shell that went
+into a subfolder is still in the project), under `$CLAUDE_CONFIG_DIR/projects/`
+or, with that unset, `~/.claude/projects/`. It reads the 10 latest
+transcripts (`--sessions` for more) and ranks their entries as one list;
+each line starts with the session it is from, and the transcripts follow
+for `--show`:
+
+```text
+52f864fb  #41  2026-12-03 15:03  Bash  command: cat coupon.dto.ts ...
+cce8021d  #526  2026-12-03 13:03  Bash  command: git status --short ...
+codeglance recall --show <number> --transcript <its session's transcript> prints an entry whole:
+  52f864fb  ~/.claude-work/projects/-Users-me-work-shop/52f864fb-....jsonl
+  cce8021d  ~/.claude-work/projects/-Users-me-work-shop/cce8021d-....jsonl
+```
+
+Only the first 4 KiB of each entry is kept while it searches, so ten
+sessions of half a gigabyte are read in about half a second.
+
+### How it ranks
+
 It ranks by BM25 over each entry's first 4 KiB and, with a model (see
 Semantic search), by its vector too. Vectors are used only when every entry
 has one: a cosine for some entries next to words for the rest ranks the
 embedded ones first whatever they say, so until the session is embedded
 whole it ranks by words alone. Each call embeds what is missing within 10
-seconds, in batches of 16, and keeps the vectors.
+seconds, in batches of 16, and keeps the vectors; across sessions the 10
+seconds are shared, newest session first, so the first few searches of a
+project rank by words while its sessions are embedded.
 
 ### Put it back without being asked: the hook
 
@@ -369,7 +404,8 @@ so every path goes through one guard:
   `.agent-cache/.gitignore`), and the compiled model beside the model.
 - `recall` and the hook read a transcript only if it is a `.jsonl` file
   under a `projects/` directory of a `~/.claude*` config, judged after
-  links are resolved. They keep a session's vectors (no text) in
+  links are resolved. Without `--transcript`, `recall` lists only the
+  folder of the project it runs in, and in it only files, not links. They keep a session's vectors (no text) in
   `~/.cache/codeglance/sessions/<session>/`, created 0700, and remove a
   session's folder 30 days after it was last written. The one text kept
   there is a compaction's summary, 0600, from the `PostCompact` hook until

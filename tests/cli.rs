@@ -66,3 +66,147 @@ fn recall_lists_shows_and_refuses_what_is_no_transcript() {
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("not a Claude Code transcript"));
 }
+
+/// A home with a project at `work/api` and sessions of it kept under
+/// `config` (relative to the home), the newer one first.
+struct Sessions {
+    home: tempfile::TempDir,
+    project: std::path::PathBuf,
+}
+
+impl Sessions {
+    fn new(config: &str) -> Sessions {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let project = root.join("work/api");
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        let slug: String = project
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let folder = root.join(config).join("projects").join(slug);
+        std::fs::create_dir_all(&folder).unwrap();
+        let line = |text: &str| {
+            format!(
+                r#"{{"type":"user","timestamp":"2026-12-03T09:00:00Z","message":{{"content":"{text}"}}}}"#
+            )
+        };
+        std::fs::write(
+            folder.join("1d0older.jsonl"),
+            line("rotate the signing key"),
+        )
+        .unwrap();
+        let older = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        std::fs::File::options()
+            .write(true)
+            .open(folder.join("1d0older.jsonl"))
+            .unwrap()
+            .set_modified(older)
+            .unwrap();
+        std::fs::write(folder.join("2d0newer.jsonl"), line("the signing key moved")).unwrap();
+        Sessions { home, project }
+    }
+
+    /// `codeglance recall` with HOME the temp home and no model, run in
+    /// `dir`, with `config` as CLAUDE_CONFIG_DIR (`None` leaves it unset).
+    fn recall(
+        &self,
+        dir: &std::path::Path,
+        config: Option<&str>,
+        args: &[&str],
+    ) -> std::process::Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_codeglance"));
+        command
+            .arg("recall")
+            .args(args)
+            .env("HOME", self.home.path())
+            .env_remove(MODEL_ENV)
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .current_dir(dir);
+        if let Some(config) = config {
+            command.env("CLAUDE_CONFIG_DIR", config);
+        }
+        command.output().unwrap()
+    }
+}
+
+fn stdout(out: &std::process::Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn recall_without_a_transcript_searches_the_latest_sessions_of_the_project_it_runs_in() {
+    let sessions = Sessions::new(".claude");
+    let inside = sessions.project.join("src");
+    for config in [None, Some("")] {
+        let out = sessions.recall(&inside, config, &["signing key"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = stdout(&out);
+        let firsts: Vec<&str> = text.lines().take(2).collect();
+        assert_eq!(
+            firsts,
+            [
+                "2d0newer  #1  2026-12-03 09:00  user  the signing key moved",
+                "1d0older  #1  2026-12-03 09:00  user  rotate the signing key",
+            ],
+            "unset or empty, CLAUDE_CONFIG_DIR leaves ~/.claude: {text}"
+        );
+        assert!(text.contains("2d0newer.jsonl"), "{text}");
+    }
+    let newest = sessions.recall(&inside, None, &["signing key", "--sessions", "1"]);
+    assert!(!stdout(&newest).contains("1d0older"), "{}", stdout(&newest));
+
+    let elsewhere = sessions.home.path().to_path_buf();
+    let repo = sessions.project.to_string_lossy().into_owned();
+    let by_repo = sessions.recall(&elsewhere, None, &["--repo", &repo, "signing key"]);
+    assert!(
+        stdout(&by_repo).starts_with("2d0newer  #1"),
+        "--repo, not the cwd"
+    );
+    let outside = sessions.recall(&elsewhere, None, &["signing key"]);
+    assert!(!outside.status.success());
+    assert!(String::from_utf8_lossy(&outside.stderr).contains("pass --transcript"));
+}
+
+#[test]
+fn recall_takes_the_sessions_of_claude_config_dir_and_needs_one_of_it_or_home() {
+    let sessions = Sessions::new(".claude-work");
+    let config = sessions.home.path().join(".claude-work");
+    let config = config.to_str().unwrap();
+    let out = sessions.recall(&sessions.project, Some(config), &["signing key"]);
+    assert!(stdout(&out).starts_with("2d0newer  #1"), "{}", stdout(&out));
+    let default = sessions.recall(&sessions.project, None, &["signing key"]);
+    assert!(!default.status.success(), "~/.claude has no sessions of it");
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_codeglance"));
+    let nowhere = command
+        .args(["recall", "signing key"])
+        .env_remove("HOME")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove(MODEL_ENV)
+        .current_dir(&sessions.project)
+        .output()
+        .unwrap();
+    assert!(!nowhere.status.success());
+    assert!(String::from_utf8_lossy(&nowhere.stderr).contains("set CLAUDE_CONFIG_DIR or HOME"));
+}
+
+#[test]
+fn show_needs_a_transcript_and_a_count_of_sessions_needs_none() {
+    let sessions = Sessions::new(".claude");
+    let transcript = sessions.home.path().join("x.jsonl");
+    let transcript = transcript.to_str().unwrap();
+    for args in [
+        &["--show", "1"][..],
+        &["key", "--sessions", "2", "--transcript", transcript][..],
+        &["key", "--sessions", "0"][..],
+    ] {
+        let out = sessions.recall(&sessions.project, None, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: a usage error");
+    }
+}

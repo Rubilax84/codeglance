@@ -1,7 +1,7 @@
 use codeglance::embed::Embedder;
 use codeglance::recall::render::SHOW_CHARS;
 use codeglance::recall::vectors::{self, SessionVectors};
-use codeglance::recall::{Recall, SESSIONS_DIR};
+use codeglance::recall::{Recall, SESSIONS_DIR, Session as Transcript};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -410,4 +410,183 @@ fn warming_embeds_what_a_later_search_would_wait_for() {
         "by meaning, with no time left to embed: {answer}"
     );
     assert_eq!(embedder.texts(), 4);
+}
+
+/// Sessions of one project, given newest first as a search across them
+/// takes them.
+struct Project {
+    dir: tempfile::TempDir,
+    files: Vec<PathBuf>,
+}
+
+impl Project {
+    fn new(sessions: &[(&str, Vec<Value>)]) -> Project {
+        let dir = tempfile::tempdir().unwrap();
+        let slug = dir.path().join(".claude/projects/-repo");
+        std::fs::create_dir_all(&slug).unwrap();
+        let files = sessions
+            .iter()
+            .map(|(name, lines)| {
+                let file = slug.join(format!("{name}.jsonl"));
+                let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+                std::fs::write(&file, text.join("\n")).unwrap();
+                file
+            })
+            .collect();
+        Project { dir, files }
+    }
+
+    fn recall(&self, embedder: Option<Arc<dyn Embedder>>, budget: Duration) -> Recall {
+        Recall::new(embedder, self.dir.path().join(SESSIONS_DIR), budget)
+    }
+}
+
+/// The `<session>  #<n>` pairs of an answer across sessions.
+fn hits(answer: &str) -> Vec<String> {
+    answer
+        .lines()
+        .filter(|line| {
+            line.split_whitespace()
+                .nth(1)
+                .is_some_and(|w| w.starts_with('#'))
+        })
+        .map(|line| {
+            line.split_whitespace()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn across_sessions_each_hit_names_its_session_and_ties_go_to_the_newer() {
+    let mut older = vec![said("the deploy key rotates on friday")];
+    older.extend(ran("o1", "kubectl rollout restart api", "restarted"));
+    older.extend(ran("o2", "kubectl rollout status api", "rolled out"));
+    let project = Project::new(&[
+        (
+            "aaaaaaaa-newer-session",
+            vec![said("the deploy key rotates on friday")],
+        ),
+        ("bbbbbbbb-older-session", older),
+        ("cccccccc-unrelated", vec![said("lunch at noon")]),
+    ]);
+    let recall = project.recall(None, ENOUGH);
+    let answer = recall
+        .search_sessions(&project.files, "deploy key", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["aaaaaaaa #1", "bbbbbbbb #1"], "{answer}");
+    assert!(
+        answer.contains("aaaaaaaa  #1  2026-12-03 09:17  user  the deploy key rotates on friday"),
+        "{answer}"
+    );
+    let listed: Vec<&str> = answer
+        .lines()
+        .filter(|line| line.starts_with("  "))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            format!(
+                "  aaaaaaaa  {}",
+                project.files[0].canonicalize().unwrap().display()
+            ),
+            format!(
+                "  bbbbbbbb  {}",
+                project.files[1].canonicalize().unwrap().display()
+            ),
+        ],
+        "each session with a hit once, the one without none"
+    );
+    assert!(answer.contains("--show <number> --transcript"), "{answer}");
+
+    let answer = recall
+        .search_sessions(&project.files, "rollout restart", 10)
+        .unwrap();
+    assert_eq!(
+        hits(&answer),
+        ["bbbbbbbb #2", "bbbbbbbb #3"],
+        "both words first"
+    );
+    let listed = answer.lines().filter(|line| line.starts_with("  ")).count();
+    assert_eq!(
+        listed, 1,
+        "a session with two hits is listed once: {answer}"
+    );
+    let answer = recall
+        .search_sessions(&project.files, "deploy key", 1)
+        .unwrap();
+    assert_eq!(hits(&answer), ["aaaaaaaa #1"]);
+}
+
+#[test]
+fn across_sessions_one_that_is_no_transcript_is_left_out_and_nothing_found_says_how_many() {
+    let project = Project::new(&[("s1", story())]);
+    let stray = project.dir.path().join("stray.jsonl");
+    std::fs::write(&stray, said("the deploy key").to_string()).unwrap();
+    let recall = project.recall(None, ENOUGH);
+    let paths = [stray, project.files[0].clone()];
+    let answer = recall.search_sessions(&paths, "deploy key", 10).unwrap();
+    assert!(
+        answer.starts_with("nothing found in 1 of the project's latest sessions"),
+        "{answer}"
+    );
+    assert!(answer.contains("--sessions <count>"), "{answer}");
+    let answer = recall.search_sessions(&paths, "clone", 10).unwrap();
+    assert_eq!(hits(&answer), ["s1 #2"], "{answer}");
+    assert!(recall.search_sessions(&paths, " \t", 10).is_err());
+}
+
+#[test]
+fn a_session_read_for_a_search_across_keeps_only_what_is_searched() {
+    let long = format!("{}{}", "x".repeat(5000), " tail");
+    let project = Project::new(&[("s1", vec![said(&long), said("short")])]);
+    let session = Transcript::read(&project.files[0]).unwrap();
+    assert_eq!(session.name, "s1");
+    assert_eq!(session.short_name(), "s1");
+    assert_eq!(session.entries[0].text.len(), 4096);
+    assert_eq!(session.entries[1].text, "short");
+    assert!(Transcript::read(&project.dir.path().join("none.jsonl")).is_err());
+}
+
+#[test]
+fn across_sessions_the_model_ranks_only_once_every_session_is_embedded() {
+    let project = Project::new(&[
+        ("s1", vec![said("an alpha note"), said("plain")]),
+        ("s2", vec![said("more alpha"), said("other")]),
+    ]);
+    let embedder = MarkEmbedder::new();
+    let unembedded = project.recall(Some(embedder.clone()), Duration::ZERO);
+    let answer = unembedded
+        .search_sessions(&project.files, "meaning", 10)
+        .unwrap();
+    assert!(
+        answer.starts_with("nothing found"),
+        "nothing embedded: words alone: {answer}"
+    );
+    assert_eq!(embedder.texts(), 0);
+
+    let first_only = project.recall(Some(embedder.clone()), ENOUGH);
+    first_only.warm(
+        "s1",
+        &codeglance::transcript::entries(&std::fs::read_to_string(&project.files[0]).unwrap()),
+    );
+    let answer = unembedded
+        .search_sessions(&project.files, "meaning", 10)
+        .unwrap();
+    assert!(
+        answer.starts_with("nothing found"),
+        "s2 is not embedded yet: {answer}"
+    );
+
+    let answer = first_only
+        .search_sessions(&project.files, "meaning", 10)
+        .unwrap();
+    assert_eq!(hits(&answer)[..2], ["s1 #1", "s2 #1"], "{answer}");
+    assert_eq!(
+        embedder.texts(),
+        4,
+        "each entry embedded once, both sessions in one budget"
+    );
 }

@@ -1,13 +1,18 @@
-//! Search over one session transcript: the command, path, number or
-//! decision a compaction left out of the context, found by its words and,
-//! where the model runs, by what it means; then printed whole.
+//! Search over session transcripts: the command, path, number or decision
+//! a compaction left out of the context, or an earlier session did, found
+//! by its words and, where the model runs, by what it means; then printed
+//! whole.
 //!
 //! `vectors` keeps the embedded entries of each session, `handoff` the
 //! summary of a compaction on its way from one hook to the next, both in
-//! the session's folder (`session_dir`); `render` writes the answers.
+//! the session's folder (`session_dir`); `project` finds a project's
+//! sessions and `session` reads one for a search across them; `render`
+//! writes the answers.
 
 pub mod handoff;
+pub mod project;
 pub mod render;
+mod session;
 mod session_dir;
 pub mod vectors;
 
@@ -16,6 +21,7 @@ use crate::lexical::{Bag, query_terms, scores};
 use crate::search::{Signals, Weights, fuse};
 use crate::transcript::{self, Entry};
 use anyhow::{Result, bail};
+pub use session::Session;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +31,10 @@ use vectors::{Key, SessionVectors};
 /// Where the vectors of sessions are kept, under the home directory.
 pub const SESSIONS_DIR: &str = ".cache/codeglance/sessions";
 pub const TOP: usize = 10;
+/// How many of a project's latest sessions a search without a transcript
+/// reads: enough to reach the work of the last days, few enough to read in
+/// a second or two.
+pub const LATEST_SESSIONS: usize = 10;
 /// The first part of an entry that is searched: a tool result can be
 /// megabytes, and what it is about is said near its start.
 const INDEXED_BYTES: usize = 4096;
@@ -71,14 +81,32 @@ impl Recall {
 
     /// The entries of the transcript at `path` closest to `query`.
     pub fn search(&self, path: &Path, query: &str, limit: usize) -> Result<String> {
-        let query = query.trim();
-        if query.is_empty() {
-            bail!("say what you are looking for: a command, a file, a decision");
-        }
+        let query = asked(query)?;
         let path = transcript::allowed(path)?;
         let entries = transcript::entries(&std::fs::read_to_string(&path)?);
         let found = self.rank(&session_name(&path), &entries, query, limit);
         Ok(render::hits(&found, &path))
+    }
+
+    /// The entries of the transcripts at `paths` closest to `query`, across
+    /// them all. One that cannot be read is left out, as a broken
+    /// repository is from a folder of them.
+    pub fn search_sessions(&self, paths: &[PathBuf], query: &str, limit: usize) -> Result<String> {
+        let query = asked(query)?;
+        let sessions: Vec<Session> = paths
+            .iter()
+            .filter_map(|path| Session::read(path).ok())
+            .collect();
+        let groups: Vec<(&str, &[Entry])> = sessions
+            .iter()
+            .map(|session| (session.name.as_str(), session.entries.as_slice()))
+            .collect();
+        let found: Vec<(&Session, &Entry)> = self
+            .ranked(&groups, query, limit)
+            .into_iter()
+            .map(|(group, entry)| (&sessions[group], entry))
+            .collect();
+        Ok(render::hits_across(&found, sessions.len()))
     }
 
     /// The entries numbered `numbers`, whole.
@@ -104,10 +132,32 @@ impl Recall {
         query: &str,
         limit: usize,
     ) -> Vec<&'a Entry> {
-        let texts = indexed_texts(entries);
+        self.ranked(&[(session, entries)], query, limit)
+            .into_iter()
+            .map(|(_, entry)| entry)
+            .collect()
+    }
+
+    /// `rank` over the entries of several sessions as one list, each hit
+    /// with the index of its session; ties keep the sessions' order.
+    fn ranked<'a>(
+        &self,
+        groups: &[(&str, &'a [Entry])],
+        query: &str,
+        limit: usize,
+    ) -> Vec<(usize, &'a Entry)> {
+        let entries: Vec<(usize, &'a Entry)> = groups
+            .iter()
+            .enumerate()
+            .flat_map(|(group, (_, entries))| entries.iter().map(move |entry| (group, entry)))
+            .collect();
+        let texts: Vec<&str> = entries
+            .iter()
+            .map(|(_, entry)| indexed(&entry.text))
+            .collect();
         let bags: Vec<Bag> = texts.iter().map(|text| Bag::of_text(text)).collect();
         let words = scores(&query_terms(query), &bags);
-        let dense = self.dense(session, &texts, query);
+        let dense = self.dense(groups, query);
         let none = vec![0.0; entries.len()];
         let kept = vec![false; entries.len()];
         let scored = fuse(
@@ -121,7 +171,7 @@ impl Recall {
         );
         let mut order: Vec<usize> = (0..entries.len()).filter(|&i| scored[i] > 0.0).collect();
         order.sort_by(|&a, &b| scored[b].total_cmp(&scored[a]));
-        order.into_iter().take(limit).map(|i| &entries[i]).collect()
+        order.into_iter().take(limit).map(|i| entries[i]).collect()
     }
 
     /// Embeds, within the budget, the entries of the session not embedded
@@ -129,26 +179,45 @@ impl Recall {
     /// meaning too. Nothing without a model.
     pub fn warm(&self, session: &str, entries: &[Entry]) {
         if let Some(embedder) = &self.embedder {
-            self.embedded(embedder.as_ref(), session, &indexed_texts(entries));
+            let deadline = Instant::now() + self.budget;
+            self.embedded(
+                embedder.as_ref(),
+                session,
+                &indexed_texts(entries),
+                deadline,
+            );
         }
     }
 
-    /// The cosine of every text with the query. All zero - words alone
-    /// rank - without a model, when it fails, or while any text is not
-    /// embedded yet: the cosines of a part of the session would outrank the
-    /// words of the rest.
-    fn dense(&self, session: &str, texts: &[&str], query: &str) -> Vec<f32> {
-        let none = || vec![0.0; texts.len()];
+    /// The cosine of every entry of the groups, in order, with the query.
+    /// All zero - words alone rank - without a model, when it fails, or
+    /// while any entry is not embedded yet: the cosines of a part would
+    /// outrank the words of the rest. Every group is embedded within one
+    /// budget, the first ones first.
+    fn dense(&self, groups: &[(&str, &[Entry])], query: &str) -> Vec<f32> {
+        let none = || vec![0.0; groups.iter().map(|(_, entries)| entries.len()).sum()];
         let Some(embedder) = &self.embedder else {
             return none();
         };
         let Ok(wanted) = embedder.embed_query(query) else {
             return none();
         };
-        let known = self.embedded(embedder.as_ref(), session, texts);
-        texts
+        let deadline = Instant::now() + self.budget;
+        let known: Vec<_> = groups
             .iter()
-            .map(|text| known.get(&vectors::key(text)).map(|v| dot(&wanted, v)))
+            .map(|(session, entries)| {
+                let texts = indexed_texts(entries);
+                let known = self.embedded(embedder.as_ref(), session, &texts, deadline);
+                (texts, known)
+            })
+            .collect();
+        known
+            .iter()
+            .flat_map(|(texts, known)| {
+                texts
+                    .iter()
+                    .map(|text| known.get(&vectors::key(text)).map(|v| dot(&wanted, v)))
+            })
             .collect::<Option<Vec<f32>>>()
             .unwrap_or_else(none)
     }
@@ -160,48 +229,57 @@ impl Recall {
         embedder: &dyn Embedder,
         session: &str,
         texts: &[&str],
+        deadline: Instant,
     ) -> HashMap<Key, Vec<f32>> {
         let store = SessionVectors::new(&self.sessions, session, embedder.id(), embedder.dims());
         let mut known = store.load();
-        self.embed_missing(embedder, &store, &mut known, texts);
+        embed_missing(embedder, &store, &mut known, texts, deadline);
         known
     }
+}
 
-    /// Embeds the texts `known` lacks, in batches, until the budget is
-    /// spent, and keeps what it embedded.
-    fn embed_missing(
-        &self,
-        embedder: &dyn Embedder,
-        store: &SessionVectors,
-        known: &mut HashMap<Key, Vec<f32>>,
-        texts: &[&str],
-    ) {
-        let started = Instant::now();
-        let mut queued = std::collections::HashSet::new();
-        let missing: Vec<&str> = texts
-            .iter()
-            .copied()
-            .filter(|text| {
-                let key = vectors::key(text);
-                !known.contains_key(&key) && queued.insert(key)
-            })
-            .collect();
-        for batch in missing.chunks(EMBED_BATCH) {
-            if started.elapsed() >= self.budget {
-                break;
-            }
-            let Ok(vectors) = embedder.embed_code(batch) else {
-                break;
-            };
-            let embedded: Vec<(Key, Vec<f32>)> = batch
-                .iter()
-                .map(|text| vectors::key(text))
-                .zip(vectors)
-                .collect();
-            store.append(&embedded);
-            known.extend(embedded);
+/// Embeds the texts `known` lacks, in batches, until `deadline`, and keeps
+/// what it embedded.
+fn embed_missing(
+    embedder: &dyn Embedder,
+    store: &SessionVectors,
+    known: &mut HashMap<Key, Vec<f32>>,
+    texts: &[&str],
+    deadline: Instant,
+) {
+    let mut queued = std::collections::HashSet::new();
+    let missing: Vec<&str> = texts
+        .iter()
+        .copied()
+        .filter(|text| {
+            let key = vectors::key(text);
+            !known.contains_key(&key) && queued.insert(key)
+        })
+        .collect();
+    for batch in missing.chunks(EMBED_BATCH) {
+        if Instant::now() >= deadline {
+            break;
         }
+        let Ok(vectors) = embedder.embed_code(batch) else {
+            break;
+        };
+        let embedded: Vec<(Key, Vec<f32>)> = batch
+            .iter()
+            .map(|text| vectors::key(text))
+            .zip(vectors)
+            .collect();
+        store.append(&embedded);
+        known.extend(embedded);
     }
+}
+
+/// `query` trimmed, refused when nothing is left.
+fn asked(query: &str) -> Result<&str> {
+    let query = query.trim();
+    if query.is_empty() {
+        bail!("say what you are looking for: a command, a file, a decision");
+    }
+    Ok(query)
 }
 
 /// The folder a transcript's vectors are kept in: its file name, which
@@ -222,7 +300,7 @@ fn indexed_texts(entries: &[Entry]) -> Vec<&str> {
 }
 
 /// The start of `text` that is searched, cut at a character boundary.
-fn indexed(text: &str) -> &str {
+pub(crate) fn indexed(text: &str) -> &str {
     let mut end = text.len().min(INDEXED_BYTES);
     while !text.is_char_boundary(end) {
         end -= 1;

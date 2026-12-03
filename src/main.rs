@@ -82,18 +82,35 @@ enum Command {
     /// long source file whole, pointing to its outline; SessionStart after
     /// a compaction puts back the entries the work in flight needs.
     Hook,
-    /// Search a Claude Code session transcript for what a compaction left
-    /// out of the context: a command, a path, a number, a decision.
+    /// Search Claude Code session transcripts for what a compaction left
+    /// out of the context, or an earlier session did: a command, a path, a
+    /// number, a decision. Without --transcript, the latest sessions of the
+    /// project in the current directory ($CLAUDE_CONFIG_DIR, else ~/.claude).
     Recall {
         /// What you are looking for, in words or by a name it contains.
         #[arg(required_unless_present = "show")]
         query: Option<String>,
-        /// The session's transcript (a .jsonl under <config>/projects/).
+        /// One session's transcript (a .jsonl under <config>/projects/).
         #[arg(long, value_name = "JSONL")]
-        transcript: PathBuf,
-        /// Print these entries whole instead of searching.
-        #[arg(long, value_name = "NUMBER", num_args = 1.., conflicts_with = "query")]
+        transcript: Option<PathBuf>,
+        /// Print these entries of the --transcript whole instead of searching.
+        #[arg(
+            long,
+            value_name = "NUMBER",
+            num_args = 1..,
+            conflicts_with = "query",
+            requires = "transcript"
+        )]
         show: Vec<usize>,
+        /// Without --transcript: how many of the project's latest sessions to search.
+        #[arg(
+            long,
+            value_name = "COUNT",
+            default_value_t = recall::LATEST_SESSIONS,
+            conflicts_with = "transcript",
+            value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+        )]
+        sessions: usize,
         /// How many entries to list.
         #[arg(long, default_value_t = recall::TOP)]
         limit: usize,
@@ -114,8 +131,16 @@ fn main() {
             query,
             transcript,
             show,
+            sessions,
             limit,
-        } => recall(&cli, query.as_deref(), transcript, show, *limit),
+        } => recall(
+            &cli,
+            query.as_deref(),
+            transcript.as_deref(),
+            show,
+            *sessions,
+            *limit,
+        ),
         _ => run(cli),
     };
     if let Err(error) = result {
@@ -147,18 +172,33 @@ fn hook(cli: &Cli) {
 fn recall(
     cli: &Cli,
     query: Option<&str>,
-    transcript: &std::path::Path,
+    transcript: Option<&std::path::Path>,
     show: &[usize],
+    sessions: usize,
     limit: usize,
 ) -> Result<()> {
     let recall = Recall::standard(embedder(&cli.model, &cli.tokenizer), RECALL_BUDGET);
-    let answer = match query {
-        Some(query) => recall.search(transcript, query, limit)?,
-        None => recall.show(transcript, show)?,
+    let answer = match (query, transcript) {
+        (Some(query), Some(transcript)) => recall.search(transcript, query, limit)?,
+        (None, Some(transcript)) => recall.show(transcript, show)?,
+        (Some(query), None) => {
+            let config = recall::project::config_dir().context(NO_CONFIG)?;
+            let dir = match &cli.repo {
+                Some(dir) => dir.clone(),
+                None => std::env::current_dir()?,
+            };
+            let latest = recall::project::latest_transcripts(&config, &dir, sessions)?;
+            recall.search_sessions(&latest, query, limit)?
+        }
+        (None, None) => unreachable!("clap asks for a query or --show with --transcript"),
     };
     println!("{answer}");
     Ok(())
 }
+
+/// Neither `$CLAUDE_CONFIG_DIR` nor `$HOME` is set.
+const NO_CONFIG: &str =
+    "no Claude Code configuration: set CLAUDE_CONFIG_DIR or HOME, or pass --transcript";
 
 /// `similar` reads one repository's changes, and a folder has several.
 const SIMILAR_IN_A_FOLDER: &str =
