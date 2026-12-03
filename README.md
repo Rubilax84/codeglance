@@ -97,15 +97,44 @@ Put it in `~/.claude/settings.json` (or a project's `.claude/settings.json`).
 `codeglance hook` refuses a Read with no offset, or a Bash call with a plain
 `cat FILE...` anywhere in it (agents chain their reads:
 `cd src && cat a.ts b.ts; grep ...`, each `cat` judged under the `cd`s
-before it), of a file over 150 lines that map_file outlines. A piece with
-a pipe, a redirect or quoting is not judged, nor a command with a heredoc.
+before it), of a file over 150 lines that map_file outlines. A `cat`
+whose output a pipe filters, or with a redirect, an expansion or a glob,
+is not judged; quoted names are read as the shell reads them, and a
+heredoc's body is text, not commands.
 The reason the agent reads names each long file and the way in: map_file, or
 `codeglance file <path>` in Bash where the server is not connected, then a
 ranged Read. Everything else runs as asked: a ranged Read or `sed -n`, a
 short file, another language, a file over 1 MiB, outside git, ignored by it
 or a link out of the repository, any other tool, and input it cannot parse.
+
+It also answers a grep in Bash that looks for where a name is defined:
+`grep -rn "class OrdersService" apps libs`, `rg 'fn\s+total(' src`,
+`cd api && git grep -n "export const LIMIT"`. When the name is defined in
+code it outlines under the grep's paths, the call is refused and the
+reason is the answer, as find_symbol gives it:
+
+```
+codeglance knows where `OrdersService` is defined under apps, libs, which this grep looks for:
+libs/orders/src/orders.service.ts:8  class  OrdersService
+Read those lines, or the source in one call with read_symbol (`codeglance read OrdersService`). For every place it is used, grep the name alone.
+```
+
+A pattern names a definition when a keyword (`class`, `interface`, `type`,
+`enum`, `function`, `fn`, `struct`, `trait`, `const`, `static`, `impl`,
+`mod`) is followed by a name and nothing that could lengthen it
+(`class Order.*Service`, `class (Cart|Basket)` and `function (\w+)` do
+not). It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and `git grep`, after
+plain `cd`s, with pipes after it, and `2>/dev/null`; anything more (a
+second command, a redirect, `$`, a pattern file, `-v`) runs. So does a
+grep it cannot answer in full: a name defined nowhere it outlines, a path
+outside a repository, one git ignores or not there. A grep for the bare
+name, every use, is never judged. The judged grep costs one `find_symbol`,
+about half a second on 7,000 files; every other Bash call only has its
+command line read.
+
 It always exits 0, so a hook that breaks never blocks an agent. It reads
-only the file the call names, to count its lines, and writes nothing.
+only the file the call names, to count its lines, or for a grep the
+outlines find_symbol reads, and writes only what find_symbol caches.
 
 ## The tools
 

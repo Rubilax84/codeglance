@@ -68,6 +68,23 @@ impl Tools {
         Ok(render::definitions(name, &kept, total))
     }
 
+    /// The definitions named exactly `name`, as find_symbol lists them;
+    /// `None` when nothing is named so.
+    pub fn exact_definitions(&self, name: &str, target: Option<&str>) -> Result<Option<String>> {
+        let name = asked(name)?;
+        let repo = self.scan()?;
+        let exact: Vec<Definition> = self
+            .definitions(&repo, name, target)?
+            .into_iter()
+            .filter(|definition| definition.name == name)
+            .collect();
+        if exact.is_empty() {
+            return Ok(None);
+        }
+        let (kept, total) = find::rank(name, exact);
+        Ok(Some(render::definitions(name, &kept, total)))
+    }
+
     /// The source of the definitions named exactly `name`, or `Class.method`;
     /// with none of that name, the ones that start with it, as find_symbol
     /// lists them.

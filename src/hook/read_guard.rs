@@ -7,8 +7,10 @@
 //! tool, a ranged read, a language without an outliner, a file outside git
 //! or ignored by it, input it cannot parse) runs as asked.
 
+use super::BASH_TOOL;
 use crate::outline::Outliners;
 use crate::outlines::{MAX_PARSE_BYTES, count_lines};
+use crate::shell;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -16,18 +18,6 @@ use std::process::{Command, Stdio};
 /// A file up to this many lines is cheaper to read than to outline first.
 pub const LONG_FILE_LINES: usize = 150;
 const READ_TOOL: &str = "Read";
-const BASH_TOOL: &str = "Bash";
-/// Characters that make a piece of a command more than a plain `cat` of
-/// files: quoting, expansion, redirection, a pipe (whose output is filtered,
-/// so not the whole file) or a background job.
-const SHELL_SPECIAL: &[char] = &[
-    '|', '&', ';', '<', '>', '$', '`', '*', '?', '(', ')', '"', '\'', '\\',
-];
-/// What joins the commands of one Bash call, in the order they are split.
-const SEPARATORS: &[&str] = &["&&", "||", ";", "\n"];
-/// A heredoc's body is text, not commands, and splitting it would read it as them.
-const HEREDOC: &str = "<<";
-
 /// What a tool call is about to read from its start: the file, and the
 /// number of lines it stops at, if it gave one.
 #[derive(Debug, PartialEq, Eq)]
@@ -139,19 +129,19 @@ fn whole_reads(event: &Value) -> Vec<WholeRead> {
 }
 
 /// The files the commands of `command` print whole with a plain `cat`, each
-/// under the directories its earlier plain `cd`s moved to. A piece with a
-/// pipe, a redirect or quoting is not judged, nor is anything after a `cd`
-/// it cannot follow, nor a command with a heredoc.
+/// under the directories its earlier plain `cd`s moved to. A `cat` with an
+/// option, a pipe that filters what it prints, a redirection or an
+/// expansion is not judged, nor is anything after a `cd` it cannot follow;
+/// a pipe into it is nothing, since a cat of files does not read it.
 fn cat_targets(command: &str) -> Vec<PathBuf> {
-    if command.contains(HEREDOC) {
-        return Vec::new();
-    }
+    let segments = shell::segments(command);
     let mut dir = PathBuf::new();
     let mut targets = Vec::new();
-    for piece in pieces(command) {
-        let words: Vec<&str> = piece.split_whitespace().collect();
-        let plain = !piece.contains(SHELL_SPECIAL);
-        match words[..] {
+    for (at, segment) in segments.iter().enumerate() {
+        let piped_on = segments.get(at + 1).is_some_and(|next| next.piped);
+        let plain = !piped_on && shell::is_plain(&segment.text);
+        let words = shell::words(&segment.text);
+        match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
             ["cd", to] if plain && to != "-" => dir.push(to),
             ["cd", ..] => break,
             ["cat", ref files @ ..] if plain && files.iter().all(|f| !f.starts_with('-')) => {
@@ -161,17 +151,6 @@ fn cat_targets(command: &str) -> Vec<PathBuf> {
         }
     }
     targets
-}
-
-/// `command` cut at every separator. A separator inside quotes cuts too, but
-/// leaves a quote in both pieces, so neither is judged.
-fn pieces(command: &str) -> Vec<&str> {
-    SEPARATORS.iter().fold(vec![command], |pieces, separator| {
-        pieces
-            .into_iter()
-            .flat_map(|piece| piece.split(separator))
-            .collect()
-    })
 }
 
 /// An ignored file is one map_file refuses, so it is no way in.
@@ -209,6 +188,11 @@ mod tests {
         );
         assert_eq!(targets("ls && cat a.ts\ncat b.ts"), ["a.ts", "b.ts"]);
         assert_eq!(targets("false || cat a.ts"), ["a.ts"]);
+        assert_eq!(
+            targets("ls | cat a.ts"),
+            ["a.ts"],
+            "a cat of files reads no pipe"
+        );
     }
 
     #[test]
@@ -229,9 +213,14 @@ mod tests {
             assert!(targets(lost).is_empty(), "{lost}");
         }
         assert_eq!(
-            targets("cat a.ts; cd \"x\"; cat b.ts"),
+            targets("cat a.ts; cd $X; cat b.ts"),
             ["a.ts"],
             "nothing after a lost cd"
+        );
+        assert_eq!(
+            targets("cd \"my dir\" && cat 'a b.ts' \"c.ts\" &"),
+            ["my dir/a b.ts", "my dir/c.ts"],
+            "quoted words are words, and a cat in the background still prints"
         );
     }
 
@@ -242,13 +231,13 @@ mod tests {
             "cat -n a.ts",
             "cat --version",
             "cat a.ts -",
-            "cat \"a.ts\"",
-            "cat 'a.ts'",
             "cat $F",
             "cat src/*.ts",
+            "cat src/a?.ts",
+            "cat ~/a.ts",
+            "cat [ab].ts",
             "cat a.ts > b.ts",
             "cat < a.ts",
-            "cat a.ts &",
             "sed -n 1,20p a.ts",
             "echo \"x; cat a.ts\"",
             "echo 'x && cat a.ts'",

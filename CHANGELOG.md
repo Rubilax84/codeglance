@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The hook answers a grep for a definition**: `grep -rn "class Cart"`,
+  `rg 'fn total'` and the like are refused with where the name is
+  defined, as find_symbol lists it, when it is defined under the grep's
+  paths; any other grep runs.
+
 ## 0.1.0 - 2026-12-03
 
 The first release.

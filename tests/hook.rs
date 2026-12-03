@@ -546,3 +546,156 @@ fn the_hook_after_a_compaction_prunes_old_sessions() {
     hook_at_home(&compact_event(&transcript, "compact"), home.path());
     assert!(!old.exists());
 }
+
+/// A repository with a class in a library and an ignored copy of it.
+fn shop() -> TempRepo {
+    let repo = TempRepo::new();
+    repo.write(".gitignore", "vendor/\n")
+        .write(
+            "libs/cart/src/cart.ts",
+            "export class Cart {\n  total() {\n    return 1;\n  }\n}\n",
+        )
+        .write(
+            "apps/shop/src/page.ts",
+            "import { Cart } from 'cart';\nnew Cart();\n",
+        )
+        .write("vendor/cart.ts", "export class Cart {}\n")
+        .write("src/lib.rs", "pub fn total() -> u32 {\n    1\n}\n")
+        .commit();
+    repo
+}
+
+#[test]
+fn a_grep_for_where_a_name_is_defined_is_answered_with_the_definition() {
+    let repo = shop();
+    let reason = refused(&bash(
+        repo.root(),
+        r#"grep -rn "export class Cart" libs apps"#,
+    ))
+    .expect("refused with the answer");
+    assert_eq!(
+        reason,
+        "codeglance knows where `Cart` is defined under libs, apps, which this grep looks for:\n\
+         libs/cart/src/cart.ts:1  class  Cart\n\
+         Read those lines, or the source in one call with read_symbol (`codeglance read Cart`). \
+         For every place it is used, grep the name alone."
+    );
+    let reason = refused(&bash(
+        &repo.root().join("libs"),
+        "cd cart && rg 'class\\s+Cart' src/cart.ts | head -3",
+    ))
+    .expect("from a subfolder, after a cd, into one file");
+    assert!(
+        reason.contains(&format!(
+            "defined under libs/cart/src/cart.ts, which this grep looks for:\n\
+             paths from {}:\nlibs/cart/src/cart.ts:1  class  Cart\n",
+            repo.root().display()
+        )),
+        "{reason}"
+    );
+    let reason = refused(&bash(repo.root(), "grep -rn 'fn total' .")).expect("Rust too");
+    assert!(
+        reason.contains("\nsrc/lib.rs:1  function  total\n"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_grep_the_guard_cannot_answer_in_full_runs() {
+    let repo = shop();
+    let outside = tempfile::tempdir().unwrap();
+    for (dir, command, why) in [
+        (
+            repo.root().to_path_buf(),
+            "grep -rn 'Cart' .",
+            "a use, not a definition",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "grep -rn 'class Basket' .",
+            "defined nowhere",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "grep -rn 'class Car' .",
+            "a prefix of a name is not its definition",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "grep -rn 'class Cart' vendor",
+            "a path git ignores",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "grep -rn 'class Cart' gone",
+            "a path that is not there",
+        ),
+        (
+            repo.root().to_path_buf(),
+            &format!("grep -rn 'class Cart' libs {}", outside.path().display()),
+            "one path outside every repository",
+        ),
+        (
+            outside.path().to_path_buf(),
+            "grep -rn 'class Cart' .",
+            "no repository at all",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "grep -rn 'class Cart' . && ls",
+            "more than a grep",
+        ),
+    ] {
+        assert_eq!(refused(&bash(&dir, command)), None, "{why}: {command}");
+    }
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Grep", "cwd": repo.root(),
+        "tool_input": {"pattern": "class Cart"}});
+    assert_eq!(
+        refused(&hook(&event.to_string())),
+        None,
+        "the Grep tool is not Bash"
+    );
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Monitor", "cwd": repo.root(),
+        "tool_input": {"command": "grep -rn 'class Cart' ."}});
+    assert_eq!(
+        refused(&hook(&event.to_string())),
+        None,
+        "nor is another tool with a command"
+    );
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "grep -rn 'class Cart' ."}});
+    assert_eq!(
+        refused(&hook(&event.to_string())),
+        None,
+        "an event without a cwd"
+    );
+}
+
+#[test]
+fn a_grep_over_a_folder_of_repositories_is_answered_from_all_of_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    for repository in ["api", "web"] {
+        let dir = root.join(repository);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/cart.ts"), "export class Cart {}\n").unwrap();
+        support::git_in(&dir, &["init", "-q", "-b", "main"]);
+        support::git_in(&dir, &["add", "-A"]);
+        support::git_in(&dir, &["commit", "-q", "--no-verify", "-m", "f"]);
+    }
+    let reason = refused(&bash(&root, "grep -rn 'class Cart' .")).expect("refused");
+    assert!(
+        reason.contains("`Cart` is defined, which")
+            && reason
+                .contains("\napi/src/cart.ts:1  class  Cart\nweb/src/cart.ts:1  class  Cart\n"),
+        "{reason}"
+    );
+    let reason = refused(&bash(&root, "grep -rn 'class Cart' web")).expect("one repository of it");
+    assert!(
+        reason.contains(&format!(
+            "`Cart` is defined, which this grep looks for:\n\
+             paths from {}:\nsrc/cart.ts:1  class  Cart\nRead",
+            root.join("web").display()
+        )),
+        "{reason}"
+    );
+}

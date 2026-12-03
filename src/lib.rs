@@ -40,6 +40,7 @@ pub mod review;
 pub mod scope;
 pub mod search;
 pub mod server;
+pub mod shell;
 pub mod similar;
 pub mod stats;
 pub mod store;
