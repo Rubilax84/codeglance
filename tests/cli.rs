@@ -32,18 +32,21 @@ fn recall_lists_shows_and_refuses_what_is_no_transcript() {
         r#"{"type":"user","timestamp":"2026-12-03T09:00:00Z","message":{"content":"rotate the signing key"}}"#,
     )
     .unwrap();
-    let run = |args: &[&str]| {
+    // HOME is the temp dir for every run, the refused one too: a guard
+    // broken by a mutant must not embed into the real ~/.cache.
+    let recall = |file: &std::path::Path, args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_codeglance"))
             .arg("recall")
             .args(args)
             .arg("--transcript")
-            .arg(&transcript)
+            .arg(file)
             .env("HOME", home.path())
             .env_remove(MODEL_ENV)
             .current_dir(home.path())
             .output()
             .unwrap()
     };
+    let run = |args: &[&str]| recall(&transcript, args);
     let listed = run(&["signing key"]);
     assert!(listed.status.success());
     assert!(
@@ -59,12 +62,7 @@ fn recall_lists_shows_and_refuses_what_is_no_transcript() {
     assert!(!run(&["key", "--show", "1"]).status.success(), "not both");
     let stray = home.path().join("stray.jsonl");
     std::fs::copy(&transcript, &stray).unwrap();
-    let refused = Command::new(env!("CARGO_BIN_EXE_codeglance"))
-        .args(["recall", "key", "--transcript"])
-        .arg(&stray)
-        .current_dir(home.path())
-        .output()
-        .unwrap();
+    let refused = recall(&stray, &["key"]);
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("not a Claude Code transcript"));
 }
