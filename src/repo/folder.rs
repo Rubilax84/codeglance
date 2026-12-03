@@ -4,9 +4,14 @@
 //! of the repository they are in, `api/src/main.ts`, so a path a tool
 //! returns is one the agent, started in the folder, can open as it is.
 //! Each repository is scanned as itself: what its git ignores stays unread.
+//!
+//! A worktree checked out beside its repository, the way a pull request is
+//! reviewed, holds the same files: each one it has unchanged is listed once,
+//! under the repository's path, and only the files the two differ in twice.
 
-use super::{Repo, RepoSource};
+use super::{Blob, Repo, RepoSource, git};
 use anyhow::Result;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const GIT_DIR: &str = ".git";
@@ -31,17 +36,17 @@ impl Folder {
 
 impl RepoSource for Folder {
     /// Lists the repositories again, so one cloned since is seen, and scans
-    /// them side by side: a scan is two git commands, and the slowest
+    /// them side by side: a scan is three git commands, and the slowest
     /// repository is the whole wait. One git cannot read is left out
     /// rather than taking the others down with it.
     fn scan(&self) -> Result<Repo> {
         let names = repositories(&self.dir);
-        let scans: Vec<Option<Repo>> = std::thread::scope(|scope| {
+        let scans: Vec<Option<Scanned>> = std::thread::scope(|scope| {
             let running: Vec<_> = names
                 .iter()
                 .map(|name| {
                     let dir = self.dir.join(name);
-                    scope.spawn(move || Repo::scan(dir).ok())
+                    scope.spawn(move || Scanned::of(&dir))
                 })
                 .collect();
             running
@@ -49,13 +54,65 @@ impl RepoSource for Folder {
                 .map(|scan| scan.join().ok().flatten())
                 .collect()
         });
-        let parts = names
+        let scanned: Vec<(String, Scanned)> = names
             .into_iter()
             .zip(scans)
-            .filter_map(|(name, repo)| Some((name, repo?)))
+            .filter_map(|(name, scan)| Some((name, scan?)))
             .collect();
-        Ok(Repo::nested(self.dir.clone(), parts))
+        let copies = copies(&scanned);
+        let parts = scanned
+            .into_iter()
+            .map(|(name, scan)| (name, scan.repo))
+            .collect();
+        Ok(Repo::nested(self.dir.clone(), parts).with_copies(copies))
     }
+}
+
+/// A repository of the folder and the git directory it shares with its
+/// worktrees; one whose `.git` is that directory is the main checkout.
+struct Scanned {
+    repo: Repo,
+    common: Option<PathBuf>,
+    main: bool,
+}
+
+impl Scanned {
+    /// One git cannot read is `None`; one whose shared directory git cannot
+    /// say is a repository of its own.
+    fn of(dir: &Path) -> Option<Scanned> {
+        let repo = Repo::scan(dir.to_path_buf()).ok()?;
+        Some(Scanned {
+            repo,
+            common: git::common_dir(dir).ok(),
+            main: dir.join(GIT_DIR).is_dir(),
+        })
+    }
+}
+
+/// The folder paths of the files a worktree has as they are in the
+/// checkout it is listed under: the main one, or else the first by name
+/// (`scanned` comes by name, and the sort keeps that order). A file
+/// changed on disk has no blob id to compare by, and is kept.
+fn copies(scanned: &[(String, Scanned)]) -> BTreeSet<String> {
+    let mut groups: BTreeMap<&Path, Vec<&(String, Scanned)>> = BTreeMap::new();
+    for entry in scanned {
+        if let Some(common) = &entry.1.common {
+            groups.entry(common).or_default().push(entry);
+        }
+    }
+    let mut copies = BTreeSet::new();
+    for mut group in groups.into_values() {
+        group.sort_by_key(|(_, scan)| !scan.main);
+        let (first, rest) = group.split_first().expect("a group has a member");
+        for (name, scan) in rest {
+            for (path, blob) in scan.repo.files() {
+                if matches!(blob, Blob::Indexed(_)) && first.1.repo.blob(path) == Some(blob) {
+                    copies.insert(format!("{name}/{path}"));
+                }
+            }
+        }
+    }
+    copies
 }
 
 /// The directories right under `dir` with a `.git` of their own, by name.

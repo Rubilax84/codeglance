@@ -41,11 +41,12 @@ struct CompilerOptions {
     paths: BTreeMap<String, Vec<String>>,
 }
 
-/// Every project git knows, sorted by name; a `project.json` that does not
-/// parse is left out rather than failing the whole list.
+/// Every project git knows, sorted by name, a worktree's copy of one left
+/// out; a `project.json` that does not parse is left out rather than
+/// failing the whole list.
 pub fn discover(repo: &Repo) -> Vec<Project> {
     let mut projects: Vec<Project> = repo
-        .files()
+        .distinct()
         .filter_map(|(path, _)| project_dir(path))
         .filter_map(|dir| read_project(repo, dir))
         .collect();

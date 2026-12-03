@@ -40,13 +40,13 @@ pub fn resolve(repo: &Repo, projects: &[Project], target: &str) -> Result<Scope>
     })
 }
 
-/// The files `target` covers (the whole repository without one), as
-/// find_symbol and search_code look through them.
+/// The files `target` covers, as find_symbol and search_code look through
+/// them; without one, the whole repository with each copy of a file once.
 pub fn paths(repo: &Repo, target: Option<&str>) -> Result<Vec<String>> {
-    let dir = match target {
-        Some(target) => resolve(repo, &nx::discover(repo), target)?.dir().to_owned(),
-        None => String::new(),
+    let Some(target) = target else {
+        return Ok(repo.distinct().map(|(path, _)| path.to_owned()).collect());
     };
+    let dir = resolve(repo, &nx::discover(repo), target)?.dir().to_owned();
     Ok(match repo.blob(&dir) {
         Some(_) => vec![dir],
         None => repo

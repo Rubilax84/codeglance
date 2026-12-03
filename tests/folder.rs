@@ -247,3 +247,136 @@ fn the_command_answers_in_a_folder_of_repositories_but_similar_asks_for_one() {
         "{stderr}"
     );
 }
+
+/// `api` with a worktree `api-pr-1` beside it whose cart.ts differs.
+fn reviewed() -> TempFolder {
+    let folder = TempFolder::new();
+    folder.repository(
+        "api",
+        &[
+            ("project.json", r#"{ "name": "api", "tags": [] }"#),
+            ("src/orders.ts", "export function saveOrder() {}\n"),
+            ("src/cart.ts", "export function addToCart() {}\n"),
+        ],
+    );
+    git_in(
+        &folder.path("api"),
+        &["worktree", "add", "-q", "-b", "pr-1", "../api-pr-1"],
+    );
+    folder.write(
+        "api-pr-1/src/cart.ts",
+        "export function addToCart() { return 1; }\n",
+    );
+    git_in(&folder.path("api-pr-1"), &["commit", "-q", "-am", "pr"]);
+    folder
+}
+
+#[test]
+fn a_worktree_s_unchanged_files_are_listed_once_and_its_changes_twice() {
+    let folder = reviewed();
+    let tools = folder.tools();
+    assert_eq!(
+        tools.find_symbol("saveOrder", None).unwrap(),
+        "api/src/orders.ts:1  function  saveOrder",
+        "under the main checkout's path"
+    );
+    assert_eq!(
+        tools.find_symbol("addToCart", None).unwrap(),
+        "api-pr-1/src/cart.ts:1  function  addToCart\napi/src/cart.ts:1  function  addToCart",
+        "the new and the old"
+    );
+    assert_eq!(
+        tools.find_symbol("saveOrder", Some("api-pr-1")).unwrap(),
+        "api-pr-1/src/orders.ts:1  function  saveOrder",
+        "named as a target, the worktree shows all of its files"
+    );
+    assert!(
+        tools.map_file("api-pr-1/src/orders.ts").is_ok(),
+        "still readable"
+    );
+    assert!(
+        tools
+            .map_project("api-pr-1")
+            .unwrap()
+            .starts_with("dir api-pr-1  3 files"),
+        "its map is whole"
+    );
+    let projects = tools.list_projects().unwrap();
+    assert_eq!(projects, "api  api  []", "one project, not its copy");
+}
+
+#[test]
+fn an_edit_not_committed_in_the_worktree_is_kept_and_a_clone_is_no_copy() {
+    let folder = reviewed();
+    folder.write(
+        "api-pr-1/src/orders.ts",
+        "export function saveOrder() { return 2; }\n",
+    );
+    folder.write(
+        "api/src/cart.ts",
+        "export function addToCart() { return 3; }\n",
+    );
+    folder.write(
+        "api-pr-1/src/cart.ts",
+        "export function addToCart() { return 4; }\n",
+    );
+    git_in(&folder.path("api"), &["clone", "-q", ".", "../api-clone"]);
+    let found = folder.tools().find_symbol("saveOrder", None).unwrap();
+    assert_eq!(
+        found,
+        "api-clone/src/orders.ts:1  function  saveOrder\n\
+         api-pr-1/src/orders.ts:1  function  saveOrder\n\
+         api/src/orders.ts:1  function  saveOrder",
+        "a clone has a .git of its own"
+    );
+    let cart = folder.tools().find_symbol("addToCart", None).unwrap();
+    assert_eq!(
+        cart.lines().count(),
+        3,
+        "edited in both, neither is a copy of the other: {cart}"
+    );
+}
+
+#[test]
+fn the_main_checkout_holds_the_files_whatever_its_name() {
+    let folder = reviewed();
+    git_in(
+        &folder.path("api"),
+        &["worktree", "add", "-q", "-b", "early", "../a-review"],
+    );
+    assert_eq!(
+        folder.tools().find_symbol("saveOrder", None).unwrap(),
+        "api/src/orders.ts:1  function  saveOrder",
+        "a-review sorts first, but api is the checkout"
+    );
+}
+
+#[test]
+fn without_the_main_checkout_the_first_worktree_by_name_holds_the_files() {
+    let folder = reviewed();
+    git_in(
+        &folder.path("api"),
+        &["worktree", "add", "-q", "-b", "pr-2", "../api-pr-2"],
+    );
+    let elsewhere = TempFolder::new();
+    std::fs::rename(folder.path("api"), elsewhere.path("api")).unwrap();
+    for worktree in ["api-pr-1", "api-pr-2"] {
+        git_in(
+            &elsewhere.path("api"),
+            &[
+                "worktree",
+                "repair",
+                &folder.path(worktree).to_string_lossy(),
+            ],
+        );
+    }
+    let tools = folder.tools();
+    assert_eq!(
+        tools.find_symbol("saveOrder", None).unwrap(),
+        "api-pr-1/src/orders.ts:1  function  saveOrder"
+    );
+    assert_eq!(
+        tools.find_symbol("addToCart", None).unwrap(),
+        "api-pr-1/src/cart.ts:1  function  addToCart\napi-pr-2/src/cart.ts:1  function  addToCart"
+    );
+}

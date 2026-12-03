@@ -26,6 +26,16 @@ pub fn toplevel(start: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
 }
 
+/// The `.git` directory a repository and all its worktrees share.
+pub fn common_dir(dir: &Path) -> Result<PathBuf> {
+    let out = run(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    let text = String::from_utf8(out).context("the git directory is not UTF-8")?;
+    Ok(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
+}
+
 /// Regular files in the index with their blob ids; symlinks and
 /// submodules are left out.
 pub fn index_entries(root: &Path) -> Result<Vec<IndexEntry>> {

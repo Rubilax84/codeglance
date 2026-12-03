@@ -47,9 +47,14 @@ side (a product split over a few repositories, checked out next to each
 other), it answers about all of them as one, every path starting with the
 directory of its repository: `api/src/main.ts`. Each repository is read
 through its own git, and the list is read again on every call, so one
-cloned since is seen. `similar` still needs one repository: it compares
-that repository's changes. To have it in every project, add it with user
-scope:
+cloned since is seen. A git worktree checked out beside its repository, the
+way a pull request is often reviewed (`api` and `api-pr-12`), holds the
+same files: a search over the folder lists each file the worktree has
+unchanged once, under the main checkout's path, and only the files the two
+differ in twice, the old and the new. Named as a target, the worktree shows
+all of its files. `similar` and `review` still need one repository: they
+compare that repository's changes. To have it in every project, add it with
+user scope:
 `claude mcp add --scope user codeglance -- codeglance serve`.
 Any other MCP client starts it the same way: the command `codeglance serve`
 over stdio.

@@ -11,7 +11,7 @@ pub use source::{RepoSource, Root, SingleRoot};
 
 use crate::hash::blob_sha1;
 use anyhow::{Context, Result, bail};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -30,6 +30,9 @@ pub enum Blob {
 pub struct Repo {
     root: PathBuf,
     files: BTreeMap<String, Blob>,
+    /// Files that are a copy of another of `files`, byte for byte: known
+    /// and readable, but listed once, under the other's path.
+    copies: BTreeSet<String>,
 }
 
 impl Repo {
@@ -70,7 +73,11 @@ impl Repo {
                 }
             }
         }
-        Ok(Repo { root, files })
+        Ok(Repo {
+            root,
+            files,
+            copies: BTreeSet::new(),
+        })
     }
 
     /// Several repositories under `root` as one, each path prefixed with
@@ -84,7 +91,16 @@ impl Repo {
                     .map(move |(path, blob)| (format!("{dir}/{path}"), blob))
             })
             .collect();
-        Repo { root, files }
+        Repo {
+            root,
+            files,
+            copies: BTreeSet::new(),
+        }
+    }
+
+    /// The same, with `copies` listed only under the paths they copy.
+    pub fn with_copies(self, copies: BTreeSet<String>) -> Repo {
+        Repo { copies, ..self }
     }
 
     pub fn root(&self) -> &Path {
@@ -94,6 +110,13 @@ impl Repo {
     /// Every known path, sorted.
     pub fn files(&self) -> impl Iterator<Item = (&str, &Blob)> {
         self.files.iter().map(|(path, blob)| (path.as_str(), blob))
+    }
+
+    /// Every known path but the copies, sorted: what a search over the
+    /// whole repository looks through.
+    pub fn distinct(&self) -> impl Iterator<Item = (&str, &Blob)> {
+        self.files()
+            .filter(|(path, _)| !self.copies.contains(*path))
     }
 
     /// The known paths inside directory `dir` ("" is the whole repository).
