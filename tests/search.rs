@@ -1,9 +1,10 @@
 mod support;
 
 use codeglance::cache::MemoryCache;
-use codeglance::chunk::Span;
+use codeglance::chunk::{CHUNKER_VERSION, Span};
 use codeglance::embed::Embedder;
 use codeglance::index::Index;
+use codeglance::lexical::{MemoryTerms, TermCache, WORDS_VERSION};
 use codeglance::outline::Outliners;
 use codeglance::outlines::Outlines;
 use codeglance::search::{Hit, top};
@@ -47,7 +48,7 @@ fn the_chunk_sharing_the_question_s_words_ranks_first() {
         .unwrap();
     let first = answer.lines().next().unwrap();
     assert!(
-        first.starts_with("libs/orders/src/orders.ts:1-3  function  saveOrder  0."),
+        first.starts_with("libs/orders/src/orders.ts:1-3  function  saveOrder  "),
         "{answer}"
     );
     let colors = search.search("parse a hex color", None).unwrap();
@@ -155,7 +156,7 @@ fn cached_vectors_of_another_length_are_a_miss() {
     let search = repo.search(embedder.clone(), cache.clone(), PLENTY);
     let path = "libs/colors/src/parse.ts";
     let wrong = FileVectors::new(FAKE_DIMS + 1, Vec::new(), &[]).unwrap();
-    cache.put("fake.chunks1", &repo.blob_id(path), &wrong);
+    cache.put("fake.chunks2", &repo.blob_id(path), &wrong);
     search.search("parse", Some(path)).unwrap();
     assert_eq!(embedder.texts(), 1, "embedded again despite the entry");
 }
@@ -189,6 +190,22 @@ fn past_the_budget_the_answer_counts_what_is_not_indexed() {
         .unwrap();
     assert!(!answer.contains("not indexed"), "{answer}");
     assert!(answer.starts_with("libs/orders/src/orders.ts:1-3"));
+}
+
+#[test]
+fn index_counts_the_words_of_every_file_too() {
+    let repo = shop();
+    let terms = Arc::new(MemoryTerms::default());
+    let search = repo.search_with(FakeEmbedder::new("fake"), memory(), terms.clone(), PLENTY);
+    search.index(None, &mut |_, _| {}).unwrap();
+    let space = format!("words{WORDS_VERSION}.chunks{CHUNKER_VERSION}");
+    for path in [
+        "libs/orders/src/orders.ts",
+        "libs/orders/src/cart.ts",
+        "libs/colors/src/parse.ts",
+    ] {
+        assert!(terms.get(&space, &repo.blob_id(path)).is_some(), "{path}");
+    }
 }
 
 #[test]
@@ -229,6 +246,19 @@ fn a_scope_without_source_says_so() {
     );
 }
 
+/// `top` over the cosine alone.
+fn by_dense(query: &[f32], files: &[(String, FileVectors)], n: usize) -> Vec<Hit> {
+    let scored = files
+        .iter()
+        .flat_map(|(path, vectors)| {
+            vectors
+                .scores(query)
+                .map(move |(span, score)| (score, path.as_str(), span))
+        })
+        .collect();
+    top(scored, n)
+}
+
 fn file(names: &[&str]) -> FileVectors {
     let spans = names
         .iter()
@@ -250,7 +280,7 @@ fn ranking_keeps_the_best_n_and_breaks_ties_by_path_then_line() {
         ("b.ts".to_owned(), file(&["alpha", "beta", "alpha"])),
         ("a.ts".to_owned(), file(&["gamma", "alpha"])),
     ];
-    let hits: Vec<(String, usize)> = top(&bag_of_words("alpha"), &files, 3)
+    let hits: Vec<(String, usize)> = by_dense(&bag_of_words("alpha"), &files, 3)
         .into_iter()
         .map(|hit: Hit| (hit.path, hit.span.start_line))
         .collect();
@@ -258,8 +288,8 @@ fn ranking_keeps_the_best_n_and_breaks_ties_by_path_then_line() {
         hits,
         [("a.ts".into(), 2), ("b.ts".into(), 1), ("b.ts".into(), 3)]
     );
-    assert_eq!(top(&bag_of_words("alpha"), &files, 0), []);
-    assert_eq!(top(&bag_of_words("alpha"), &files, 99).len(), 5);
+    assert_eq!(by_dense(&bag_of_words("alpha"), &files, 0), []);
+    assert_eq!(by_dense(&bag_of_words("alpha"), &files, 99).len(), 5);
 }
 
 #[test]
@@ -333,7 +363,7 @@ fn vectors_that_do_not_fit_the_chunks_are_an_error() {
 fn only_a_file_git_knows_is_looked_up() {
     let repo = shop();
     let index = index_with(FakeEmbedder::new("fake"));
-    assert_eq!(index.space(), "fake.chunks1");
+    assert_eq!(index.space(), "fake.chunks2");
     assert!(index.cached(&repo.scan(), "libs/none.ts").is_err());
     assert!(index.build(&repo.scan(), "../outside.ts").is_err());
 }
@@ -353,7 +383,7 @@ fn equal_scores_in_one_file_go_by_line_whatever_the_chunk_order() {
         &[alpha.clone(), alpha.clone()],
     );
     let files = vec![("a.ts".to_owned(), vectors.unwrap())];
-    let lines: Vec<usize> = top(&alpha, &files, 2)
+    let lines: Vec<usize> = by_dense(&alpha, &files, 2)
         .iter()
         .map(|hit| hit.span.start_line)
         .collect();

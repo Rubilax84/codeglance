@@ -7,6 +7,7 @@ mod source;
 pub use guard::Target;
 pub use source::{RepoSource, SingleRoot};
 
+use crate::hash::blob_sha1;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::fs;
@@ -93,6 +94,16 @@ impl Repo {
 
     pub fn blob(&self, path: &str) -> Option<&Blob> {
         self.files.get(path)
+    }
+
+    /// The blob id of a known file's content: the one git holds when it is
+    /// unchanged, otherwise hashed from what is on disk now.
+    pub fn blob_id(&self, path: &str) -> Result<String> {
+        match self.blob(path) {
+            Some(Blob::Indexed(sha)) => Ok(sha.clone()),
+            Some(Blob::Changed) => Ok(blob_sha1(&self.read(path)?)),
+            None => bail!("`{path}` is not a file git knows here"),
+        }
     }
 
     /// The bytes of a known file. Anything git does not list is refused, so

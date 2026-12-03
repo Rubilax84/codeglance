@@ -1,12 +1,13 @@
 //! The pieces of a source file that are embedded, cut by lines along its
 //! outline: one per top-level declaration, a class split into its header
-//! and one chunk per method.
+//! and one chunk per method, each with the comment right above it - the
+//! plain words a question is most likely to share.
 
 use crate::outline::{BINARY, LARGE, Outline, Symbol};
 use serde::{Deserialize, Serialize};
 
 /// Raised whenever how a file is cut changes: it is part of every vector's key.
-pub const CHUNKER_VERSION: u32 = 1;
+pub const CHUNKER_VERSION: u32 = 2;
 /// The model reads 512 tokens, about 2 KB of code; a chunk's text is cut at
 /// a line before this so the tokenizer is not handed a whole bundle.
 pub const MAX_CHUNK_BYTES: usize = 4096;
@@ -40,24 +41,54 @@ pub fn chunks(path: &str, outline: &Outline, source: &str) -> Vec<Chunk> {
         let name = path.rsplit('/').next().unwrap_or(path);
         push(&mut out, &lines, 1, lines.len(), FILE_KIND, name, None);
     }
+    let mut floor = 0;
     for symbol in &outline.symbols {
         let kind = symbol.kind.label();
+        let start = doc_start(&lines, symbol.start_line, floor);
+        floor = symbol.end_line;
         let Some(first) = symbol.children.first() else {
-            let (start, end) = (symbol.start_line, symbol.end_line);
-            push(&mut out, &lines, start, end, kind, &symbol.name, None);
+            let (end, name) = (symbol.end_line, &symbol.name);
+            push(&mut out, &lines, start, end, kind, name, None);
             continue;
         };
-        let header_end = first.start_line.saturating_sub(1).max(symbol.start_line);
-        let (start, name) = (symbol.start_line, &symbol.name);
+        let first_start = doc_start(&lines, first.start_line, symbol.start_line);
+        let header_end = first_start.saturating_sub(1).max(symbol.start_line);
+        let name = &symbol.name;
         push(&mut out, &lines, start, header_end, kind, name, None);
         let context = name_line(&lines, symbol, header_end);
+        let mut child_floor = symbol.start_line;
         for child in &symbol.children {
             let name = format!("{}.{}", symbol.name, child.name);
-            let (start, end, kind) = (child.start_line, child.end_line, child.kind.label());
+            let start = doc_start(&lines, child.start_line, child_floor);
+            child_floor = child.end_line;
+            let (end, kind) = (child.end_line, child.kind.label());
             push(&mut out, &lines, start, end, kind, &name, Some(context));
         }
     }
     out
+}
+
+/// The first line of the comment block that ends right above `start` (a
+/// `/* */` block or a run of `//` lines), never reaching `floor`, the last
+/// line of what comes before; `start` itself when there is none.
+fn doc_start(lines: &[&str], start: usize, floor: usize) -> usize {
+    let text = |line: usize| lines.get(line.wrapping_sub(1)).map_or("", |l| l.trim());
+    let mut line = start.saturating_sub(1);
+    if text(line).ends_with("*/") {
+        while line > floor {
+            if text(line).contains("/*") {
+                return line;
+            }
+            line -= 1;
+        }
+        return start;
+    }
+    let mut first = start;
+    while line > floor && text(line).starts_with("//") {
+        first = line;
+        line -= 1;
+    }
+    first
 }
 
 /// The header line that names `class`, past its decorators; its first line

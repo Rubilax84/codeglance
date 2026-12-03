@@ -1,13 +1,13 @@
 //! The vectors of one known file: from the cache by its blob id, or cut
 //! into chunks and embedded now.
 
-use crate::chunk::{self, CHUNKER_VERSION};
+use crate::chunk::{self, CHUNKER_VERSION, Chunk};
 use crate::embed::Embedder;
 use crate::hash::blob_sha1;
 use crate::outlines::Outlines;
 use crate::repo::{Blob, Repo};
 use crate::vectors::{FileVectors, VectorCache};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::sync::Arc;
 
 pub struct Index {
@@ -45,25 +45,14 @@ impl Index {
 
     /// The cached vectors of `path`; a changed file is read to hash it.
     pub fn cached(&self, repo: &Repo, path: &str) -> Result<Option<FileVectors>> {
-        let sha = match repo.blob(path) {
-            Some(Blob::Indexed(sha)) => sha.clone(),
-            Some(Blob::Changed) => blob_sha1(&repo.read(path)?),
-            None => bail!("`{path}` is not a file git knows here"),
-        };
-        let hit = self.cache.get(&self.space, &sha);
+        let hit = self.cache.get(&self.space, &repo.blob_id(path)?);
         Ok(hit.filter(|vectors| vectors.dims() == self.embedder.dims()))
     }
 
     /// Embeds every chunk of `path` and keeps them under the id of the
-    /// bytes that were read, so a file edited meanwhile is not mislabelled.
+    /// bytes that were read.
     pub fn build(&self, repo: &Repo, path: &str) -> Result<FileVectors> {
-        let bytes = repo.read(path)?;
-        let sha = match repo.blob(path) {
-            Some(Blob::Indexed(sha)) => sha.clone(),
-            _ => blob_sha1(&bytes),
-        };
-        let outline = self.outlines.of(repo, path)?;
-        let chunks = chunk::chunks(path, &outline, &String::from_utf8_lossy(&bytes));
+        let (sha, chunks) = chunks_of(&self.outlines, repo, path)?;
         let texts: Vec<&str> = chunks.iter().map(|chunk| chunk.text.as_str()).collect();
         let vectors = match texts.is_empty() {
             true => Vec::new(),
@@ -82,4 +71,23 @@ impl Index {
     pub fn embed_query(&self, query: &str) -> Result<Vec<f32>> {
         self.embedder.embed_query(query)
     }
+}
+
+/// The chunks of a known file and the blob id of the bytes they were cut
+/// from, so a file edited meanwhile is not mislabelled.
+pub(crate) fn chunks_of(
+    outlines: &Outlines,
+    repo: &Repo,
+    path: &str,
+) -> Result<(String, Vec<Chunk>)> {
+    let bytes = repo.read(path)?;
+    let sha = match repo.blob(path) {
+        Some(Blob::Indexed(sha)) => sha.clone(),
+        _ => blob_sha1(&bytes),
+    };
+    let outline = outlines.of(repo, path)?;
+    Ok((
+        sha,
+        chunk::chunks(path, &outline, &String::from_utf8_lossy(&bytes)),
+    ))
 }

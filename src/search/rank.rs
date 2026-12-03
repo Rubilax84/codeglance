@@ -1,7 +1,6 @@
-//! The best chunks for a question vector.
+//! The best chunks by a score already computed.
 
 use crate::chunk::Span;
-use crate::vectors::FileVectors;
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -11,17 +10,9 @@ pub struct Hit {
     pub score: f32,
 }
 
-/// The `n` chunks of `files` closest to `query`, best first; a tie goes
-/// by path, then line, so the answer is the same every time.
-pub fn top(query: &[f32], files: &[(String, FileVectors)], n: usize) -> Vec<Hit> {
-    let mut scored: Vec<(f32, &str, &Span)> = files
-        .iter()
-        .flat_map(|(path, vectors)| {
-            vectors
-                .scores(query)
-                .map(move |(span, score)| (score, path.as_str(), span))
-        })
-        .collect();
+/// The `n` highest of `scored`, best first; a tie goes by path, then line,
+/// so the answer is the same every time.
+pub fn top(mut scored: Vec<(f32, &str, &Span)>, n: usize) -> Vec<Hit> {
     let order = |a: &(f32, &str, &Span), b: &(f32, &str, &Span)| -> Ordering {
         b.0.total_cmp(&a.0)
             .then_with(|| a.1.cmp(b.1))

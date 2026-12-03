@@ -154,3 +154,95 @@ fn a_file_too_large_to_outline_has_no_chunks() {
     big.parsed_as = LARGE.into();
     assert!(chunks("a.ts", &big, "export function a() {}\n").is_empty());
 }
+
+const DOCUMENTED: &str = "import { x } from './x';
+/**
+ * Locks the account after too many misses.
+ */
+export function lock() {}
+
+// Counts one more miss.
+// Starts over after a lock.
+export function miss() {}
+
+// A section heading, not about the next line.
+
+export function plain() {}
+export const a = 1; /* trailing */
+export function after() {}
+";
+
+#[test]
+fn the_comment_right_above_a_declaration_is_part_of_its_chunk() {
+    let got = cut("src/lock.ts", DOCUMENTED);
+    let spans: Vec<&Span> = got.iter().map(|chunk| &chunk.span).collect();
+    assert_eq!(
+        spans,
+        [
+            &span(2, 5, "function", "lock"),
+            &span(7, 9, "function", "miss"),
+            &span(13, 13, "function", "plain"),
+            &span(14, 14, "const", "a"),
+            &span(15, 15, "function", "after"),
+        ],
+        "a block, a run of // lines; not across a blank line or into the line of what came before"
+    );
+    assert!(got[0].text.starts_with("/**\n * Locks the account"));
+}
+
+const DOCUMENTED_CLASS: &str = "/** Keeps orders. */
+export class Orders {
+  private list = [];
+
+  /** Every order, newest first. */
+  all() {}
+
+  // Adds one.
+  add(order) {}
+}
+";
+
+#[test]
+fn a_method_takes_its_own_comment_and_the_header_stops_before_it() {
+    let got = cut("src/orders.ts", DOCUMENTED_CLASS);
+    let spans: Vec<&Span> = got.iter().map(|chunk| &chunk.span).collect();
+    assert_eq!(
+        spans,
+        [
+            &span(1, 4, "class", "Orders"),
+            &span(5, 6, "method", "Orders.all"),
+            &span(8, 9, "method", "Orders.add"),
+        ]
+    );
+    assert_eq!(
+        got[1].text,
+        "export class Orders {\n  /** Every order, newest first. */\n  all() {}"
+    );
+}
+
+#[test]
+fn a_comment_end_without_its_start_above_is_not_taken() {
+    let source = "export const a = 1;\nrun();\nrun(); // a*/\nexport function b() {}\n";
+    let got = cut("src/b.ts", source);
+    assert_eq!(got[1].span, span(4, 4, "function", "b"));
+    let top = cut("src/d.ts", "run(); // a*/\nexport function d() {}\n");
+    assert_eq!(top[0].span, span(2, 2, "function", "d"));
+    let methods = cut(
+        "src/m.ts",
+        "class M {\n  a() {} /* ends a */\n  b() {}\n}\n",
+    );
+    assert_eq!(
+        methods[2].span,
+        span(3, 3, "method", "M.b"),
+        "not into the method before"
+    );
+    let first = cut(
+        "src/c.ts",
+        "// only a comment above\nexport function c() {}\n",
+    );
+    assert_eq!(
+        first[0].span,
+        span(1, 2, "function", "c"),
+        "down to the first line"
+    );
+}

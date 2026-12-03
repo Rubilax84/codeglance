@@ -1,14 +1,22 @@
-//! "Where is the code that does X": the question embedded, compared with
-//! every chunk of the scope by brute force (no approximate index: tens of
-//! thousands of chunks take milliseconds), the best chunks as line ranges.
+//! "Where is the code that does X": the question embedded and split into
+//! words, compared with every chunk of the scope by brute force (no
+//! approximate index: tens of thousands of chunks take milliseconds), the
+//! best chunks as line ranges.
 
+mod fuse;
+mod hybrid;
+mod prior;
 mod rank;
 
+pub use fuse::{Signals, WEIGHTS, Weights, fuse};
+pub use hybrid::{Indexed, hits};
+pub use prior::is_test;
 pub use rank::{Hit, top};
 
 use crate::cache::FileCache;
 use crate::embed::Embedder;
 use crate::index::Index;
+use crate::lexical::{DiskTerms, Lexicon, MemoTerms, query_terms};
 use crate::outline::Outliners;
 use crate::outlines::Outlines;
 use crate::render;
@@ -29,6 +37,7 @@ pub const INLINE_BUDGET: Duration = Duration::from_secs(3);
 pub struct Search {
     source: Box<dyn RepoSource>,
     index: Index,
+    lexicon: Lexicon,
     budget: Duration,
 }
 
@@ -42,19 +51,32 @@ pub struct IndexReport {
 }
 
 impl Search {
-    pub fn new(source: Box<dyn RepoSource>, index: Index, budget: Duration) -> Search {
+    pub fn new(
+        source: Box<dyn RepoSource>,
+        index: Index,
+        lexicon: Lexicon,
+        budget: Duration,
+    ) -> Search {
         Search {
             source,
             index,
+            lexicon,
             budget,
         }
     }
 
-    /// Search over `root` with both caches on disk.
+    /// Search over `root` with every cache on disk, the terms also in memory.
     pub fn standard(root: PathBuf, embedder: Arc<dyn Embedder>) -> Search {
-        let outlines = Outlines::new(Box::new(FileCache::new(&root)), Outliners::standard());
-        let index = Index::new(outlines, Arc::new(DiskVectors::new(&root)), embedder);
-        Search::new(Box::new(SingleRoot::new(root)), index, INLINE_BUDGET)
+        let outlines = || Outlines::new(Box::new(FileCache::new(&root)), Outliners::standard());
+        let index = Index::new(outlines(), Arc::new(DiskVectors::new(&root)), embedder);
+        let terms = MemoTerms::new(DiskTerms::new(&root));
+        let lexicon = Lexicon::new(outlines(), Arc::new(terms));
+        Search::new(
+            Box::new(SingleRoot::new(root)),
+            index,
+            lexicon,
+            INLINE_BUDGET,
+        )
     }
 
     /// The budget starts once the question is embedded, so loading the
@@ -85,11 +107,23 @@ impl Search {
                 unindexed += 1;
             }
         }
-        Ok(render::search_hits(&top(&wanted, &files, TOP), unindexed))
+        let indexed = files
+            .into_iter()
+            .map(|(path, vectors)| {
+                let terms = self.lexicon.terms(&repo, &path, vectors.spans().len())?;
+                Ok(Indexed {
+                    path,
+                    vectors,
+                    terms,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let found = hits(&wanted, &query_terms(query), &indexed, WEIGHTS, TOP);
+        Ok(render::search_hits(&found, unindexed))
     }
 
-    /// Embeds every file of the scope that is not cached yet;
-    /// `progress(done, total)` after each file.
+    /// Embeds (and counts the words of) every file of the scope that is
+    /// not cached yet; `progress(done, total)` after each file.
     pub fn index(
         &self,
         target: Option<&str>,
@@ -109,6 +143,7 @@ impl Search {
                     self.index.build(&repo, path)?
                 }
             };
+            self.lexicon.terms(&repo, path, vectors.spans().len())?;
             report.chunks += vectors.spans().len();
             progress(done + 1, paths.len());
         }

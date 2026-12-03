@@ -3,6 +3,7 @@
 use codeglance::cache::MemoryCache;
 use codeglance::embed::Embedder;
 use codeglance::index::Index;
+use codeglance::lexical::{Lexicon, MemoryTerms, TermCache};
 use codeglance::outline::{Outliner, Outliners, Symbol};
 use codeglance::outlines::Outlines;
 use codeglance::repo::{Repo, SingleRoot};
@@ -231,9 +232,22 @@ impl TempRepo {
         cache: Arc<dyn VectorCache>,
         budget: Duration,
     ) -> Search {
-        let outlines = Outlines::new(Box::new(MemoryCache::default()), Outliners::standard());
-        let index = Index::new(outlines, cache, embedder);
-        Search::new(Box::new(SingleRoot::new(self.root.clone())), index, budget)
+        self.search_with(embedder, cache, Arc::new(MemoryTerms::default()), budget)
+    }
+
+    /// Search on in-memory outlines and the given caches.
+    pub fn search_with(
+        &self,
+        embedder: Arc<FakeEmbedder>,
+        cache: Arc<dyn VectorCache>,
+        terms: Arc<dyn TermCache>,
+        budget: Duration,
+    ) -> Search {
+        let outlines = || Outlines::new(Box::new(MemoryCache::default()), Outliners::standard());
+        let index = Index::new(outlines(), cache, embedder);
+        let lexicon = Lexicon::new(outlines(), terms);
+        let source = Box::new(SingleRoot::new(self.root.clone()));
+        Search::new(source, index, lexicon, budget)
     }
 
     /// The blob id git holds for a committed `path`.

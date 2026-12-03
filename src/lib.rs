@@ -8,7 +8,8 @@
 //! `tools` joins them for the CLI and the MCP `server`. Semantic search:
 //! `chunk` cuts files along their outlines, `embed` turns chunks into
 //! vectors, `vectors` keeps them by blob id (through `store`, like the
-//! outlines), `index` makes or finds a file's vectors and `search` ranks them.
+//! outlines), `index` makes or finds a file's vectors, `lexical` counts the words of
+//! every chunk, and `search` ranks chunks by both.
 
 pub mod cache;
 pub mod chunk;
@@ -17,6 +18,7 @@ pub mod find;
 pub mod hash;
 pub mod index;
 pub mod jsonc;
+pub mod lexical;
 pub mod nx;
 pub mod outline;
 pub mod outlines;

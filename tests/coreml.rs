@@ -119,7 +119,7 @@ fn the_cli_indexes_then_searches_a_repository_with_the_real_model() {
     assert!(run(&["index"]).starts_with("2 files, 2 chunks (2 files embedded now) in "));
     let answer = run(&["search", "total price of an order with shipping"]);
     assert!(
-        answer.starts_with("order.ts:1-3  function  orderTotal  0."),
+        answer.starts_with("order.ts:1-3  function  orderTotal  "),
         "{answer}"
     );
 }

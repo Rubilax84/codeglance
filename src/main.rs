@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use codeglance::cache::{FileCache, PRUNE_AGE};
 use codeglance::embed::{self, ModelLocation, SETUP};
+use codeglance::lexical::DiskTerms;
 use codeglance::repo::Repo;
 use codeglance::search::Search;
 use codeglance::vectors::DiskVectors;
@@ -79,6 +80,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Serve => {
             FileCache::new(&root).prune(PRUNE_AGE);
             DiskVectors::new(&root).prune(PRUNE_AGE);
+            DiskTerms::new(&root).prune(PRUNE_AGE);
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
