@@ -28,10 +28,11 @@ Then it reads `L57-98` and nothing else.
 ## Install
 
 ```sh
-cargo install --git https://gitlab.com/dryaglin.andrei/codeglance
+cargo install codeglance
 ```
 
-or `cargo install --path .` in a clone. It needs Rust 1.89 or newer and
+or `cargo install --git https://gitlab.com/dryaglin.andrei/codeglance` for
+the latest, `cargo install --path .` in a clone. It needs Rust 1.89 or newer and
 `git` on the `PATH`. The maps, outlines, `find`, `read`, `review`, `stats`
 and `recall` work on macOS and Linux; semantic search and `similar` run
 the embedding model on Core ML, so they are macOS only (see
