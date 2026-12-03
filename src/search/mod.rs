@@ -20,11 +20,10 @@ use crate::lexical::{DiskTerms, Lexicon, MemoTerms, query_terms};
 use crate::outline::Outliners;
 use crate::outlines::Outlines;
 use crate::render;
-use crate::repo::{Repo, RepoSource, SingleRoot};
+use crate::repo::{Repo, RepoSource, Root};
 use crate::scope;
 use crate::vectors::DiskVectors;
 use anyhow::{Result, bail};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -66,17 +65,13 @@ impl Search {
     }
 
     /// Search over `root` with every cache on disk, the terms also in memory.
-    pub fn standard(root: PathBuf, embedder: Arc<dyn Embedder>) -> Search {
-        let outlines = || Outlines::new(Box::new(FileCache::new(&root)), Outliners::standard());
-        let index = Index::new(outlines(), Arc::new(DiskVectors::new(&root)), embedder);
-        let terms = MemoTerms::new(DiskTerms::new(&root));
+    pub fn standard(root: &Root, embedder: Arc<dyn Embedder>) -> Search {
+        let dir = root.dir();
+        let outlines = || Outlines::new(Box::new(FileCache::new(dir)), Outliners::standard());
+        let index = Index::new(outlines(), Arc::new(DiskVectors::new(dir)), embedder);
+        let terms = MemoTerms::new(DiskTerms::new(dir));
         let lexicon = Lexicon::new(outlines(), Arc::new(terms));
-        Search::new(
-            Box::new(SingleRoot::new(root)),
-            index,
-            lexicon,
-            INLINE_BUDGET,
-        )
+        Search::new(root.source(), index, lexicon, INLINE_BUDGET)
     }
 
     /// The budget starts once the question is embedded, so loading the

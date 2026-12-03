@@ -3,7 +3,7 @@ mod support;
 use codeglance::cache::{CACHE_DIR, FileCache, OutlineCache, PRUNE_AGE, TOOL_DIR};
 use codeglance::outline::{Outline, Outliners};
 use codeglance::outlines::Outlines;
-use codeglance::repo::SingleRoot;
+use codeglance::repo::{Root, SingleRoot};
 use codeglance::tools::Tools;
 use std::fs::{self, File};
 use std::sync::Arc;
@@ -99,7 +99,7 @@ fn a_corrupt_entry_on_disk_keeps_the_file_from_being_outlined() {
     let entry = entry_path(&repo, sha);
     fs::create_dir_all(entry.parent().unwrap()).unwrap();
     fs::write(&entry, "garbage").unwrap();
-    let tools = Tools::standard(repo.root().to_path_buf());
+    let tools = Tools::standard(&Root::Repository(repo.root().to_path_buf()));
     assert!(tools.map_file("a.ts").unwrap().contains("function a L1-1"));
 }
 
@@ -154,7 +154,7 @@ fn prune_removes_fresh_entries_or_keeps_stale_ones() {
 fn the_cache_ends_up_in_git_status_or_its_gitignore_is_overwritten() {
     let repo = TempRepo::new();
     repo.write("a.ts", "export const a = 1;\n").commit();
-    Tools::standard(repo.root().to_path_buf())
+    Tools::standard(&Root::Repository(repo.root().to_path_buf()))
         .map_file("a.ts")
         .unwrap();
     let ignore = repo.root().join(CACHE_DIR).join(".gitignore");
@@ -172,7 +172,7 @@ fn the_cache_ends_up_in_git_status_or_its_gitignore_is_overwritten() {
 fn listing_projects_creates_a_cache_folder_in_a_repository_it_never_parsed() {
     let repo = TempRepo::new();
     repo.write("README.md", "hi\n").commit();
-    Tools::standard(repo.root().to_path_buf())
+    Tools::standard(&Root::Repository(repo.root().to_path_buf()))
         .list_projects()
         .unwrap();
     assert!(!repo.root().join(CACHE_DIR).exists());

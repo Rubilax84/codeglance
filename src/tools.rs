@@ -8,10 +8,9 @@ use crate::nx;
 use crate::outline::Outliners;
 use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
-use crate::repo::{Repo, RepoSource, SingleRoot, Target};
+use crate::repo::{Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
 use anyhow::{Result, bail};
-use std::path::PathBuf;
 
 pub struct Tools {
     source: Box<dyn RepoSource>,
@@ -24,10 +23,10 @@ impl Tools {
     }
 
     /// The tools for `root` with the cache on disk and every language.
-    pub fn standard(root: PathBuf) -> Tools {
-        let cache = FileCache::new(&root);
+    pub fn standard(root: &Root) -> Tools {
+        let cache = FileCache::new(root.dir());
         let outlines = Outlines::new(Box::new(cache), Outliners::standard());
-        Tools::new(Box::new(SingleRoot::new(root)), outlines)
+        Tools::new(root.source(), outlines)
     }
 
     pub fn list_projects(&self) -> Result<String> {

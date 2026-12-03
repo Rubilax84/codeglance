@@ -41,7 +41,14 @@ claude mcp add codeglance -- codeglance serve
 ```
 
 The server works on the repository that holds the directory it starts in.
-To have it in every project, add it with user scope:
+Started in a folder that is no repository itself but holds some side by
+side (a product split over a few repositories, checked out next to each
+other), it answers about all of them as one, every path starting with the
+directory of its repository: `api/src/main.ts`. Each repository is read
+through its own git, and the list is read again on every call, so one
+cloned since is seen. `similar` still needs one repository: it compares
+that repository's changes. To have it in every project, add it with user
+scope:
 `claude mcp add --scope user codeglance -- codeglance serve`.
 Any other MCP client starts it the same way: the command `codeglance serve`
 over stdio.
@@ -349,7 +356,9 @@ so every path goes through one guard:
   read. `.env`, build output and anything else in `.gitignore` are refused.
 - A path is resolved against the repository root and refused if it leaves
   it (`../`, an absolute path elsewhere, `~/.ssh/...`). Symlinks are never
-  followed.
+  followed. In a folder of repositories only the directories right under
+  it with a `.git` of their own are read; hidden ones, symlinks and loose
+  files in the folder are not.
 - `git` is run with argument lists, never through a shell.
 - It writes only inside `.agent-cache/codeglance` (and the one
   `.agent-cache/.gitignore`), and the compiled model beside the model.
@@ -374,10 +383,6 @@ so every path goes through one guard:
 
 - Semantic search for more languages: it embeds whatever an `Outliner`
   reads.
-- Several repositories in one server (a product split over a few): the
-  tools already read the repository through a `RepoSource`, so this is one
-  source per root and an optional `repo` argument, with the content-keyed
-  cache unchanged.
 - More languages: each is one more `Outliner`.
 
 ## License

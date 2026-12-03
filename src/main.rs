@@ -6,7 +6,7 @@ use codeglance::embed::{self, ModelLocation, SETUP};
 use codeglance::hook;
 use codeglance::lexical::DiskTerms;
 use codeglance::recall::{self, Recall};
-use codeglance::repo::Repo;
+use codeglance::repo::Root;
 use codeglance::search::Search;
 use codeglance::similar::{Changes, Similar};
 use codeglance::vectors::DiskVectors;
@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 #[derive(Parser)]
 #[command(name = "codeglance", version, about)]
 struct Cli {
-    /// The repository to look at (default: the one holding the current directory).
+    /// The repository to look at, or a folder of repositories (default: the current directory).
     #[arg(long, global = true, value_name = "DIR")]
     repo: Option<PathBuf>,
     /// The Core ML embedding model (default: $CODEGLANCE_MODEL, then ~/.cache/codeglance/coreml/).
@@ -160,33 +160,37 @@ fn recall(
     Ok(())
 }
 
+/// `similar` reads one repository's changes, and a folder has several.
+const SIMILAR_IN_A_FOLDER: &str =
+    "similar compares the changes of one repository: run it inside the repository";
+
 fn run(cli: Cli) -> Result<()> {
     let start = match cli.repo {
         Some(dir) => dir,
         None => std::env::current_dir()?,
     };
-    let root = Repo::toplevel(&start)?;
+    let root = Root::find(&start)?;
     let (model, tokenizer) = (cli.model, cli.tokenizer);
     let embedder = || embedder(&model, &tokenizer);
-    let search = || embedder().map(|embedder| Search::standard(root.clone(), embedder));
+    let search = || embedder().map(|embedder| Search::standard(&root, embedder));
     let answer = match cli.command {
         Command::Serve => {
-            FileCache::new(&root).prune(PRUNE_AGE);
-            DiskVectors::new(&root).prune(PRUNE_AGE);
-            DiskTerms::new(&root).prune(PRUNE_AGE);
+            FileCache::new(root.dir()).prune(PRUNE_AGE);
+            DiskVectors::new(root.dir()).prune(PRUNE_AGE);
+            DiskTerms::new(root.dir()).prune(PRUNE_AGE);
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            return runtime.block_on(server::serve(Tools::standard(root.clone()), search()));
+            return runtime.block_on(server::serve(Tools::standard(&root), search()));
         }
         Command::Hook | Command::Recall { .. } => {
             unreachable!("main runs these before looking for a repository")
         }
-        Command::Projects => Tools::standard(root).list_projects()?,
-        Command::Map { target } => Tools::standard(root).map_project(&target)?,
-        Command::File { path } => Tools::standard(root).map_file(&path)?,
+        Command::Projects => Tools::standard(&root).list_projects()?,
+        Command::Map { target } => Tools::standard(&root).map_project(&target)?,
+        Command::File { path } => Tools::standard(&root).map_file(&path)?,
         Command::Find { name, target } => {
-            Tools::standard(root).find_symbol(&name, target.as_deref())?
+            Tools::standard(&root).find_symbol(&name, target.as_deref())?
         }
         Command::Index { target } => index(&search().context(SETUP)?, target.as_deref())?,
         Command::Search { query, target } => {
@@ -197,8 +201,9 @@ fn run(cli: Cli) -> Result<()> {
                 Some(reference) => Changes::Since(reference),
                 None => Changes::Files(paths),
             };
+            let repository = root.repository().context(SIMILAR_IN_A_FOLDER)?;
             let embedder = embedder().context(SETUP)?;
-            Similar::standard(root, embedder).similar(&changes)?
+            Similar::standard(repository.to_path_buf(), embedder).similar(&changes)?
         }
     };
     println!("{answer}");

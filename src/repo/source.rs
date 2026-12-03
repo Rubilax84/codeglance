@@ -1,13 +1,11 @@
-//! Where the tools get the repository they answer about.
-//!
-//! One root is all codeglance serves today. Several repositories at once
-//! (one product split over a few) will be one `RepoSource` per root, picked
-//! by name in a workspace above them; the tools and the outline cache stay
-//! as they are, since the cache is keyed by a blob's content, not its path.
+//! Where the tools get the repository they answer about: one root, or a
+//! folder of repositories seen as one (`Folder`). The tools and the
+//! outline cache are the same for both, since the cache is keyed by a
+//! blob's content, not its path.
 
-use super::Repo;
-use anyhow::Result;
-use std::path::PathBuf;
+use super::{Folder, Repo, git};
+use anyhow::{Result, bail};
+use std::path::{Path, PathBuf};
 
 pub trait RepoSource: Send + Sync {
     /// A fresh snapshot, so an edit made a second ago is seen.
@@ -28,5 +26,52 @@ impl SingleRoot {
 impl RepoSource for SingleRoot {
     fn scan(&self) -> Result<Repo> {
         Repo::scan(self.root.clone())
+    }
+}
+
+/// What codeglance answers about, found from where it was started.
+#[derive(Clone)]
+pub enum Root {
+    Repository(PathBuf),
+    Folder(Folder),
+}
+
+impl Root {
+    /// The repository `start` is in; outside one, the folder of
+    /// repositories `start` is.
+    pub fn find(start: &Path) -> Result<Root> {
+        if let Ok(top) = git::toplevel(start) {
+            return Ok(Root::Repository(top));
+        }
+        match Folder::at(start) {
+            Some(folder) => Ok(Root::Folder(folder)),
+            None => bail!(
+                "`{}` is not inside a git repository, and no directory right under it is one",
+                start.display()
+            ),
+        }
+    }
+
+    /// Where the caches are kept and the paths are relative to.
+    pub fn dir(&self) -> &Path {
+        match self {
+            Root::Repository(root) => root,
+            Root::Folder(folder) => folder.dir(),
+        }
+    }
+
+    /// The repository's top level; `None` for a folder of them.
+    pub fn repository(&self) -> Option<&Path> {
+        match self {
+            Root::Repository(root) => Some(root),
+            Root::Folder(_) => None,
+        }
+    }
+
+    pub fn source(&self) -> Box<dyn RepoSource> {
+        match self {
+            Root::Repository(root) => Box::new(SingleRoot::new(root.clone())),
+            Root::Folder(folder) => Box::new(folder.clone()),
+        }
     }
 }

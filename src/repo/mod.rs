@@ -1,11 +1,13 @@
 //! The files git knows in one repository, and the only way to read them.
 
+mod folder;
 pub(crate) mod git;
 mod guard;
 mod source;
 
+pub use folder::Folder;
 pub use guard::Target;
-pub use source::{RepoSource, SingleRoot};
+pub use source::{RepoSource, Root, SingleRoot};
 
 use crate::hash::blob_sha1;
 use anyhow::{Context, Result, bail};
@@ -69,6 +71,20 @@ impl Repo {
             }
         }
         Ok(Repo { root, files })
+    }
+
+    /// Several repositories under `root` as one, each path prefixed with
+    /// the directory its repository is in.
+    pub fn nested(root: PathBuf, parts: Vec<(String, Repo)>) -> Repo {
+        let files = parts
+            .into_iter()
+            .flat_map(|(dir, repo)| {
+                repo.files
+                    .into_iter()
+                    .map(move |(path, blob)| (format!("{dir}/{path}"), blob))
+            })
+            .collect();
+        Repo { root, files }
     }
 
     pub fn root(&self) -> &Path {
