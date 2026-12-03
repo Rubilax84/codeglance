@@ -71,6 +71,7 @@ fn a_long_source_file_read_whole_is_refused_with_its_outline_as_the_way_in() {
     assert!(reason.contains("map_file"), "{reason}");
     assert!(reason.contains("`codeglance file src/long.ts`"), "{reason}");
     assert!(reason.contains("offset and limit"), "{reason}");
+    assert!(!reason.contains("the rest of the command"), "{reason}");
 }
 
 #[test]
@@ -177,7 +178,11 @@ fn a_link_is_judged_by_the_file_it_points_to() {
 fn a_plain_cat_is_refused_like_a_read_and_anything_more_runs() {
     let repo = TempRepo::new();
     repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
-    assert!(refused(&bash(repo.root(), "cat src/long.ts")).is_some());
+    let reason = refused(&bash(repo.root(), "cat src/long.ts")).unwrap();
+    assert!(
+        reason.contains("`codeglance read <name>`), and run the rest of the command"),
+        "{reason}"
+    );
     assert!(
         refused(&bash(
             Path::new("/"),
@@ -575,7 +580,7 @@ fn a_grep_for_where_a_name_is_defined_is_answered_with_the_definition() {
     .expect("refused with the answer");
     assert_eq!(
         reason,
-        "codeglance knows where `Cart` is defined under libs, apps, which this grep looks for:\n\
+        "codeglance knows where `Cart` is defined under libs, which this grep looks for:\n\
          libs/cart/src/cart.ts:1  class  Cart\n\
          Read those lines, or the source in one call with read_symbol (`codeglance read Cart`). \
          For every place it is used, grep the name alone."
@@ -614,6 +619,16 @@ fn a_grep_the_guard_cannot_answer_in_full_runs() {
             repo.root().to_path_buf(),
             "grep -rn 'class Basket' .",
             "defined nowhere",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "grep -rn 'type total' .",
+            "a name defined, but not as the keyword says",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "grep -rn --include='*.spec.ts' 'class Cart' .",
+            "only some of the files searched",
         ),
         (
             repo.root().to_path_buf(),

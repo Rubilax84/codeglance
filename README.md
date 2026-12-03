@@ -123,11 +123,15 @@ A pattern names a definition when a keyword (`class`, `interface`, `type`,
 `enum`, `function`, `fn`, `struct`, `trait`, `const`, `static`, `impl`,
 `mod`) is followed by a name and nothing that could lengthen it
 (`class Order.*Service`, `class (Cart|Basket)` and `function (\w+)` do
-not). It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and `git grep`, after
-plain `cd`s, with pipes after it, and `2>/dev/null`; anything more (a
-second command, a redirect, `$`, a pattern file, `-v`) runs. So does a
-grep it cannot answer in full: a name defined nowhere it outlines, a path
-outside a repository, one git ignores or not there. A grep for the bare
+not), nor a value (`const store = inject` looks for what is assigned).
+The keyword also says what the name must be: `the type of` is answered
+only by a type `of`, not by a method of that name. It reads `grep`,
+`egrep`, `fgrep`, `rg`, `ag` and `git grep`, after plain `cd`s, with pipes
+after it, and `2>/dev/null` or `2>&1`; anything more (a second command, a
+redirect, `$`, a pattern file, `-v`, a filter on the files such as
+`--include`, `-g` or `-t`) runs. So does a grep it cannot answer in full:
+a name defined nowhere it outlines, a path outside a repository, one git
+ignores or not there. A grep for the bare
 name, every use, is never judged. The judged grep costs one `find_symbol`,
 about half a second on 7,000 files; every other Bash call only has its
 command line read.

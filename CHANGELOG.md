@@ -5,7 +5,13 @@
 - **The hook answers a grep for a definition**: `grep -rn "class Cart"`,
   `rg 'fn total'` and the like are refused with where the name is
   defined, as find_symbol lists it, when it is defined under the grep's
-  paths; any other grep runs.
+  paths; any other grep runs. The keyword says what the name must be
+  (`the type of` is not answered by a method `of`), a pattern that goes
+  on to a value (`const store = inject`) and a grep that filters the files
+  (`--include`, `-g`, `-t`) run, and the answer names only the paths the
+  name was found under.
+- The read guard's refusal of a Read no longer ends with advice for a
+  Bash command.
 
 ## 0.1.0 - 2026-12-03
 

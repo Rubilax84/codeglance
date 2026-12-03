@@ -6,7 +6,7 @@ use crate::body::{Body, READ_MAX, Wanted};
 use crate::cache::FileCache;
 use crate::find::{self, Definition};
 use crate::nx;
-use crate::outline::Outliners;
+use crate::outline::{Outliners, SymbolKind};
 use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
 use crate::repo::{Repo, RepoSource, Root, Target};
@@ -68,15 +68,20 @@ impl Tools {
         Ok(render::definitions(name, &kept, total))
     }
 
-    /// The definitions named exactly `name`, as find_symbol lists them;
-    /// `None` when nothing is named so.
-    pub fn exact_definitions(&self, name: &str, target: Option<&str>) -> Result<Option<String>> {
+    /// The definitions named exactly `name` that are one of `kinds`, as
+    /// find_symbol lists them; `None` when there is none.
+    pub fn exact_definitions(
+        &self,
+        name: &str,
+        kinds: &[SymbolKind],
+        target: Option<&str>,
+    ) -> Result<Option<String>> {
         let name = asked(name)?;
         let repo = self.scan()?;
         let exact: Vec<Definition> = self
             .definitions(&repo, name, target)?
             .into_iter()
-            .filter(|definition| definition.name == name)
+            .filter(|definition| definition.name == name && kinds.contains(&definition.kind))
             .collect();
         if exact.is_empty() {
             return Ok(None);

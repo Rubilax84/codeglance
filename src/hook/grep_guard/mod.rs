@@ -6,7 +6,8 @@
 //!
 //! It refuses only with an answer. A command it cannot read, a pattern
 //! that names no one definition, a path outside a repository or one git
-//! ignores, a name nothing it outlines defines - each runs as asked. A grep
+//! ignores, a name nothing it outlines defines as the keyword says (a
+//! `type of` where only a method `of` is) - each runs as asked. A grep
 //! for the bare name, every use, is never judged.
 
 mod command;
@@ -15,6 +16,7 @@ mod pattern;
 use super::BASH_TOOL;
 use crate::repo::Root;
 use crate::tools::Tools;
+use pattern::Wanted;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -28,18 +30,22 @@ impl GrepGuard {
             return None;
         }
         let search = command::search(event["tool_input"]["command"].as_str()?)?;
-        let name = pattern::defined_name(&search.pattern)?;
+        let wanted = pattern::wanted(&search.pattern)?;
+        let name = &wanted.name;
         let cwd = Path::new(event["cwd"].as_str()?);
         let here = std::fs::canonicalize(cwd).ok()?;
         let mut places = Vec::new();
         let mut found = Vec::new();
         for path in &search.paths {
-            let place = definitions(&cwd.join(path), &name)?;
+            let place = definitions(&cwd.join(path), &wanted)?;
+            let Some(lines) = place.found else {
+                continue;
+            };
             places.extend(place.target);
-            found.extend(place.found.map(|lines| match place.root == here {
+            found.push(match place.root == here {
                 true => lines,
                 false => format!("paths from {}:\n{lines}", place.root.display()),
-            }));
+            });
         }
         if found.is_empty() {
             return None;
@@ -67,9 +73,9 @@ struct Place {
     root: PathBuf,
 }
 
-/// The definitions of `name` at `path`, a file or a directory; `None` when
+/// The definitions `wanted` at `path`, a file or a directory; `None` when
 /// the path is no place of a repository the tools can read.
-fn definitions(path: &Path, name: &str) -> Option<Place> {
+fn definitions(path: &Path, wanted: &Wanted) -> Option<Place> {
     let path = std::fs::canonicalize(path).ok()?;
     let dir = match path.is_dir() {
         true => path.as_path(),
@@ -79,7 +85,7 @@ fn definitions(path: &Path, name: &str) -> Option<Place> {
     let target = path.strip_prefix(root.dir()).ok()?.to_str()?;
     let target = (!target.is_empty()).then_some(target);
     let found = Tools::standard(&root)
-        .exact_definitions(name, target)
+        .exact_definitions(&wanted.name, wanted.kinds, target)
         .ok()?;
     Some(Place {
         found,

@@ -1,26 +1,42 @@
-//! The name a grep pattern looks for the definition of: a keyword that
-//! declares something, then a name and nothing after it that could make
-//! it the start of a longer one. `class OrdersService`, `fn\s+total(`,
+//! The definition a grep pattern looks for: a keyword that declares
+//! something, then a name and nothing after it that could make it the
+//! start of a longer one. `class OrdersService`, `fn\s+total(`,
 //! `export const LIMIT\b`; not `class Order.*Service`, `function (\w+)`,
-//! `class (Cart|Basket)`. A pattern that names no single definition gives
-//! `None`; one that reads as a declaration by chance (`the type of`) names
-//! a definition nothing has, which the guard finds and lets go.
+//! `class (Cart|Basket)`, nor `const store = inject`, which looks for what
+//! is assigned. A pattern that names no single definition gives `None`.
+//! The keyword also names the kinds the definition may be, so a pattern
+//! that reads as a declaration by chance (`the type of`) is answered only
+//! by a type of that name.
 
-/// The words that declare a definition, in the languages codeglance reads.
-const KEYWORDS: &[&str] = &[
-    "class",
-    "interface",
-    "type",
-    "enum",
-    "function",
-    "fn",
-    "struct",
-    "trait",
-    "const",
-    "static",
-    "impl",
-    "mod",
+use crate::outline::SymbolKind;
+
+/// A definition a pattern looks for.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Wanted {
+    pub name: String,
+    /// What the keyword declares, as codeglance outlines it.
+    pub kinds: &'static [SymbolKind],
+}
+
+/// The words that declare a definition, in the languages codeglance reads,
+/// and the kinds of what each declares: `fn` in an impl is a method, a
+/// TypeScript `static` is one too.
+const KEYWORDS: &[(&str, &[SymbolKind])] = &[
+    ("class", &[SymbolKind::Class]),
+    ("interface", &[SymbolKind::Interface]),
+    ("type", &[SymbolKind::Type]),
+    ("enum", &[SymbolKind::Enum]),
+    ("function", &[SymbolKind::Function]),
+    ("fn", &[SymbolKind::Function, SymbolKind::Method]),
+    ("struct", &[SymbolKind::Struct]),
+    ("trait", &[SymbolKind::Trait]),
+    ("const", &[SymbolKind::Const]),
+    ("static", &[SymbolKind::Static, SymbolKind::Method]),
+    ("impl", &[SymbolKind::Impl]),
+    ("mod", &[SymbolKind::Module]),
 ];
+/// Past it a pattern looks for the value given, not the name.
+const ASSIGNMENT: char = '=';
 /// Escapes that stand for a blank or a word boundary in a pattern.
 const BLANK_ESCAPES: &str = "sSbBwWdD<>";
 /// A bracket expression, `[A-Z]`, stands for one character of a set.
@@ -32,20 +48,38 @@ const GAP: &[char] = &[' ', '+', '*'];
 /// declaration goes on as declarations do.
 const AFTER_NAME: &[char] = &[' ', '(', '{', '<', ':', ';', '=', ',', '$', '"', '\''];
 
-pub fn defined_name(pattern: &str) -> Option<String> {
+pub fn wanted(pattern: &str) -> Option<Wanted> {
     let text = cleaned(pattern)?;
     let words = identifiers(&text);
     words.windows(2).find_map(|pair| {
         let ((_, keyword_end, keyword), (start, end, name)) = (pair[0], pair[1]);
+        let kinds = keywords(keyword)?;
         let gap = &text[keyword_end..start];
-        let after = text[end..].chars().next();
-        let declares = KEYWORDS.contains(&keyword)
-            && gap.chars().all(|c| GAP.contains(&c))
-            && !KEYWORDS.contains(&name)
+        let after = &text[end..];
+        let declares = gap.chars().all(|c| GAP.contains(&c))
+            && keywords(name).is_none()
             && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-            && after.is_none_or(|c| AFTER_NAME.contains(&c));
-        declares.then(|| name.to_owned())
+            && after.chars().next().is_none_or(|c| AFTER_NAME.contains(&c))
+            && !assigns(after);
+        declares.then(|| Wanted {
+            name: name.to_owned(),
+            kinds,
+        })
     })
+}
+
+fn keywords(word: &str) -> Option<&'static [SymbolKind]> {
+    KEYWORDS
+        .iter()
+        .find(|(keyword, _)| *keyword == word)
+        .map(|(_, kinds)| *kinds)
+}
+
+/// Whether what follows the name goes on past `=` to a value.
+fn assigns(after: &str) -> bool {
+    after
+        .split_once(ASSIGNMENT)
+        .is_some_and(|(_, value)| !identifiers(value).is_empty())
 }
 
 /// The pattern with blank escapes as blanks, another escaped character as
@@ -99,6 +133,10 @@ fn identifiers(text: &str) -> Vec<(usize, usize, &str)> {
 mod tests {
     use super::*;
 
+    fn name_of(pattern: &str) -> Option<String> {
+        wanted(pattern).map(|wanted| wanted.name)
+    }
+
     #[test]
     fn a_keyword_then_a_name_is_a_definition_looked_for() {
         let cases = [
@@ -111,6 +149,8 @@ mod tests {
             ("export default class Cart", "Cart"),
             ("interface Props<T>", "Props"),
             ("type Id =", "Id"),
+            ("type Id = ;", "Id"),
+            ("const save = (", "save"),
             (r"^\s*struct Cart$", "Cart"),
             ("impl Display for Cart", "Display"),
             ("function  save(", "save"),
@@ -123,7 +163,7 @@ mod tests {
             ("the type of", "of"),
         ];
         for (pattern, name) in cases {
-            assert_eq!(defined_name(pattern).as_deref(), Some(name), "{pattern}");
+            assert_eq!(name_of(pattern).as_deref(), Some(name), "{pattern}");
         }
     }
 
@@ -151,8 +191,27 @@ mod tests {
             "class Cart[A-Z]",
             "",
             "trailing \\",
+            "const store = inject",
+            "type Id = string",
+            "const save = (x) =>",
         ] {
-            assert_eq!(defined_name(pattern), None, "{pattern}");
+            assert_eq!(wanted(pattern), None, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn the_keyword_names_the_kinds_the_definition_may_be() {
+        let cases = [
+            ("class Cart", &[SymbolKind::Class][..]),
+            ("the type of", &[SymbolKind::Type]),
+            ("fn total", &[SymbolKind::Function, SymbolKind::Method]),
+            ("static create(", &[SymbolKind::Static, SymbolKind::Method]),
+            ("mod tests", &[SymbolKind::Module]),
+            ("impl Cart", &[SymbolKind::Impl]),
+            ("export const LIMIT", &[SymbolKind::Const]),
+        ];
+        for (pattern, kinds) in cases {
+            assert_eq!(wanted(pattern).map(|w| w.kinds), Some(kinds), "{pattern}");
         }
     }
 }

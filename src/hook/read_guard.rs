@@ -61,9 +61,12 @@ impl ReadGuard {
             "{}. Outline it first: map_file from the codeglance MCP server, or \
              `codeglance file {first}` in Bash. Then read only the line range you need \
              (Read with offset and limit, or sed -n), or one definition by its name with \
-             read_symbol (`codeglance read <name>`), and run the rest of the command \
-             without reading the whole file.",
-            files.join(", ")
+             read_symbol (`codeglance read <name>`){}.",
+            files.join(", "),
+            match event["tool_name"].as_str() == Some(BASH_TOOL) {
+                true => ", and run the rest of the command without reading the whole file",
+                false => "",
+            }
         ))
     }
 

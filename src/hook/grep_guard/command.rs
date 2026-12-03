@@ -1,13 +1,16 @@
 //! The search a Bash command runs, when it is one the guard can read: some
 //! plain `cd`s, then one grep (`grep`, `egrep`, `fgrep`, `rg`, `ag` or
-//! `git grep`) that only pipes go on from, with one pattern. Anything else - a second command, a redirection, an expansion, a
-//! pattern from a file, an inverted match - is not read.
+//! `git grep`) that only pipes go on from, with one pattern, over every
+//! file of its paths. Anything else - a second command, a redirection, an
+//! expansion, a pattern from a file, an inverted match, a filter on the
+//! files searched - is not read.
 
 use crate::shell::{self, GREPS, Segment};
 use std::path::PathBuf;
 
-/// Thrown away so often after a grep that it should not stop the reading.
-const STDERR_TO_NULL: &str = "2>/dev/null";
+/// Redirections of the errors, so common after a grep that they should not
+/// stop the reading; they change nothing of what it finds.
+const ERRORS_REDIRECTED: &[&str] = &["2>/dev/null", "2>&1"];
 const CD: &str = "cd";
 const GIT: &str = "git";
 const GIT_GREP: &str = "grep";
@@ -17,26 +20,30 @@ const PATTERN_OPTIONS: &[&str] = &["-e", "--regexp"];
 const PATTERN_FILE_OPTIONS: &[&str] = &["-f", "--file"];
 const INVERT_OPTION: &str = "--invert-match";
 const INVERT_LETTER: char = 'v';
-/// Long options of grep, ripgrep and ag whose value may be the next word.
-const LONG_WITH_VALUE: &[&str] = &[
-    "--regexp",
-    "--file",
+/// Long options that search only some of the files: the answer, from all
+/// of them, would not be what the grep shows.
+const FILE_FILTERS: &[&str] = &[
     "--glob",
     "--iglob",
     "--type",
     "--type-not",
+    "--include",
+    "--exclude",
+    "--exclude-dir",
+    "--max-depth",
+    "--file-search-regex",
+];
+/// Long options of grep, ripgrep and ag whose value may be the next word.
+const LONG_WITH_VALUE: &[&str] = &[
+    "--regexp",
+    "--file",
     "--max-count",
     "--after-context",
     "--before-context",
     "--context",
-    "--max-depth",
     "--replace",
-    "--include",
-    "--exclude",
-    "--exclude-dir",
     "--max-filesize",
     "--encoding",
-    "--file-search-regex",
 ];
 
 /// What the command searches for and where, each path relative to its
@@ -48,9 +55,9 @@ pub struct Search {
     pub paths: Vec<PathBuf>,
 }
 
-/// The program, for the short options that take a value: the same letter
-/// means another thing in grep and in ripgrep (`-r`, `-E`); `git grep`
-/// takes grep's.
+/// The program, for its short options that take a value and the ones that
+/// filter the files: the same letter means another thing in grep and in
+/// ripgrep (`-r`, `-E`); `git grep` takes grep's.
 #[derive(Clone, Copy)]
 enum Program {
     Grep,
@@ -70,14 +77,27 @@ impl Program {
     fn letters_with_value(self) -> &'static str {
         match self {
             Program::Grep => "efABCmdD",
-            Program::Ripgrep => "efABCmgtTMjrE",
-            Program::Ag => "ABCmGg",
+            Program::Ripgrep => "efABCmMjrE",
+            Program::Ag => "ABCm",
+        }
+    }
+
+    fn letters_filtering(self) -> &'static str {
+        match self {
+            Program::Grep => "",
+            Program::Ripgrep => "gtT",
+            Program::Ag => "Gg",
         }
     }
 }
 
 pub fn search(command: &str) -> Option<Search> {
-    let segments: Vec<Segment> = shell::segments(command)
+    let command = ERRORS_REDIRECTED
+        .iter()
+        .fold(command.to_owned(), |text, redirection| {
+            text.replace(redirection, " ")
+        });
+    let segments: Vec<Segment> = shell::segments(&command)
         .into_iter()
         .filter(|segment| !segment.text.trim().is_empty())
         .collect();
@@ -95,11 +115,10 @@ pub fn search(command: &str) -> Option<Search> {
     if grep.piped || !segments[at + 1..].iter().all(|segment| segment.piped) {
         return None;
     }
-    let text = grep.text.replace(STDERR_TO_NULL, " ");
-    if !shell::is_plain(&text) {
+    if !shell::is_plain(&grep.text) {
         return None;
     }
-    let words = shell::words(&text);
+    let words = shell::words(&grep.text);
     let (kind, args) = match shell::command(&words) {
         [git, sub, args @ ..] if shell::program(git) == GIT && sub == GIT_GREP => {
             (Program::Grep, args)
@@ -124,7 +143,7 @@ fn is_cd(segment: &Segment) -> bool {
 }
 
 /// The one pattern and the paths of a grep's arguments; `None` for several
-/// patterns, a pattern file or an inverted match.
+/// patterns, a pattern file, an inverted match or a filter on the files.
 fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
     let mut patterns = Vec::new();
     let mut positional = Vec::new();
@@ -139,7 +158,10 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
                 Some((name, value)) => (format!("--{name}"), Some(value.to_owned())),
                 None => (word.clone(), None),
             };
-            if name == INVERT_OPTION || PATTERN_FILE_OPTIONS.contains(&name.as_str()) {
+            if name == INVERT_OPTION
+                || PATTERN_FILE_OPTIONS.contains(&name.as_str())
+                || FILE_FILTERS.contains(&name.as_str())
+            {
                 return None;
             }
             let value = match (value, LONG_WITH_VALUE.contains(&name.as_str())) {
@@ -157,7 +179,7 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
             continue;
         };
         for (at, letter) in letters.char_indices() {
-            if letter == INVERT_LETTER {
+            if letter == INVERT_LETTER || kind.letters_filtering().contains(letter) {
                 return None;
             }
             if !kind.letters_with_value().contains(letter) {
@@ -239,26 +261,24 @@ mod tests {
             ("grep -A 3 -rn 'class Cart' src", found("class Cart", "src")),
             ("grep -rnA3 'class Cart' src", found("class Cart", "src")),
             ("grep -rnA 3 'class Cart' src", found("class Cart", "src")),
-            ("rg -g '*.ts' 'class Cart' src", found("class Cart", "src")),
-            ("rg --type ts 'class Cart'", found("class Cart", "")),
-            ("rg --type=ts 'class Cart'", found("class Cart", "")),
-            (
-                "grep --include '*.ts' -r 'class Cart' .",
-                found("class Cart", "."),
-            ),
             (
                 "grep -rn --color 'class Cart' src",
                 found("class Cart", "src"),
             ),
             ("grep -r 'class Cart' src", found("class Cart", "src")),
             ("rg -r x 'class Cart' src", found("class Cart", "src")),
+            ("rg -M 80 'class Cart' src", found("class Cart", "src")),
+            ("rg -j2 'class Cart' src", found("class Cart", "src")),
+            (
+                "rg --max-count 1 'class Cart' src",
+                found("class Cart", "src"),
+            ),
             ("grep -E 'class Cart' src", found("class Cart", "src")),
             ("grep -- -class src", found("-class", "src")),
             (
                 "grep -rn 'class Cart' apps libs",
                 found("class Cart", "apps libs"),
             ),
-            ("ag -G 'ts$' 'class Cart' lib", found("class Cart", "lib")),
             ("grep -m 1 -r 'class Cart' lib", found("class Cart", "lib")),
             ("git grep -A 2 'class Cart'", found("class Cart", "")),
         ];
@@ -282,6 +302,10 @@ mod tests {
             found("class Cart", "src")
         );
         assert_eq!(
+            read("grep -rn 'class Cart' src 2>&1 | head"),
+            found("class Cart", "src")
+        );
+        assert_eq!(
             read("grep -rn 'class Cart' src\n"),
             found("class Cart", "src")
         );
@@ -295,7 +319,7 @@ mod tests {
             "grep",
             "grep -rn",
             "grep -A",
-            "rg --glob",
+            "grep --context",
             "cat x | grep 'class Cart'",
             "grep 'class Cart' src && ls",
             "grep 'class Cart' src; ls",
@@ -313,6 +337,21 @@ mod tests {
             "cd a | cd b && grep 'class Cart'",
             "cd a | grep 'class Cart'",
             "git log -S 'class Cart'",
+            "rg -g '*.ts' 'class Cart' src",
+            "rg -tts 'class Cart'",
+            "rg -T ts 'class Cart'",
+            "rg --type ts 'class Cart'",
+            "rg --type=ts 'class Cart'",
+            "rg --type-not ts 'class Cart'",
+            "rg --glob '*.ts' 'class Cart'",
+            "rg --iglob '*.ts' 'class Cart'",
+            "grep --include '*.spec.ts' -r 'class Cart' .",
+            "grep -r --exclude='*.spec.ts' 'class Cart' .",
+            "grep -r --exclude-dir dist 'class Cart' .",
+            "rg --max-depth 1 'class Cart'",
+            "ag -G 'ts$' 'class Cart' lib",
+            "ag -g cart",
+            "ag --file-search-regex ts 'class Cart'",
             "echo grep 'class Cart'",
         ] {
             assert_eq!(read(command), None, "{command}");
