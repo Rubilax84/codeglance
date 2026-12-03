@@ -93,6 +93,19 @@ enum Command {
         #[arg(long, value_name = "REF")]
         diff: String,
     },
+    /// How the latest sessions of the project in the current directory (and
+    /// their subagents) looked things up: codeglance, grep, a language
+    /// server, files read whole or by range. Only counts are printed.
+    Stats {
+        /// How many of the project's latest sessions to count.
+        #[arg(
+            long,
+            value_name = "COUNT",
+            default_value_t = recall::LATEST_SESSIONS,
+            value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+        )]
+        sessions: usize,
+    },
     /// Claude Code hooks (the event on stdin): PreToolUse refuses reading a
     /// long source file whole, pointing to its outline; SessionStart after
     /// a compaction puts back the entries the work in flight needs.
@@ -156,6 +169,7 @@ fn main() {
             *sessions,
             *limit,
         ),
+        Command::Stats { sessions } => stats(&cli, *sessions),
         _ => run(cli),
     };
     if let Err(error) = result {
@@ -197,18 +211,31 @@ fn recall(
         (Some(query), Some(transcript)) => recall.search(transcript, query, limit)?,
         (None, Some(transcript)) => recall.show(transcript, show)?,
         (Some(query), None) => {
-            let config = recall::project::config_dir().context(NO_CONFIG)?;
-            let dir = match &cli.repo {
-                Some(dir) => dir.clone(),
-                None => std::env::current_dir()?,
-            };
-            let latest = recall::project::latest_transcripts(&config, &dir, sessions)?;
-            recall.search_sessions(&latest, query, limit)?
+            recall.search_sessions(&latest_sessions(cli, sessions)?, query, limit)?
         }
         (None, None) => unreachable!("clap asks for a query or --show with --transcript"),
     };
     println!("{answer}");
     Ok(())
+}
+
+fn stats(cli: &Cli, sessions: usize) -> Result<()> {
+    println!(
+        "{}",
+        codeglance::stats::report(&latest_sessions(cli, sessions)?)
+    );
+    Ok(())
+}
+
+/// The latest transcripts of the project `--repo` names, or the current
+/// directory is in.
+fn latest_sessions(cli: &Cli, sessions: usize) -> Result<Vec<PathBuf>> {
+    let config = recall::project::config_dir().context(NO_CONFIG)?;
+    let dir = match &cli.repo {
+        Some(dir) => dir.clone(),
+        None => std::env::current_dir()?,
+    };
+    recall::project::latest_transcripts(&config, &dir, sessions)
 }
 
 /// Neither `$CLAUDE_CONFIG_DIR` nor `$HOME` is set.
@@ -238,7 +265,7 @@ fn run(cli: Cli) -> Result<()> {
                 .build()?;
             return runtime.block_on(server::serve(Tools::standard(&root), search()));
         }
-        Command::Hook | Command::Recall { .. } => {
+        Command::Hook | Command::Recall { .. } | Command::Stats { .. } => {
             unreachable!("main runs these before looking for a repository")
         }
         Command::Projects => Tools::standard(&root).list_projects()?,

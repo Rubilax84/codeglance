@@ -14,7 +14,8 @@
 //! code closest to what a change adds, for a reviewer to catch a second
 //! implementation, and `review` where each definition a change touched is
 //! used and tested. `transcript` reads a Claude Code session's history and
-//! `recall` searches it, so a compaction loses nothing; `hook` answers
+//! `recall` searches it, so a compaction loses nothing, and `stats` counts
+//! how its lookups were made; `hook` answers
 //! Claude Code's hooks: the outline instead of a long file read whole, and
 //! after a compaction the entries the work in flight needs.
 
@@ -40,6 +41,7 @@ pub mod scope;
 pub mod search;
 pub mod server;
 pub mod similar;
+pub mod stats;
 pub mod store;
 pub mod tools;
 pub mod transcript;

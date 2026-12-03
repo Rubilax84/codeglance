@@ -108,8 +108,9 @@ Every tool is also a CLI command that prints the same text:
 `codeglance find <name> [--in <target>]`,
 `codeglance read <name> [--in <target>]` (and `codeglance similar` and
 `codeglance review`, see [Similar code](#similar-code) and
-[Review map](#review-map)), with `--repo <dir>` to look at
-another repository.
+[Review map](#review-map); `codeglance stats`, see
+[Usage stats](#usage-stats)), with `--repo <dir>` to look at another
+repository.
 
 **list_projects** - the projects of a monorepo, from its `project.json`
 files: name, root, tags and the import alias from `tsconfig.base.json`.
@@ -440,6 +441,28 @@ On every other prompt and tool call the hook only finds no summary kept and
 exits, in under 10 ms. Any other start, a transcript it may not read or a
 failure adds nothing.
 
+## Usage stats
+
+`codeglance stats` counts how the latest sessions of the project in the
+current directory looked code up, their subagents included: codeglance
+(by tool, MCP or command), grep (the tool, or `grep`/`rg`/`ag` starting a
+command in Bash that nothing pipes into), a language server, and files
+read whole or by a line range. It is how to see whether the agents reach
+for the map at all, before and after a change to their instructions.
+
+```
+2 sessions and 3 subagents, newest first:
+  9f1c27ab  2026-12-03  codeglance 77  grep 393 (bash 393)  lsp 0  read 8 whole, 35 by range
+  5d0e84c3  2026-12-02  codeglance 0  grep 458 (bash 458)  lsp 0  read 54 whole, 6 by range
+all: codeglance 77  grep 851 (bash 851)  lsp 0  read 62 whole, 41 by range
+codeglance: cli find 6, cli read 1, find_symbol 40, map_file 30
+codeglance took 8% of the 928 lookups (codeglance, grep, lsp)
+```
+
+`--sessions N` sets how many (10 by default). Only counts are printed: no
+command, path or text from a transcript. Half a gigabyte of transcripts
+takes about half a second.
+
 ## The cache
 
 An outline is kept under the git blob id of the content it was read from,
@@ -474,10 +497,11 @@ so every path goes through one guard:
 - `git` is run with argument lists, never through a shell.
 - It writes only inside `.agent-cache/codeglance` (and the one
   `.agent-cache/.gitignore`), and the compiled model beside the model.
-- `recall` and the hook read a transcript only if it is a `.jsonl` file
+- `recall`, `stats` and the hook read a transcript only if it is a `.jsonl` file
   under a `projects/` directory of a `~/.claude*` config, judged after
-  links are resolved. Without `--transcript`, `recall` lists only the
-  folder of the project it runs in, and in it only files, not links. They keep a session's vectors (no text) in
+  links are resolved. Without `--transcript`, `recall` and `stats` list
+  only the folder of the project they run in, and in it only files, not
+  links. They keep a session's vectors (no text) in
   `~/.cache/codeglance/sessions/<session>/`, created 0700, and remove a
   session's folder 30 days after it was last written. The one text kept
   there is a compaction's summary, 0600, from the `PostCompact` hook until
