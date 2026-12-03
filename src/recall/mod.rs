@@ -44,7 +44,6 @@ const INDEXED_BYTES: usize = 4096;
 const WEIGHTS: Weights = Weights {
     chunk_words: 2.0,
     file_words: 0.0,
-    demotion: 0.0,
 };
 const EMBED_BATCH: usize = 16;
 const HOME_ENV: &str = "HOME";
@@ -159,13 +158,12 @@ impl Recall {
         let words = scores(&query_terms(query), &bags);
         let dense = self.dense(groups, query);
         let none = vec![0.0; entries.len()];
-        let kept = vec![false; entries.len()];
         let scored = fuse(
             &Signals {
                 dense: &dense,
                 chunk_words: &words,
                 file_words: &none,
-                demoted: &kept,
+                demotion: &none,
             },
             WEIGHTS,
         );

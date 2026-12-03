@@ -11,7 +11,7 @@ mod rank;
 
 pub use fuse::{Signals, WEIGHTS, Weights, fuse};
 pub use hybrid::{Indexed, hits};
-pub use prior::is_test;
+pub use prior::{SHORT_CHUNK_LINES, SHORT_DEMOTION, TEST_DEMOTION, demotion, is_test};
 pub use rank::{Hit, top};
 
 use crate::cache::FileCache;

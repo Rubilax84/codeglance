@@ -11,8 +11,8 @@ pub struct Signals<'a> {
     pub chunk_words: &'a [f32],
     /// BM25 of each chunk's whole file.
     pub file_words: &'a [f32],
-    /// Whether the chunk is a test (see `prior`).
-    pub demoted: &'a [bool],
+    /// What the chunk loses before any question (see `prior`).
+    pub demotion: &'a [f32],
 }
 
 /// How much each signal counts, in standard deviations of the cosine.
@@ -20,7 +20,6 @@ pub struct Signals<'a> {
 pub struct Weights {
     pub chunk_words: f32,
     pub file_words: f32,
-    pub demotion: f32,
 }
 
 /// Measured on plain-language questions about a TypeScript monorepo: the
@@ -30,7 +29,6 @@ pub struct Weights {
 pub const WEIGHTS: Weights = Weights {
     chunk_words: 1.0,
     file_words: 2.0,
-    demotion: 1.0,
 };
 
 /// The cosine as standard scores over the scope (how unusually close a
@@ -42,12 +40,8 @@ pub fn fuse(signals: &Signals, weights: Weights) -> Vec<f32> {
     let file = share_of_best(signals.file_words);
     (0..dense.len())
         .map(|i| {
-            let demotion = if signals.demoted[i] {
-                weights.demotion
-            } else {
-                0.0
-            };
-            dense[i] + weights.chunk_words * chunk[i] + weights.file_words * file[i] - demotion
+            dense[i] + weights.chunk_words * chunk[i] + weights.file_words * file[i]
+                - signals.demotion[i]
         })
         .collect()
 }

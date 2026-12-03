@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Search ranks a chunk of three lines or fewer below the rest** unless
+  it matches far better: constants, types and one-line constructors had
+  crowded the functions a question was about out of the top ten. On 40
+  held-out questions the right symbol is in the ten 78% of the time
+  (70%) and first 42% (38%); on the 36 the weights were set on, first
+  53% (47%).
+
 - **The hook answers a grep for a definition**: `grep -rn "class Cart"`,
   `rg 'fn total'` and the like are refused with where the name is
   defined, as find_symbol lists it, when it is defined under the grep's

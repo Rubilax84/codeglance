@@ -282,9 +282,12 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   common English words dropped, plurals folded). The score shown is
   `cosine z + chunk BM25 / best + 2 x file BM25 / best`, less 1 for tests,
   specs, stories, fixtures and mocks, so they come after the code they
-  exercise. On 36 plain-language questions about a TypeScript monorepo
-  this put the right symbol first 47% of the time (cosine alone: 19%) and
-  in the ten 89% (47%).
+  exercise, and less 2 for a chunk of three lines or fewer (a constant, a
+  type, a one-line constructor: mostly names, close to many questions and
+  the answer to few). On 36 plain-language questions about a TypeScript
+  monorepo this put the right symbol first 53% of the time (cosine alone:
+  19%) and in the ten 89% (47%); on 40 more, written apart and never tuned
+  on, 42% and 78%.
 - **The CLI:** `codeglance index [target]` embeds whatever is not embedded
   yet (progress on stderr, then files, chunks and seconds);
   `codeglance search <query> [--target <target>]` prints what the tool

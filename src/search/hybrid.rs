@@ -1,9 +1,9 @@
 //! The ranking: every chunk of the scope scored by meaning (its vector)
 //! and by words (BM25 of the chunk and of its file), demoted when it is a
-//! test, the signals fused, the best kept.
+//! test or short, the signals fused, the best kept.
 
 use super::fuse::{Signals, Weights, fuse};
-use super::prior::is_test;
+use super::prior::{demotion, is_test};
 use super::rank::{Hit, top};
 use crate::lexical::{self, Bag, FileTerms, Merged, Term};
 use crate::vectors::FileVectors;
@@ -27,7 +27,7 @@ pub fn hits(
     let empty = Bag::default();
     let mut dense = Vec::new();
     let mut bags = Vec::new();
-    let mut demoted = Vec::new();
+    let mut demotions = Vec::new();
     let mut owner = Vec::new();
     let mut spans = Vec::new();
     for (index, file) in files.iter().enumerate() {
@@ -35,7 +35,7 @@ pub fn hits(
         for (i, (span, score)) in file.vectors.scores(question).enumerate() {
             dense.push(score);
             bags.push(file.terms.bags().get(i).unwrap_or(&empty));
-            demoted.push(test);
+            demotions.push(demotion(test, span));
             owner.push(index);
             spans.push((file.path.as_str(), span));
         }
@@ -48,7 +48,7 @@ pub fn hits(
         dense: &dense,
         chunk_words: &chunk_words,
         file_words: &file_words,
-        demoted: &demoted,
+        demotion: &demotions,
     };
     let fused = fuse(&signals, weights);
     let scored = fused

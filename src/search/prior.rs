@@ -1,6 +1,20 @@
-//! What a path says about a chunk before any question: tests, fixtures,
-//! mocks and stories repeat the words of the code they exercise and crowd
-//! it out, so they rank below it unless they match far better.
+//! What a chunk's path and size say about it before any question, as how
+//! far below its fused score it ranks: tests, fixtures, mocks and stories
+//! repeat the words of the code they exercise and crowd it out; a chunk of
+//! a line or three (a constant, a type, a one-line constructor) is mostly
+//! names, close to many questions and the answer to few, and crowded the
+//! functions they asked about out of the top ten. Each ranks below the
+//! rest unless it matches far better.
+
+use crate::chunk::Span;
+
+/// What a test loses, in standard deviations of the cosine.
+pub const TEST_DEMOTION: f32 = 1.0;
+/// A chunk up to this many lines is short.
+pub const SHORT_CHUNK_LINES: usize = 3;
+/// What a short chunk loses: measured on plain-language questions about a
+/// TypeScript monorepo, 2 to 4 do the same, 1 half of it.
+pub const SHORT_DEMOTION: f32 = 2.0;
 
 /// File name parts that mark a test, a test helper or a story
 /// (`orders.spec.ts`, `split-fixtures.spec-helper.ts`).
@@ -27,6 +41,14 @@ const TEST_DIRS: &[&str] = &[
     "mock",
     "mocks",
 ];
+
+/// What a chunk at `span` loses before any question; `test` when its file
+/// holds tests (`is_test`).
+pub fn demotion(test: bool, span: &Span) -> f32 {
+    let lines = span.end_line.saturating_sub(span.start_line) + 1;
+    let short = lines <= SHORT_CHUNK_LINES;
+    f32::from(u8::from(test)) * TEST_DEMOTION + f32::from(u8::from(short)) * SHORT_DEMOTION
+}
 
 /// Whether `path` holds tests or test data rather than the code itself.
 pub fn is_test(path: &str) -> bool {

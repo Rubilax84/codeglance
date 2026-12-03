@@ -2,7 +2,10 @@ mod support;
 
 use codeglance::chunk::{Chunk, Span};
 use codeglance::lexical::{FileTerms, query_terms};
-use codeglance::search::{Indexed, Signals, WEIGHTS, Weights, fuse, hits, is_test};
+use codeglance::search::{
+    Indexed, SHORT_CHUNK_LINES, SHORT_DEMOTION, Signals, TEST_DEMOTION, WEIGHTS, Weights, demotion,
+    fuse, hits, is_test,
+};
 use codeglance::vectors::{FileVectors, MemoryVectors};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +14,6 @@ use support::{FAKE_DIMS, FakeEmbedder, TempRepo, bag_of_words};
 const EVEN: Weights = Weights {
     chunk_words: 1.0,
     file_words: 1.0,
-    demotion: 1.0,
 };
 
 fn order(scores: &[f32]) -> Vec<usize> {
@@ -27,7 +29,7 @@ fn a_chunk_close_in_meaning_and_in_words_ranks_first() {
             dense: &[0.5, 0.3, 0.1],
             chunk_words: &[2.0, 4.0, 0.0],
             file_words: &[1.0, 1.0, 0.0],
-            demoted: &[false; 3],
+            demotion: &[0.0; 3],
         },
         EVEN,
     );
@@ -37,7 +39,7 @@ fn a_chunk_close_in_meaning_and_in_words_ranks_first() {
             dense: &[0.31, 0.3, 0.1],
             chunk_words: &[0.0, 4.0, 0.0],
             file_words: &[0.0, 1.0, 0.0],
-            demoted: &[false; 3],
+            demotion: &[0.0; 3],
         },
         EVEN,
     );
@@ -51,7 +53,7 @@ fn the_words_of_its_file_lift_a_chunk() {
             dense: &[0.5, 0.49, 0.1],
             chunk_words: &[0.0; 3],
             file_words: &[0.0, 2.0, 0.0],
-            demoted: &[false; 3],
+            demotion: &[0.0; 3],
         },
         EVEN,
     );
@@ -65,7 +67,7 @@ fn without_any_word_in_common_the_meaning_alone_ranks() {
             dense: &[0.2, 0.9, 0.5],
             chunk_words: &[0.0; 3],
             file_words: &[0.0; 3],
-            demoted: &[false; 3],
+            demotion: &[0.0; 3],
         },
         EVEN,
     );
@@ -75,7 +77,7 @@ fn without_any_word_in_common_the_meaning_alone_ranks() {
             dense: &[0.4, 0.4, 0.4],
             chunk_words: &[0.0, 1.0, 3.0],
             file_words: &[0.0; 3],
-            demoted: &[false; 3],
+            demotion: &[0.0; 3],
         },
         EVEN,
     );
@@ -88,23 +90,44 @@ fn without_any_word_in_common_the_meaning_alone_ranks() {
 }
 
 #[test]
-fn a_test_ranks_below_code_it_ties_with_but_not_below_far_worse_code() {
-    let signals = |dense: &'static [f32]| Signals {
+fn a_demoted_chunk_ranks_below_code_it_ties_with_but_not_below_far_worse_code() {
+    let signals = |dense: &'static [f32], demotion: &'static [f32]| Signals {
         dense,
         chunk_words: &[0.0, 0.0, 0.0, 0.0],
         file_words: &[0.0, 0.0, 0.0, 0.0],
-        demoted: &[true, false, false, false],
+        demotion,
     };
-    let tie = fuse(&signals(&[0.5, 0.5, 0.1, 0.1]), WEIGHTS);
+    let test = &[TEST_DEMOTION, 0.0, 0.0, 0.0];
+    let tie = fuse(&signals(&[0.5, 0.5, 0.1, 0.1], test), WEIGHTS);
     assert!(tie[1] > tie[0], "{tie:?}");
-    let far = fuse(&signals(&[0.9, 0.1, 0.1, 0.1]), WEIGHTS);
+    let far = fuse(&signals(&[0.9, 0.1, 0.1, 0.1], test), WEIGHTS);
     assert!(far[0] > far[1], "{far:?}");
-    let off = Weights {
-        demotion: 0.0,
-        ..WEIGHTS
-    };
-    let even = fuse(&signals(&[0.5, 0.5, 0.1, 0.1]), off);
+    let even = fuse(&signals(&[0.5, 0.5, 0.1, 0.1], &[0.0; 4]), WEIGHTS);
     assert_eq!(even[0], even[1]);
+    let short = &[SHORT_DEMOTION, 0.0, 0.0, 0.0];
+    let tie = fuse(&signals(&[0.5, 0.5, 0.1, 0.1], short), WEIGHTS);
+    assert!(tie[1] > tie[0], "{tie:?}");
+}
+
+#[test]
+fn a_test_or_a_chunk_of_a_few_lines_loses_before_any_question() {
+    let lines = |count: usize| Span {
+        start_line: 10,
+        end_line: 10 + count - 1,
+        kind: "function".into(),
+        name: "f".into(),
+    };
+    let long = lines(SHORT_CHUNK_LINES + 1);
+    let short = lines(SHORT_CHUNK_LINES);
+    assert_eq!(demotion(false, &long), 0.0, "code of four lines");
+    assert_eq!(demotion(true, &long), TEST_DEMOTION, "a test");
+    assert_eq!(demotion(false, &short), SHORT_DEMOTION, "three lines");
+    assert_eq!(demotion(false, &lines(1)), SHORT_DEMOTION, "one line");
+    assert_eq!(
+        demotion(true, &short),
+        TEST_DEMOTION + SHORT_DEMOTION,
+        "a short test loses both"
+    );
 }
 
 #[test]
@@ -185,6 +208,34 @@ fn equal_scores_go_by_path_then_line() {
 }
 
 #[test]
+fn a_short_chunk_ranks_below_a_longer_one_it_ties_with() {
+    let mut file = indexed("a.ts", &["alpha", "alpha"]);
+    let spans = vec![
+        span(1, "constant"),
+        Span {
+            start_line: 3,
+            end_line: 3 + SHORT_CHUNK_LINES,
+            ..span(3, "function")
+        },
+    ];
+    let vectors = vec![bag_of_words("alpha"), bag_of_words("alpha")];
+    file.vectors = FileVectors::new(FAKE_DIMS, spans, &vectors).unwrap();
+    let found = hits(
+        &bag_of_words("alpha"),
+        &query_terms("alpha"),
+        &[file],
+        WEIGHTS,
+        2,
+    );
+    let names: Vec<&str> = found.iter().map(|hit| hit.span.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["function", "constant"],
+        "a tie would put line 1 first"
+    );
+}
+
+#[test]
 fn a_chunk_missing_its_terms_still_ranks_by_meaning() {
     let mut file = indexed("a.ts", &["alpha", "beta"]);
     file.terms = FileTerms::default();
@@ -208,7 +259,7 @@ fn the_words_of_a_file_lift_its_chunks_and_tests_sink() {
     )
     .write(
         "src/lockout.spec.ts",
-        "export function blocksAccountAfterFailedSignInAttempts() {}\n",
+        "export function blocksAccountAfterFailedSignInAttempts() {\n  const account = signIn();\n  failed(account);\n  expect(account).toBeBlocked();\n}\n",
     )
     .write("src/color.ts", "export function mix(a, b) {\n  return a;\n}\n")
     .commit();
