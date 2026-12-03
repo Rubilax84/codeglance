@@ -23,10 +23,21 @@ pub const SHORT_CHUNK_LINES: usize = 3;
 /// ... so it lists only a near-copy, such as a constant defined twice.
 pub const SHORT_FLOOR: f32 = 0.9;
 
+/// Kinds that declare a shape, not behaviour. Two of them with like
+/// fields score like a rewrite (on one 59-file diff they were a sixth of
+/// the pairs, none a duplicate), so they list only a near-copy, and only
+/// of another shape: an interface is never a second implementation of a
+/// function. `const` is not here, since an arrow function is one.
+pub const SHAPE_KINDS: [&str; 3] = ["interface", "type", "enum"];
+
+pub fn is_shape(span: &Span) -> bool {
+    SHAPE_KINDS.contains(&span.kind.as_str())
+}
+
 /// The lowest cosine a neighbour of a chunk on `span` may have.
 pub fn floor_for(span: &Span) -> f32 {
     let lines = span.end_line.saturating_sub(span.start_line) + 1;
-    if lines < SHORT_CHUNK_LINES {
+    if lines < SHORT_CHUNK_LINES || is_shape(span) {
         SHORT_FLOOR
     } else {
         FLOOR
@@ -70,10 +81,12 @@ impl Neighbours {
     }
 
     /// For each probe, the `NEIGHBOURS` closest chunks of other files with
-    /// a cosine of at least its `floor_for`, one per file, best first. Each stored vector is
-    /// widened once and compared with every probe.
+    /// a cosine of at least its `floor_for`, one per file, best first, a
+    /// shape only beside a shape and behaviour beside behaviour. Each
+    /// stored vector is widened once and compared with every probe.
     pub fn closest(&self, probes: &[Probe]) -> Vec<Vec<Hit>> {
         let floors: Vec<f32> = probes.iter().map(|probe| floor_for(&probe.span)).collect();
+        let shapes: Vec<bool> = probes.iter().map(|probe| is_shape(&probe.span)).collect();
         let mut passed: Vec<Vec<(f32, &str, &Span)>> = vec![Vec::new(); probes.len()];
         let mut wide = Vec::new();
         for (path, vectors) in &self.files {
@@ -81,8 +94,13 @@ impl Neighbours {
             for (span, row) in vectors.spans().iter().zip(rows) {
                 wide.clear();
                 wide.extend(row.iter().map(|x| x.to_f32()));
-                for ((probe, kept), &floor) in probes.iter().zip(passed.iter_mut()).zip(&floors) {
-                    if probe.path == *path {
+                let shape = is_shape(span);
+                let paired = probes
+                    .iter()
+                    .zip(passed.iter_mut())
+                    .zip(floors.iter().zip(&shapes));
+                for ((probe, kept), (&floor, &probe_shape)) in paired {
+                    if probe.path == *path || probe_shape != shape {
                         continue;
                     }
                     let cosine = dot(&probe.vector, &wide);

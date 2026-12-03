@@ -131,16 +131,25 @@ pub fn search_hits(hits: &[Hit], unindexed: usize) -> String {
     lines.join("\n")
 }
 
-/// One block per chunk that has a neighbour: the chunk, then each
-/// neighbour as `  ~ path:start-end kind name  cos 0.87`.
+/// Grouped by file, since a review walks a diff file by file and a path
+/// repeated on every line was half of the output: the file once, then
+/// each chunk that has a neighbour as `  start-end name`, then each
+/// neighbour as `    0.87 path:start-end name`, its path as `./file` when
+/// it shares the chunk's directory.
 pub fn similar(report: &Report) -> String {
     let (findings, unindexed) = (&report.findings, report.unindexed);
     let mut lines = Vec::new();
+    let mut file = None;
     for finding in findings.iter().filter(|f| !f.neighbours.is_empty()) {
-        lines.push(location(&finding.path, &finding.span));
+        if file != Some(finding.path.as_str()) {
+            lines.push(finding.path.clone());
+            file = Some(finding.path.as_str());
+        }
+        lines.push(format!("{INDENT}{}", lines_and_name(&finding.span)));
         for hit in &finding.neighbours {
-            let at = location(&hit.path, &hit.span);
-            lines.push(format!("{INDENT}~ {at}{COLUMN_GAP}cos {:.2}", hit.score));
+            let path = beside(&finding.path, &hit.path);
+            let at = lines_and_name(&hit.span);
+            lines.push(format!("{INDENT}{INDENT}{:.2} {path}:{at}", hit.score));
         }
     }
     if lines.is_empty() {
@@ -159,11 +168,22 @@ pub fn similar(report: &Report) -> String {
     lines.join("\n")
 }
 
-fn location(path: &str, span: &Span) -> String {
-    format!(
-        "{path}:{}-{} {} {}",
-        span.start_line, span.end_line, span.kind, span.name
-    )
+fn lines_and_name(span: &Span) -> String {
+    format!("{}-{} {}", span.start_line, span.end_line, span.name)
+}
+
+/// `other` as `./name` when it is in `path`'s directory, whole otherwise.
+fn beside(path: &str, other: &str) -> String {
+    let (dir, name) = split_directory(other);
+    if dir == split_directory(path).0 {
+        format!("./{name}")
+    } else {
+        other.to_owned()
+    }
+}
+
+fn split_directory(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
 }
 
 fn tree(symbol: &Symbol, depth: usize, lines: &mut Vec<String>) {

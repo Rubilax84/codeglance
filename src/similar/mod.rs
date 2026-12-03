@@ -11,7 +11,8 @@ mod targets;
 
 pub use diff::{Hunks, Lines, parse as parse_diff};
 pub use neighbours::{
-    FLOOR, NEIGHBOURS, Neighbours, Probe, SHORT_CHUNK_LINES, SHORT_FLOOR, floor_for,
+    FLOOR, NEIGHBOURS, Neighbours, Probe, SHAPE_KINDS, SHORT_CHUNK_LINES, SHORT_FLOOR, floor_for,
+    is_shape,
 };
 pub use targets::Changes;
 

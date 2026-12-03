@@ -270,7 +270,7 @@ fn the_output_is_one_block_per_chunk_with_its_neighbours() {
         .unwrap();
     assert_eq!(
         text,
-        "src/parse2.ts:1-3 function parseAgain\n  ~ src/parse.ts:1-3 function parseLine  cos 0.86"
+        "src/parse2.ts\n  1-3 parseAgain\n    0.86 ./parse.ts:1-3 parseLine"
     );
 }
 

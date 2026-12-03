@@ -163,10 +163,11 @@ one is for the reviewer to judge, so there is no verdict:
 
 ```
 $ codeglance similar --diff origin/dev
-libs/billing/src/standing.ts:9-28 function billingStateFor
-  ~ libs/settings/src/billing.state.ts:56-69 interface BillingStateModel  cos 0.57
-  ~ libs/billing/src/billing-grace.ts:31-61 function resolvePaymentStanding  cos 0.52
-  ~ libs/orders/src/order-due-state.ts:16-23 function orderDueStateOf  cos 0.46
+libs/billing/src/standing.ts
+  9-28 billingStateFor
+    0.57 libs/settings/src/billing.state.ts:71-90 billingSummaryOf
+    0.52 ./billing-grace.ts:31-61 resolvePaymentStanding
+    0.46 libs/orders/src/order-due-state.ts:16-23 orderDueStateOf
 ```
 
 A reviewer (an agent, through Bash) runs it on the branch, reads the
@@ -183,7 +184,12 @@ change should call `resolvePaymentStanding` instead.
   indexed) and compared by cosine with every embedded chunk of the
   repository except its own file's and tests'; one chunk per file, the
   best three, none under cos 0.35 (0.9 for a chunk under 3 lines, so a
-  one-line constant shows only a near-copy). Tests, specs, stories,
+  one-line constant shows only a near-copy). An interface, a type or an
+  enum is compared only with another of them and lists only a near-copy
+  (cos 0.9): shapes with like fields score like rewrites, and a shape is
+  never a second implementation of a function. Each file is named once,
+  a neighbour in its directory as `./file`; on a 59-file diff that halved
+  the output (45 KB to 23 KB) and kept all 24 rewrites found. Tests, specs, stories,
   fixtures and mocks of the repository are neither probed nor offered as
   neighbours. Files not indexed yet are counted.
 - Measured on a TypeScript monorepo (28k chunks): 24 functions rewritten
