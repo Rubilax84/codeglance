@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use codeglance::cache::{FileCache, PRUNE_AGE};
 use codeglance::embed::{self, ModelLocation, SETUP};
+use codeglance::hook::{ReadGuard, refusal_output};
 use codeglance::lexical::DiskTerms;
 use codeglance::repo::Repo;
 use codeglance::search::Search;
@@ -75,12 +76,32 @@ enum Command {
         /// any git repository is read as it is, to try a snippet).
         paths: Vec<String>,
     },
+    /// A Claude Code PreToolUse hook (the event on stdin): refuse reading a
+    /// long source file whole, pointing to its outline.
+    Hook,
 }
 
 fn main() {
-    if let Err(error) = run(Cli::parse()) {
+    let cli = Cli::parse();
+    if matches!(cli.command, Command::Hook) {
+        return hook();
+    }
+    if let Err(error) = run(cli) {
         eprintln!("codeglance: {error:#}");
         std::process::exit(1);
+    }
+}
+
+/// Always exits 0: a hook that fails must leave the tool call alone, never
+/// block an agent's work, so unreadable input is simply no refusal.
+fn hook() {
+    let mut input = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
+    let Ok(event) = serde_json::from_str(&input) else {
+        return;
+    };
+    if let Some(reason) = ReadGuard::standard().refusal(&event) {
+        println!("{}", refusal_output(&reason));
     }
 }
 
@@ -106,6 +127,7 @@ fn run(cli: Cli) -> Result<()> {
                 .build()?;
             return runtime.block_on(server::serve(Tools::standard(root.clone()), search()));
         }
+        Command::Hook => unreachable!("main runs the hook before looking for a repository"),
         Command::Projects => Tools::standard(root).list_projects()?,
         Command::Map { target } => Tools::standard(root).map_project(&target)?,
         Command::File { path } => Tools::standard(root).map_file(&path)?,

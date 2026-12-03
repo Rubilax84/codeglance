@@ -11,13 +11,15 @@
 //! outlines), `index` makes or finds a file's vectors, `lexical` counts the words of
 //! every chunk, and `search` ranks chunks by both; `similar` lists the
 //! code closest to what a change adds, for a reviewer to catch a second
-//! implementation.
+//! implementation. `hook` is a Claude Code hook that sends an agent to
+//! the outline instead of reading a long file whole.
 
 pub mod cache;
 pub mod chunk;
 pub mod embed;
 pub mod find;
 pub mod hash;
+pub mod hook;
 pub mod index;
 pub mod jsonc;
 pub mod lexical;

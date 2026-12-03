@@ -52,6 +52,38 @@ codeglance tool is listed with `_meta: {"anthropic/alwaysLoad": true}` and
 comes in the prompt from the first turn, with no configuration. Other clients
 ignore the key.
 
+### Make subagents use it: the hook
+
+A tool in the prompt is still only offered. Subagents (a code review that
+fans out, an explorer) read with Read, `cat` and `sed` all the same, and a
+line in CLAUDE.md asking for the outline first does not reach them. A hook
+does: Claude Code runs it before every tool call of the session and of
+every subagent.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Bash",
+        "hooks": [{ "type": "command", "command": "codeglance hook" }]
+      }
+    ]
+  }
+}
+```
+
+Put it in `~/.claude/settings.json` (or a project's `.claude/settings.json`).
+`codeglance hook` refuses a Read with no offset, or a plain `cat FILE`
+(after an optional `cd DIR &&`), of a file over 150 lines that map_file
+outlines. The reason the agent reads names the way in: map_file, or
+`codeglance file <path>` in Bash where the server is not connected, then a
+ranged Read. Everything else runs as asked: a ranged Read or `sed -n`, a
+short file, another language, a file over 1 MiB, outside git, ignored by it
+or a link out of the repository, any other tool, and input it cannot parse.
+It always exits 0, so a hook that breaks never blocks an agent. It reads
+only the file the call names, to count its lines, and writes nothing.
+
 ## The tools
 
 Every tool is also a CLI command that prints the same text:

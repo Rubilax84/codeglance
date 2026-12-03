@@ -81,7 +81,7 @@ impl Outlines {
     }
 }
 
-fn count_lines(bytes: &[u8]) -> usize {
+pub(crate) fn count_lines(bytes: &[u8]) -> usize {
     let newlines = bytes.iter().filter(|b| **b == b'\n').count();
     match bytes.last() {
         Some(b'\n') | None => newlines,
