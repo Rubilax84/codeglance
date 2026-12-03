@@ -113,7 +113,7 @@ impl Outliner for Counting {
 }
 
 pub fn counting_outlines(parses: &Arc<AtomicUsize>) -> Outlines {
-    use codeglance::outline::{JavaScript, Tsx, TypeScript};
+    use codeglance::outline::{JavaScript, Rust, Tsx, TypeScript};
     let wrap = |inner: Box<dyn Outliner>| -> Box<dyn Outliner> {
         Box::new(Counting {
             inner,
@@ -124,6 +124,7 @@ pub fn counting_outlines(parses: &Arc<AtomicUsize>) -> Outlines {
         wrap(Box::new(TypeScript)),
         wrap(Box::new(Tsx)),
         wrap(Box::new(JavaScript)),
+        wrap(Box::new(Rust)),
     ]);
     Outlines::new(Box::new(MemoryCache::default()), outliners)
 }

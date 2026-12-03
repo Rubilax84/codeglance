@@ -201,9 +201,13 @@ A heading is no definition: `find_symbol` and `read_symbol` answer from
 code only, search does not embed documents, and the read hook lets a long
 document be read whole.
 
-Languages: TypeScript (`.ts .mts .cts`, `.tsx`) and JavaScript
-(`.js .mjs .cjs .jsx`), through tree-sitter, and Markdown. Every other file
-shows its line count. A new language is one more `Outliner` in
+Languages: TypeScript (`.ts .mts .cts`, `.tsx`), JavaScript
+(`.js .mjs .cjs .jsx`) and Rust (`.rs`), through tree-sitter, and Markdown.
+Every other file shows its line count. In Rust an `impl` is named by its
+type (`impl Cart`, `impl Display for Cart`), its methods under it, so
+`read_symbol Cart.fmt` finds a method in either; an inline `mod` holds its
+items, the attributes above an item are shown before it (`#[cfg(test)]
+mod tests`), and `pub` is shown as `export`. A new language is one more `Outliner` in
 `src/outline`.
 
 ## Semantic search
@@ -227,7 +231,7 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   `tokenizer.json` beside it or `--tokenizer <file>`. Without a model the
   server does not list `search_code` at all; on other systems it builds
   and runs without it.
-- **What is embedded:** every TypeScript and JavaScript file git knows, cut
+- **What is embedded:** every TypeScript, JavaScript and Rust file git knows, cut
   along its outline: one chunk per top-level function, type and const, a
   class as its header plus one chunk per method (with the class line for
   context), a file without declarations as one chunk. Each chunk starts at
@@ -281,7 +285,7 @@ lines of each neighbour and asks: does this do what the new code does?
 Here the second one does - the same grace-period rule, renamed - so the
 change should call `resolvePaymentStanding` instead.
 
-- `--diff <ref>`: the TypeScript and JavaScript chunks whose lines overlap
+- `--diff <ref>`: the chunks of code whose lines overlap
   what `git diff -U0 <ref>` added in the working tree, untracked files
   whole; lines only deleted add nothing. `<path>...` instead: every chunk
   of those files or directories. An absolute path to a file outside every
@@ -329,8 +333,9 @@ libs/orders/src/lib/order.ts
 
 Of a class it lists the members the change touched, and the class itself
 when only its own lines or its constructor changed. Uses are found by
-name, as whole identifiers, with comment and one-line import lines left
-out: a method shares its name with the methods of that name in other
+name, as whole identifiers, with comment and one-line import lines (and
+Rust's `use` and `mod x;`) left out; a Rust `#[test]`, or a module under
+`#[cfg(test)]`, is a test where it stands, and is not reviewed itself: a method shares its name with the methods of that name in other
 classes, which the reviewer judges (a language server's references are
 exact, but take a project load to start). It reads every file of code
 once, about a second for 7,000 files and 37 MB, and needs no model; for a
@@ -523,7 +528,10 @@ so every path goes through one guard:
 - A source file over 1 MiB is shown by its line count only.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined; nor are Markdown's underlined (setext) headings or a numbered
-  item that fits on one line.
+  item that fits on one line, nor Rust's struct fields, enum variants,
+  items a macro expands to or the items of an `extern` block.
+- Search and `similar` tell a test by its path: a Rust `mod tests` inside a
+  file is ranked as code.
 
 ## Roadmap
 

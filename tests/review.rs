@@ -263,3 +263,84 @@ fn past_the_most_listed_the_rest_is_counted_and_uses_in_one_file_need_no_count_o
         "{text}"
     );
 }
+
+#[test]
+fn in_rust_a_test_in_the_file_is_a_test_and_a_use_line_is_no_use() {
+    let cart = |n: u32| {
+        format!(
+            "pub fn total() -> u32 {{\n    {n}\n}}\n\n\
+             #[cfg(test)]\n\
+             mod tests {{\n    \
+               use super::total;\n\n    \
+               #[test]\n    \
+               fn adds() {{\n        \
+                 assert_eq!(total(), {n});\n    \
+               }}\n\
+             }}\n\n\
+             #[cfg(all(test, unix))]\n\
+             mod unix {{\n    \
+               #[test]\n    \
+               fn on_unix() {{\n        \
+                 assert_eq!(super::total(), {n});\n    \
+               }}\n\
+             }}\n"
+        )
+    };
+    let repo = TempRepo::new();
+    repo.write("src/cart.rs", &cart(1))
+        .write(
+            "src/lib.rs",
+            "mod total;\npub use cart::total;\npub fn sum() -> u32 {\n    total()\n}\n",
+        )
+        .commit();
+    repo.write("src/cart.rs", &cart(2));
+    let rows = review(&repo).rows("HEAD").unwrap();
+    assert_eq!(
+        summary(&rows),
+        [
+            "total: used [src/lib.rs:4 sum]; tests [src/cart.rs:11 tests.adds, src/cart.rs:19 unix.on_unix]"
+        ],
+        "no changed test is reviewed itself, not even in a module cfg(test) alone does not mark; \
+         `mod total;` and `use` lines name, not use"
+    );
+    repo.commit();
+    repo.write(
+        "src/cart.rs",
+        &cart(2).replace("use super::total;", "use super::{total};"),
+    );
+    assert_eq!(
+        summary(&review(&repo).rows("HEAD").unwrap()),
+        Vec::<String>::new(),
+        "a test module whose own lines alone changed is not reviewed either"
+    );
+}
+
+#[test]
+fn of_one_file_at_most_a_few_lines_are_listed_and_a_symbol_is_named_once_a_run() {
+    use codeglance::review::LINES_SHOWN;
+    let repo = TempRepo::new();
+    repo.write("lib.ts", "export function pick() {}\n");
+    let calls: String = (0..LINES_SHOWN + 2).map(|_| "  pick();\n").collect();
+    repo.write(
+        "use.ts",
+        &format!("function a() {{\n{calls}}}\nfunction b() {{\n  pick();\n}}\n"),
+    )
+    .commit();
+    repo.write("lib.ts", "export function pick() { return 1; }\n");
+    let text = review(&repo).review("HEAD").unwrap();
+    assert!(
+        text.contains("    used   8: use.ts:2 a, 3, 4, 5, 6, … 3 more\n"),
+        "{text}"
+    );
+    repo.write(
+        "use.ts",
+        "function a() {\n  pick();\n}\nfunction b() {\n  pick();\n}\nfunction c() {\n  pick();\n}\n",
+    )
+    .commit();
+    repo.write("lib.ts", "export function pick() { return 2; }\n");
+    let text = review(&repo).review("HEAD").unwrap();
+    assert!(
+        text.contains("    used   3: use.ts:2 a, 5 b, 8 c\n"),
+        "{text}"
+    );
+}

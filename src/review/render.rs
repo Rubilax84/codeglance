@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 pub const ROWS_MAX: usize = 100;
 /// Of the files that name a definition, at most this many are listed.
 pub const FILES_SHOWN: usize = 5;
+/// Of the lines of one such file, at most this many.
+pub const LINES_SHOWN: usize = 5;
 const INDENT: &str = "  ";
 const NOTE: &str = "Uses are found by name: a method shares it with the methods of that name \
 in other classes. Second implementations: codeglance similar --diff";
@@ -55,19 +57,15 @@ fn places(label: &str, places: &[Place], none: &str) -> String {
     if places.is_empty() {
         return format!("{lead}  {none}");
     }
-    let mut by_file: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut by_file: BTreeMap<&str, Vec<&Place>> = BTreeMap::new();
     for place in places {
-        let at = match &place.within {
-            Some(within) => format!("{} {within}", place.line),
-            None => place.line.to_string(),
-        };
-        by_file.entry(&place.path).or_default().push(at);
+        by_file.entry(&place.path).or_default().push(place);
     }
     let files = by_file.len();
     let shown: Vec<String> = by_file
         .into_iter()
         .take(FILES_SHOWN)
-        .map(|(path, lines)| format!("{path}:{}", lines.join(", ")))
+        .map(|(path, places)| format!("{path}:{}", lines_of(&places)))
         .collect();
     let more = match files.saturating_sub(FILES_SHOWN) {
         0 => String::new(),
@@ -78,4 +76,22 @@ fn places(label: &str, places: &[Place], none: &str) -> String {
         (n, f) => format!("{n} in {f} files"),
     };
     format!("{lead}  {count}: {}{more}", shown.join("; "))
+}
+
+/// `4 Cart.add, 9, 12 Cart.reset`: a symbol named once for the lines in a
+/// row that are in it, and at most `LINES_SHOWN` lines.
+fn lines_of(places: &[&Place]) -> String {
+    let mut shown = Vec::new();
+    let mut last = None;
+    for place in places.iter().take(LINES_SHOWN) {
+        shown.push(match &place.within {
+            Some(within) if last != Some(within) => format!("{} {within}", place.line),
+            _ => place.line.to_string(),
+        });
+        last = place.within.as_ref();
+    }
+    if places.len() > LINES_SHOWN {
+        shown.push(format!("… {} more", places.len() - LINES_SHOWN));
+    }
+    shown.join(", ")
 }

@@ -9,7 +9,7 @@ mod changed;
 mod render;
 mod uses;
 
-pub use render::{FILES_SHOWN, ROWS_MAX};
+pub use render::{FILES_SHOWN, LINES_SHOWN, ROWS_MAX};
 pub use uses::Place;
 
 use crate::cache::FileCache;
@@ -78,7 +78,7 @@ fn row(definition: &Definition, places: Option<&Vec<Place>>) -> Row {
         .flatten()
         .filter(|place| !own(place))
         .cloned()
-        .partition(|place| is_test(&place.path));
+        .partition(|place| place.in_test || is_test(&place.path));
     Row {
         definition: definition.clone(),
         used,

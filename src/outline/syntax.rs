@@ -241,7 +241,7 @@ fn joined(decorators: Vec<String>) -> Option<String> {
     }
 }
 
-fn named_children(node: Node) -> impl Iterator<Item = Node> {
+pub(super) fn named_children(node: Node) -> impl Iterator<Item = Node> {
     let mut cursor = node.walk();
     let children: Vec<Node> = node.named_children(&mut cursor).collect();
     children.into_iter()

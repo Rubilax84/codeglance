@@ -161,3 +161,25 @@ fn a_file_git_does_not_know_or_ignores_is_never_read() {
         "outside the repository"
     );
 }
+
+#[test]
+fn a_rust_method_is_read_as_its_type_s_whether_its_impl_is_a_trait_s_or_not() {
+    let repo = TempRepo::new();
+    repo.write(
+        "src/cart.rs",
+        "pub struct Cart;\n\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        1\n    }\n}\n\n\
+         impl std::fmt::Display for Cart {\n    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {\n        write!(f, \"cart\")\n    }\n}\n",
+    )
+    .commit();
+    let (tools, _) = repo.tools();
+    let total = tools.read_symbol("Cart.total", None).unwrap();
+    assert!(
+        total.starts_with("src/cart.rs:4-6  method  total  (in Cart)\n"),
+        "{total}"
+    );
+    let fmt = tools.read_symbol("Cart.fmt", None).unwrap();
+    assert!(
+        fmt.starts_with("src/cart.rs:10-12  method  fmt  (in std::fmt::Display for Cart)\n"),
+        "{fmt}"
+    );
+}

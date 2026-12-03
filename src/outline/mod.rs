@@ -2,10 +2,12 @@
 
 mod languages;
 mod markdown;
+mod rust;
 mod syntax;
 
 pub use languages::{JavaScript, Tsx, TypeScript};
 pub use markdown::Markdown;
+pub use rust::Rust;
 
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +31,14 @@ pub enum SymbolKind {
     Constructor,
     Getter,
     Setter,
+    Struct,
+    Trait,
+    /// An `impl` block, named by its type: `Cart`, `Display for Cart`.
+    Impl,
+    /// An inline `mod name { ... }`.
+    Module,
+    Macro,
+    Static,
     /// A heading of a document and what is under it.
     Section,
     /// A numbered item of a document that runs over several lines.
@@ -48,6 +58,12 @@ impl SymbolKind {
             SymbolKind::Constructor => "constructor",
             SymbolKind::Getter => "get",
             SymbolKind::Setter => "set",
+            SymbolKind::Struct => "struct",
+            SymbolKind::Trait => "trait",
+            SymbolKind::Impl => "impl",
+            SymbolKind::Module => "mod",
+            SymbolKind::Macro => "macro",
+            SymbolKind::Static => "static",
             SymbolKind::Section => "section",
             SymbolKind::Item => "item",
         }
@@ -69,6 +85,19 @@ pub struct Symbol {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_line: Option<usize>,
     pub children: Vec<Symbol>,
+}
+
+/// The attributes that make an item a test, or a module of tests.
+const TEST_ATTRIBUTES: &[&str] = &["#[test]", "::test]", "#[cfg(test)]"];
+
+impl Symbol {
+    /// A test, by its attributes: `#[test]`, `#[tokio::test]`, or a
+    /// `#[cfg(test)]` module. A test file is told by its path instead.
+    pub fn is_test(&self) -> bool {
+        self.decorator
+            .as_deref()
+            .is_some_and(|d| TEST_ATTRIBUTES.iter().any(|a| d.contains(a)))
+    }
 }
 
 /// A file as the tools show it: what read it, its length, its symbols.
@@ -114,6 +143,7 @@ impl Outliners {
             Box::new(TypeScript),
             Box::new(Tsx),
             Box::new(JavaScript),
+            Box::new(Rust),
             Box::new(Markdown),
         ])
     }

@@ -190,6 +190,14 @@ fn a_path_is_read_by_the_wrong_grammar_or_not_at_all() {
         Outliners::code().for_path("a.ts").map(|o| o.language()),
         Some("typescript")
     );
+    for path in ["src/main.rs", "LIB.RS"] {
+        assert_eq!(language(path), Some("rust"), "{path}");
+        assert_eq!(
+            Outliners::code().for_path(path).map(|o| o.language()),
+            Some("rust")
+        );
+    }
+    assert_eq!(language("a.rsx"), None);
 }
 
 #[test]

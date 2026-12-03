@@ -8,6 +8,9 @@ use crate::repo::Repo;
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// What starts a Rust line that brings a name in rather than uses it.
+const RUST_USES: &[&str] = &["use ", "mod "];
+
 /// A line that names a definition, and the symbol it is in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
@@ -15,6 +18,8 @@ pub struct Place {
     pub line: usize,
     /// `Class.method` or `function`; `None` outside every symbol.
     pub within: Option<String>,
+    /// In a test the file holds: a Rust `#[test]` or `#[cfg(test)]` module.
+    pub in_test: bool,
 }
 
 /// Each of `names` with the lines it stands on, a line once per name;
@@ -56,17 +61,20 @@ pub fn find(
         }
         let symbols = outlines.of(repo, path)?.symbols;
         for (name, line) in here {
+            let (within, in_test) = within(&symbols, line);
             found.entry(name.to_owned()).or_default().push(Place {
                 path: path.to_owned(),
                 line,
-                within: within(&symbols, line),
+                within,
+                in_test,
             });
         }
     }
     Ok(found)
 }
 
-/// Words of letters, digits, `_` and `$`, as a TypeScript name is spelled.
+/// Words of letters, digits, `_` and `$`, as a TypeScript or Rust name is
+/// spelled.
 fn identifiers(line: &str) -> impl Iterator<Item = &str> {
     line.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
         .filter(|word| !word.is_empty())
@@ -84,16 +92,32 @@ fn is_import(line: &str) -> bool {
     text.starts_with("import ")
         || text.starts_with("import{")
         || (text.starts_with("export") && text.contains(" from "))
+        || is_rust_use(text)
 }
 
-/// The innermost symbol around `line`: `Class.member`, or the top one.
-fn within(symbols: &[Symbol], line: usize) -> Option<String> {
+/// `use a::b;` or `mod cart;`, alone or after a `pub`, `pub(crate)`.
+fn is_rust_use(text: &str) -> bool {
+    let rest = match text.split_once(' ') {
+        Some((visibility, rest)) if visibility.starts_with("pub") => rest,
+        _ => text,
+    };
+    RUST_USES.iter().any(|keyword| rest.starts_with(keyword))
+}
+
+/// The innermost symbol around `line` (`Class.member`, or the top one),
+/// and whether either of them is a test.
+fn within(symbols: &[Symbol], line: usize) -> (Option<String>, bool) {
     let around = |s: &&Symbol| (s.start_line..=s.end_line).contains(&line);
-    let top = symbols.iter().find(around)?;
-    Some(match top.children.iter().find(around) {
-        Some(member) => format!("{}.{}", top.name, member.name),
-        None => top.name.clone(),
-    })
+    let Some(top) = symbols.iter().find(around) else {
+        return (None, false);
+    };
+    match top.children.iter().find(around) {
+        Some(member) => (
+            Some(format!("{}.{}", top.name, member.name)),
+            top.is_test() || member.is_test(),
+        ),
+        None => (Some(top.name.clone()), top.is_test()),
+    }
 }
 
 #[cfg(test)]
@@ -148,14 +172,69 @@ mod tests {
     }
 
     #[test]
-    fn a_line_is_within_its_innermost_symbol() {
+    fn a_rust_use_or_module_line_is_no_use() {
+        for import in [
+            "use crate::cart::save;",
+            "  pub use cart::save;",
+            "pub(crate) use cart::{save, load};",
+            "mod save;",
+            "pub mod save;",
+            "pub(super) mod save {",
+        ] {
+            assert!(is_import(import), "{import}");
+        }
+        for code in [
+            "use_save(x);",
+            "reuse(save);",
+            "pub fn used(save: Save) {}",
+            "pub fn model() -> Save {",
+            "modify(save);",
+            "let save = 1;",
+        ] {
+            assert!(!is_import(code), "{code}");
+        }
+    }
+
+    fn tagged(mut symbol: Symbol, attribute: &str) -> Symbol {
+        symbol.decorator = Some(attribute.into());
+        symbol
+    }
+
+    #[test]
+    fn a_line_is_within_its_innermost_symbol_and_a_test_when_either_is_one() {
         let symbols = [
             symbol("Cart", 1, 10, vec![symbol("add", 3, 5, vec![])]),
             symbol("total", 12, 14, vec![]),
+            tagged(
+                symbol("tests", 20, 30, vec![symbol("helper", 22, 24, vec![])]),
+                "#[cfg(test)]",
+            ),
+            symbol(
+                "checks",
+                40,
+                50,
+                vec![
+                    tagged(symbol("adds", 42, 44, vec![]), "#[test]"),
+                    symbol("plain", 46, 48, vec![]),
+                ],
+            ),
         ];
-        assert_eq!(within(&symbols, 4).as_deref(), Some("Cart.add"));
-        assert_eq!(within(&symbols, 2).as_deref(), Some("Cart"));
-        assert_eq!(within(&symbols, 13).as_deref(), Some("total"));
-        assert_eq!(within(&symbols, 11), None);
+        let at = |line| {
+            let (name, test) = within(&symbols, line);
+            (name.unwrap_or_default(), test)
+        };
+        assert_eq!(at(4), ("Cart.add".into(), false));
+        assert_eq!(at(2), ("Cart".into(), false));
+        assert_eq!(at(13), ("total".into(), false));
+        assert_eq!(within(&symbols, 11), (None, false));
+        assert_eq!(at(21), ("tests".into(), true), "the module itself");
+        assert_eq!(
+            at(23),
+            ("tests.helper".into(), true),
+            "a helper in a test module"
+        );
+        assert_eq!(at(43), ("checks.adds".into(), true), "a test function");
+        assert_eq!(at(47), ("checks.plain".into(), false));
+        assert_eq!(at(41), ("checks".into(), false));
     }
 }

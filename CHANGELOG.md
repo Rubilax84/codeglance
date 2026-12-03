@@ -7,8 +7,9 @@ The first release.
 - **Map and outline** (`list_projects`, `map_project`, `map_file`): the
   projects of a monorepo, a project one line per file, a file's classes,
   functions, types and methods with their line ranges, for TypeScript,
-  JavaScript and Markdown (headings and numbered steps). Outlines are
-  cached by git blob id.
+  JavaScript, Rust (impls by their type, inline modules, attributes) and
+  Markdown (headings and numbered steps). Outlines are cached by git blob
+  id.
 - **Definitions** (`find_symbol`, `read_symbol`): where a name is defined,
   and its source in one call.
 - **Semantic search** (`search_code`, macOS): CodeRankEmbed on the Apple

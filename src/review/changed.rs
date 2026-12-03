@@ -1,6 +1,6 @@
 //! Which definitions a change touched: in each changed file but a test
 //! (one that is not code has none), the symbols whose lines the diff
-//! gained. Of a class, the members it touched; the class itself when it
+//! gained, a test inside the file (Rust's `#[test]`) left out too. Of a class, the members it touched; the class itself when it
 //! touched none of them but its own lines, or only its constructor, whose
 //! uses are the class's.
 
@@ -27,7 +27,7 @@ pub fn definitions(repo: &Repo, outlines: &Outlines, hunks: &Hunks) -> Result<Ve
 
 fn touched(path: &str, symbol: &Symbol, lines: &[Lines], found: &mut Vec<Definition>) {
     let hit = |s: &Symbol| lines.iter().any(|l| l.overlaps(s.start_line, s.end_line));
-    if !hit(symbol) {
+    if symbol.is_test() || !hit(symbol) {
         return;
     }
     let members: Vec<&Symbol> = symbol
@@ -38,7 +38,7 @@ fn touched(path: &str, symbol: &Symbol, lines: &[Lines], found: &mut Vec<Definit
     if members.is_empty() {
         found.push(Definition::of(path, symbol, None));
     }
-    for member in members {
+    for member in members.into_iter().filter(|member| !member.is_test()) {
         found.push(Definition::of(path, member, Some(&symbol.name)));
     }
 }

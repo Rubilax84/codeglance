@@ -31,10 +31,17 @@ impl<'a> Wanted<'a> {
         }
     }
 
-    /// Named exactly so, and in that class when one was given.
+    /// Named exactly so, and in that class when one was given; a Rust
+    /// `impl Display for Cart` is in `Cart` too.
     pub fn is(&self, definition: &Definition) -> bool {
         definition.name == self.name
-            && (self.parent.is_none() || definition.parent.as_deref() == self.parent)
+            && match (self.parent, definition.parent.as_deref()) {
+                (None, _) => true,
+                (Some(wanted), Some(parent)) => {
+                    parent == wanted || parent.ends_with(&format!(" for {wanted}"))
+                }
+                (Some(_), None) => false,
+            }
     }
 }
 
@@ -111,6 +118,18 @@ mod tests {
         assert!(!Wanted::parse("ad").is(&add), "a prefix is not the name");
         assert!(!Wanted::parse("Add").is(&add), "nor another case");
         assert!(!Wanted::parse("Cart.add").is(&definition("add", None, 1, 1)));
+    }
+
+    #[test]
+    fn a_method_of_a_trait_impl_is_in_its_type_and_in_the_impl() {
+        let fmt = definition("fmt", Some("fmt::Display for Cart"), 1, 1);
+        assert!(Wanted::parse("Cart.fmt").is(&fmt));
+        assert!(Wanted::parse("fmt::Display for Cart.fmt").is(&fmt));
+        assert!(!Wanted::parse("art.fmt").is(&fmt), "the whole type name");
+        assert!(
+            !Wanted::parse("Display.fmt").is(&fmt),
+            "the trait is not the type"
+        );
     }
 
     #[test]
