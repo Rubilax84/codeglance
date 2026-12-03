@@ -45,6 +45,13 @@ To have it in every project, add it with user scope:
 Any other MCP client starts it the same way: the command `codeglance serve`
 over stdio.
 
+Claude Code defers MCP tools behind tool search by default: the prompt holds
+only their names, and the agent has to search for a tool before it can call
+it. Agents tend to skip that step and go straight to Read and Grep, so every
+codeglance tool is listed with `_meta: {"anthropic/alwaysLoad": true}` and
+comes in the prompt from the first turn, with no configuration. Other clients
+ignore the key.
+
 ## The tools
 
 Every tool is also a CLI command that prints the same text:

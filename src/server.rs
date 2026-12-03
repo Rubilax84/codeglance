@@ -6,11 +6,15 @@ use crate::search::Search;
 use crate::tools::Tools;
 use anyhow::{Result, anyhow};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
-use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
+use rmcp::model::{
+    CallToolResult, ContentBlock, Implementation, MetaObject, ServerCapabilities, ServerConfig,
+    Tool,
+};
 use rmcp::{
     ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router, transport::stdio,
 };
 use serde::Deserialize;
+use serde_json::Value;
 use std::sync::Arc;
 
 pub const SERVER_NAME: &str = "codeglance";
@@ -23,6 +27,9 @@ projects of a monorepo. Grep stays the tool for text and for every place somethi
 const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
 the code does before guessing names with Grep.";
 const SEARCH_TOOL: &str = "search_code";
+/// The `_meta` key Claude Code reads to list a tool in the prompt itself instead of deferring it
+/// behind tool search: an agent skips the search step, so a deferred tool is a tool never called.
+pub const ALWAYS_LOAD_META: &str = "anthropic/alwaysLoad";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapProjectArgs {
@@ -66,6 +73,9 @@ impl Server {
         let mut tool_router = Self::tool_router();
         if search.is_none() {
             tool_router.remove_route(SEARCH_TOOL);
+        }
+        for route in tool_router.map.values_mut() {
+            mark_always_loaded(&mut route.attr);
         }
         Server {
             tools: Arc::new(tools),
@@ -126,6 +136,13 @@ impl ServerHandler for Server {
                 None => INSTRUCTIONS.to_owned(),
             })
     }
+}
+
+/// Every tool is small and meant to be called before Read and Grep, so none is worth deferring.
+fn mark_always_loaded(tool: &mut Tool) {
+    tool.meta
+        .get_or_insert_with(MetaObject::new)
+        .insert(ALWAYS_LOAD_META.to_owned(), Value::Bool(true));
 }
 
 fn reply(answer: Result<String>) -> CallToolResult {

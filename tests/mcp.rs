@@ -1,6 +1,7 @@
 mod support;
 
 use codeglance::embed::MODEL_ENV;
+use codeglance::server::ALWAYS_LOAD_META;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -83,6 +84,20 @@ impl Client {
             .as_array()
             .unwrap()
             .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The listed tools Claude Code puts in the prompt instead of deferring them.
+    fn always_loaded(&mut self, id: u64) -> Vec<String> {
+        let list = self.request(id, "tools/list", json!({}));
+        let mut names: Vec<String> = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|tool| tool["_meta"][ALWAYS_LOAD_META] == true)
             .map(|tool| tool["name"].as_str().unwrap().to_owned())
             .collect();
         names.sort();
@@ -233,6 +248,18 @@ fn without_a_model_search_code_is_not_listed() {
     client.finish();
 }
 
+/// A deferred tool waits behind tool search, a step agents skip.
+#[test]
+fn every_tool_is_listed_as_always_loaded() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let mut client = Client::start(&repo);
+    client.initialize();
+    assert_eq!(client.always_loaded(2), client.tool_names(3));
+    assert_eq!(client.always_loaded(4).len(), 4);
+    client.finish();
+}
+
 /// The model is loaded on the first search, so a broken one is listed and
 /// answers with a tool error, and the server goes on serving.
 #[cfg(target_os = "macos")]
@@ -255,6 +282,11 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
             "map_project",
             "search_code"
         ]
+    );
+    assert_eq!(
+        client.always_loaded(6),
+        client.tool_names(7),
+        "search_code too"
     );
     let (failed, text) = client.call(3, "search_code", json!({"query": "a"}));
     assert!(failed && text.contains("tokenizer.json"), "{text}");
