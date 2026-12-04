@@ -70,7 +70,10 @@ mod tests {
         let (_dir, seats, _) = seats();
         let pid = std::process::id();
         assert_eq!(seats.of(None).name(), format!("claude-code {pid}"));
-        assert_eq!(seats.of(Some("toolu_1")).name(), format!("claude-code {pid}"));
+        assert_eq!(
+            seats.of(Some("toolu_1")).name(),
+            format!("claude-code {pid}")
+        );
         assert_eq!(seats.main().name(), format!("claude-code {pid}"));
     }
 
@@ -82,29 +85,46 @@ mod tests {
         let helper = seats.of(Some("toolu_1"));
         assert_eq!(helper.name(), format!("claude-code {pid} / a1b2c3d4"));
         word(&seats, "toolu_2", "a1b2c3d4e5f6");
-        assert!(Arc::ptr_eq(&helper, &seats.of(Some("toolu_2"))), "the same seat");
+        assert!(
+            Arc::ptr_eq(&helper, &seats.of(Some("toolu_2"))),
+            "the same seat"
+        );
         word(&seats, "toolu_3", "ffff0000");
-        assert_eq!(seats.of(Some("toolu_3")).name(), format!("claude-code {pid} / ffff0000"));
+        assert_eq!(
+            seats.of(Some("toolu_3")).name(),
+            format!("claude-code {pid} / ffff0000")
+        );
     }
 
     #[test]
     fn a_session_and_its_subagent_hear_of_each_other_on_the_board() {
         let (_dir, seats, root) = seats();
         let file = root.join("src/a.rs").to_string_lossy().into_owned();
-        seats.main().claim(&[file.clone()], "parent edits", None, 2 * MIN).unwrap();
-        seats.main().note("for the helper: keep the lock", 2 * MIN).unwrap();
+        seats
+            .main()
+            .claim(&[file.clone()], "parent edits", None, 2 * MIN)
+            .unwrap();
+        seats
+            .main()
+            .note("for the helper: keep the lock", 2 * MIN)
+            .unwrap();
         word(&seats, "toolu_1", "a1b2c3d4");
         let helper = seats.of(Some("toolu_1"));
         let looked = helper.look(3 * MIN);
         assert!(looked.contains("keep the lock"), "{looked}");
-        let claimed = helper.claim(&[file], "helper edits", None, 4 * MIN).unwrap();
+        let claimed = helper
+            .claim(&[file], "helper edits", None, 4 * MIN)
+            .unwrap();
         assert!(claimed.contains("src/a.rs is claimed by"), "{claimed}");
         helper.note("done with a.rs", 5 * MIN).unwrap();
         let parent = seats.main().look(6 * MIN);
         assert!(parent.contains("done with a.rs"), "{parent}");
         helper.release(&[], 7 * MIN).unwrap();
         let parent = seats.main().look(8 * MIN);
-        assert!(parent.contains("parent edits"), "the parent's claim holds: {parent}");
+        assert!(
+            parent.contains("parent edits"),
+            "the parent's claim holds: {parent}"
+        );
         assert!(!parent.contains("helper edits"), "{parent}");
     }
 }

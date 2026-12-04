@@ -18,9 +18,12 @@ use crate::transcript;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// Another session of the project and how long it has been quiet.
+/// Another session of the project and how long it has been quiet, its
+/// subagents counted: a session waiting on one writes nothing itself.
 pub struct Neighbour {
     pub path: PathBuf,
+    /// The transcripts of its subagents, each in its session's folder.
+    pub helpers: Vec<PathBuf>,
     pub idle: Duration,
 }
 
@@ -37,6 +40,12 @@ impl Neighbour {
 pub const SCANNED: usize = 25;
 /// A session quiet for less than this is taken to be working now.
 pub const WORKING: Duration = Duration::from_secs(15 * 60);
+/// Only a session that wrote within this long is looked at for subagents:
+/// one waiting on a subagent wrote when it started it.
+const HELPERS_WITHIN: Duration = Duration::from_secs(24 * 60 * 60);
+/// Where Claude Code keeps a session's subagents' transcripts, in the
+/// folder named after the session.
+const HELPERS_DIR: &str = "subagents";
 
 /// `text` on one line, at most `limit` characters, `…` where it was cut.
 pub fn short(text: &str, limit: usize) -> String {
@@ -92,18 +101,46 @@ pub fn beside(own: &Path, limit: usize, now: SystemTime) -> Vec<Neighbour> {
     let Some(folder) = own.parent() else {
         return Vec::new();
     };
-    let mut found = transcripts(folder);
-    found.retain(|(_, path)| path.file_name() != own.file_name());
-    found.sort_by_key(|(written, _)| std::cmp::Reverse(*written));
+    let mut found: Vec<(SystemTime, PathBuf, Vec<PathBuf>)> = transcripts(folder)
+        .into_iter()
+        .filter(|(_, path)| path.file_name() != own.file_name())
+        .map(|(written, path)| with_helpers(written, path, now))
+        .collect();
+    found.sort_by_key(|(written, _, _)| std::cmp::Reverse(*written));
     found
         .into_iter()
-        .filter(|(_, path)| transcript::allowed(path).is_ok())
+        .filter(|(_, path, _)| transcript::allowed(path).is_ok())
         .take(limit)
-        .map(|(written, path)| Neighbour {
+        .map(|(written, path, helpers)| Neighbour {
             idle: now.duration_since(written).unwrap_or_default(),
             path,
+            helpers,
         })
         .collect()
+}
+
+/// A session's transcript with its subagents' and when any of them was
+/// last written; an older session's subagents are not looked for.
+fn with_helpers(
+    written: SystemTime,
+    path: PathBuf,
+    now: SystemTime,
+) -> (SystemTime, PathBuf, Vec<PathBuf>) {
+    let recent = now.duration_since(written).unwrap_or_default() < HELPERS_WITHIN;
+    let helpers = match (recent, path.file_stem()) {
+        (true, Some(stem)) => transcripts(&path.with_file_name(stem).join(HELPERS_DIR)),
+        _ => Vec::new(),
+    };
+    let newest = helpers
+        .iter()
+        .map(|(at, _)| *at)
+        .fold(written, SystemTime::max);
+    let helpers = helpers
+        .into_iter()
+        .map(|(_, helper)| helper)
+        .filter(|helper| transcript::allowed(helper).is_ok())
+        .collect();
+    (newest, path, helpers)
 }
 
 #[cfg(test)]

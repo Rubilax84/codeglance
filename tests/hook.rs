@@ -742,14 +742,18 @@ fn a_grep_the_guard_cannot_answer_in_full_runs() {
 #[test]
 fn a_grep_where_another_language_lives_runs() {
     let repo = shop();
-    repo.write("server/models.py", "class Cart:\n    pass\n").commit();
+    repo.write("server/models.py", "class Cart:\n    pass\n")
+        .commit();
     for path in [".", "server", "server/models.py"] {
         let out = bash(repo.root(), &format!("grep -rn 'class Cart' {path}"));
         assert_eq!(refused(&out), None, "{path}");
     }
-    let reason = refused(&bash(repo.root(), "grep -rn 'class Cart' libs"))
-        .expect("no Python under libs");
-    assert!(reason.contains("libs/cart/src/cart.ts:1  class  Cart"), "{reason}");
+    let reason =
+        refused(&bash(repo.root(), "grep -rn 'class Cart' libs")).expect("no Python under libs");
+    assert!(
+        reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
+        "{reason}"
+    );
 }
 
 /// In a folder of repositories the tools name a file from the folder, so
@@ -768,15 +772,25 @@ fn a_long_file_in_a_folder_of_repositories_is_named_from_the_folder() {
         .to_string()
     };
     let reason = refused(&hook(&event(&root))).expect("refused");
-    assert!(reason.contains("`codeglance file api/src/long.ts`"), "{reason}");
+    assert!(
+        reason.contains("`codeglance file api/src/long.ts`"),
+        "{reason}"
+    );
     let file = Command::new(env!("CARGO_BIN_EXE_codeglance"))
         .args(["file", "api/src/long.ts"])
         .current_dir(&root)
         .output()
         .unwrap();
-    assert!(file.status.success(), "{}", String::from_utf8_lossy(&file.stderr));
+    assert!(
+        file.status.success(),
+        "{}",
+        String::from_utf8_lossy(&file.stderr)
+    );
     let reason = refused(&hook(&event(&dir))).expect("refused");
-    assert!(reason.contains("`codeglance file src/long.ts`"), "inside the repository: {reason}");
+    assert!(
+        reason.contains("`codeglance file src/long.ts`"),
+        "inside the repository: {reason}"
+    );
 }
 
 #[test]

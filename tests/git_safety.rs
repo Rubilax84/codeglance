@@ -109,12 +109,18 @@ fn the_hooks_run_nothing_in_a_repository_an_agent_reads_or_greps() {
     let trapped = Trapped::new();
     trapped.armed();
     let root = trapped.repo.root();
-    let long: String = (0..400).map(|n| format!("export const c{n} = {n};\n")).collect();
+    let long: String = (0..400)
+        .map(|n| format!("export const c{n} = {n};\n"))
+        .collect();
     trapped.repo.write("src/long.ts", &long);
-    hook(json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": "/",
-        "tool_input": {"file_path": root.join("src/long.ts")}}));
-    hook(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": root,
-        "tool_input": {"command": "grep -rn 'function bbbbb' ."}}));
+    hook(
+        json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": "/",
+        "tool_input": {"file_path": root.join("src/long.ts")}}),
+    );
+    hook(
+        json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": root,
+        "tool_input": {"command": "grep -rn 'function bbbbb' ."}}),
+    );
     assert_eq!(trapped.ran(), Vec::<String>::new());
 }
 
@@ -126,7 +132,9 @@ fn configuration_given_through_the_environment_is_kept() {
     trapped.armed();
     let ignore: PathBuf = trapped.marks.path().join("../ignore-new");
     std::fs::write(&ignore, "new.ts\n").unwrap();
-    trapped.repo.write("src/new.ts", "export function fresh() {}\n");
+    trapped
+        .repo
+        .write("src/new.ts", "export function fresh() {}\n");
     let listed = |with_env: bool| {
         let mut cli = Command::new(env!("CARGO_BIN_EXE_codeglance"));
         cli.args(["map", "src"]).current_dir(trapped.repo.root());
@@ -136,7 +144,11 @@ fn configuration_given_through_the_environment_is_kept() {
                 .env("GIT_CONFIG_VALUE_0", &ignore);
         }
         let out = cli.output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8(out.stdout).unwrap()
     };
     assert!(listed(false).contains("new.ts"));
@@ -165,7 +177,10 @@ fn a_file_git_was_told_not_to_watch_is_read_from_the_disk() {
     assert!(a.contains("after"), "not the cached blob: {a}");
     let b = tools.map_file("src/b.ts").unwrap();
     assert!(b.contains("edited"), "not the cached blob: {b}");
-    assert!(tools.map_file("src/gone.ts").is_err(), "not on disk, not listed");
+    assert!(
+        tools.map_file("src/gone.ts").is_err(),
+        "not on disk, not listed"
+    );
     let listed = tools.map_project("src").unwrap();
     assert!(!listed.contains("gone.ts"), "{listed}");
     assert!(listed.contains("b.ts"), "{listed}");
@@ -174,10 +189,14 @@ fn a_file_git_was_told_not_to_watch_is_read_from_the_disk() {
 #[test]
 fn a_watched_file_is_still_answered_from_its_blob() {
     let repo = TempRepo::new();
-    repo.write("src/a.ts", "export function one() {}\n").commit();
+    repo.write("src/a.ts", "export function one() {}\n")
+        .commit();
     let scanned = repo.scan();
     assert!(
-        matches!(scanned.blob("src/a.ts"), Some(codeglance::repo::Blob::Indexed(_))),
+        matches!(
+            scanned.blob("src/a.ts"),
+            Some(codeglance::repo::Blob::Indexed(_))
+        ),
         "{scanned:?}"
     );
 }

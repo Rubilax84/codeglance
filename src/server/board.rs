@@ -51,14 +51,22 @@ impl Server {
     #[tool(
         description = "Leave a short note on the board for the other agents in this repository: a decision, a warning, what you finished. They see it at their next look."
     )]
-    fn note(&self, meta: RequestMetaObject, Parameters(args): Parameters<NoteArgs>) -> CallToolResult {
+    fn note(
+        &self,
+        meta: RequestMetaObject,
+        Parameters(args): Parameters<NoteArgs>,
+    ) -> CallToolResult {
         self.on_seat(&meta, |seat| seat.note(&args.text, board::now()))
     }
 
     #[tool(
         description = "Tell the other agents in this repository that you are changing these files (or doing a task by name). The claim ends when you release it, when its minutes run out or when your session ends; the answer names anyone who claimed the same files."
     )]
-    fn claim(&self, meta: RequestMetaObject, Parameters(args): Parameters<ClaimArgs>) -> CallToolResult {
+    fn claim(
+        &self,
+        meta: RequestMetaObject,
+        Parameters(args): Parameters<ClaimArgs>,
+    ) -> CallToolResult {
         self.on_seat(&meta, |seat| {
             seat.claim(
                 &args.files,
@@ -72,8 +80,14 @@ impl Server {
     #[tool(
         description = "Release your claims on the board: the files named, or all of them. Do it when you are done with them."
     )]
-    fn release(&self, meta: RequestMetaObject, Parameters(args): Parameters<ReleaseArgs>) -> CallToolResult {
-        self.on_seat(&meta, |seat| seat.release(&args.files.unwrap_or_default(), board::now()))
+    fn release(
+        &self,
+        meta: RequestMetaObject,
+        Parameters(args): Parameters<ReleaseArgs>,
+    ) -> CallToolResult {
+        self.on_seat(&meta, |seat| {
+            seat.release(&args.files.unwrap_or_default(), board::now())
+        })
     }
 }
 

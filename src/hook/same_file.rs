@@ -37,7 +37,15 @@ impl SameFile {
             .filter(|neighbour| !told.lines().any(|line| line == mark(neighbour, file)))
             .filter_map(|neighbour| {
                 let tail = Tail::read(&neighbour.path)?;
-                let at = tail.last_edit_of(Path::new(file))?;
+                let helpers: Vec<Tail> = neighbour
+                    .helpers
+                    .iter()
+                    .filter_map(|h| Tail::read(h))
+                    .collect();
+                let at = std::iter::once(&tail)
+                    .chain(&helpers)
+                    .filter_map(|tail| tail.last_edit_of(Path::new(file)))
+                    .max()?;
                 let minutes = now_seconds.checked_sub(at)? / 60;
                 (minutes * 60 < WORKING.as_secs()).then(|| {
                     (
@@ -155,6 +163,30 @@ mod tests {
         }
     }
 
+    /// A session waiting on its subagent writes nothing itself; the
+    /// subagent's edit is the session's.
+    #[test]
+    fn an_edit_a_working_sessions_subagent_just_made_is_told() {
+        let project = Project::new();
+        let quiet = at(0) - Duration::from_secs(20 * 60);
+        project.neighbour("bbbbbbbb1", "Edit", "/r/other.ts", quiet);
+        fs::create_dir_all(project.folder.join("bbbbbbbb1/subagents")).unwrap();
+        project.neighbour("bbbbbbbb1/subagents/agent-a1", "Edit", "/r/a.ts", at(1));
+        let told = project.edit("Write", "/r/a.ts", at(10)).unwrap();
+        assert!(told.starts_with("Session bbbbbbbb edited /r/a.ts 10 min ago"), "{told}");
+    }
+
+    /// Only a session that wrote within a day is looked at for subagents.
+    #[test]
+    fn an_old_sessions_subagents_are_not_looked_for() {
+        let project = Project::new();
+        let old = at(0) - Duration::from_secs(25 * 60 * 60);
+        project.neighbour("cccccccc1", "Edit", "/r/other.ts", old);
+        fs::create_dir_all(project.folder.join("cccccccc1/subagents")).unwrap();
+        project.neighbour("cccccccc1/subagents/agent-a1", "Edit", "/r/a.ts", at(1));
+        assert_eq!(project.edit("Write", "/r/a.ts", at(10)), None);
+    }
+
     #[test]
     fn an_edit_of_a_file_a_working_session_just_changed_is_told_once() {
         let project = Project::new();
@@ -250,6 +282,7 @@ mod tests {
     fn a_session_whose_tail_tells_nothing_is_named_alone() {
         let neighbour = Neighbour {
             path: PathBuf::from("/c/projects/-r/52f864fb-1.jsonl"),
+            helpers: Vec::new(),
             idle: Duration::ZERO,
         };
         let tail = Tail {

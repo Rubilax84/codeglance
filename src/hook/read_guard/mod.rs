@@ -15,9 +15,9 @@ mod reads;
 use super::BASH_TOOL;
 use crate::outline::Outliners;
 use crate::outlines::{MAX_PARSE_BYTES, count_lines};
+use crate::repo::Root;
 use reads::{FileRead, file_reads};
 use serde_json::{Value, json};
-use crate::repo::Root;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -73,7 +73,8 @@ impl ReadGuard {
             .collect();
         if let Some(folder) = long.first().and_then(|_| folder_of(event)) {
             for file in &mut long {
-                if let Some(relative) = file.file.strip_prefix(&folder).ok().and_then(Path::to_str) {
+                if let Some(relative) = file.file.strip_prefix(&folder).ok().and_then(Path::to_str)
+                {
                     file.relative = relative.to_owned();
                 }
             }
@@ -135,7 +136,9 @@ pub fn refusal_output(reason: &str) -> Value {
 /// file from there and not from its own repository's top level.
 fn folder_of(event: &Value) -> Option<PathBuf> {
     let root = Root::find(Path::new(event["cwd"].as_str()?)).ok()?;
-    root.repository().is_none().then(|| std::fs::canonicalize(root.dir()).ok())?
+    root.repository()
+        .is_none()
+        .then(|| std::fs::canonicalize(root.dir()).ok())?
 }
 
 /// An ignored file is one map_file refuses, so it is no way in.

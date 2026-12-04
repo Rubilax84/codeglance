@@ -5,12 +5,12 @@
 //! kept in its own folder, so each is said once. A call that finds the
 //! board unchanged since the last look costs two small reads and a stat.
 
+use super::board_memory::Memory;
+use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
 use crate::board::{
     Board, Entry, ORIENTATION, alive, claims_of, entry_line, news, open_claims, parent, reader_in,
     render, shown,
 };
-use super::board_memory::Memory;
-use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
 use crate::neighbours::edited_path;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -194,8 +194,8 @@ fn newest(entries: &[Entry]) -> u64 {
 mod tests {
     use super::*;
     use crate::board::Seat;
-    use std::fs;
     use serde_json::json;
+    use std::fs;
 
     const MIN: u64 = 60_000_000;
 
@@ -342,9 +342,16 @@ mod tests {
         codex.note("first", now).unwrap();
         place.start(now);
         codex.note("second", now + MIN).unwrap();
-        let file = Board::new(&place.boards, &place.root).dir().join("board.jsonl");
+        let file = Board::new(&place.boards, &place.root)
+            .dir()
+            .join("board.jsonl");
         let behind = std::time::UNIX_EPOCH + std::time::Duration::from_micros(now - MIN);
-        fs::File::options().write(true).open(&file).unwrap().set_modified(behind).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(behind)
+            .unwrap();
         let told = place.prompt(now + 2 * MIN).unwrap();
         assert!(told.contains("second"), "{told}");
         assert_eq!(place.prompt(now + 3 * MIN), None, "nothing since");
@@ -378,18 +385,33 @@ mod tests {
             extra["agent_id"] = json!("a1b2c3d4");
             place.news.notice(&place.event("PostToolUse", extra), at)
         };
-        let told = in_subagent(json!({"tool_name": "Read", "tool_input": {}}), now + 2 * MIN)
-            .unwrap();
+        let told = in_subagent(
+            json!({"tool_name": "Read", "tool_input": {}}),
+            now + 2 * MIN,
+        )
+        .unwrap();
         assert!(told.contains("the cache key stays sha1"), "{told}");
         let lead = place.prompt(now + 3 * MIN).unwrap();
-        assert!(lead.contains("the cache key stays sha1"), "the lead hears it too: {lead}");
+        assert!(
+            lead.contains("the cache key stays sha1"),
+            "the lead hears it too: {lead}"
+        );
         let named = json!({"tool_name": "mcp__codeglance__note", "tool_input": {},
             "tool_response": "You are claude-code 7 / a1b2c3d4 on this board.\nNoted"});
         in_subagent(named, now + 4 * MIN);
-        place.seat("claude-code 7 / a1b2c3d4").note("helper done", now + 5 * MIN).unwrap();
+        place
+            .seat("claude-code 7 / a1b2c3d4")
+            .note("helper done", now + 5 * MIN)
+            .unwrap();
         let lead = place.prompt(now + 6 * MIN).unwrap();
-        assert!(lead.contains("helper done"), "the lead hears its subagent: {lead}");
-        let sub = in_subagent(json!({"tool_name": "Read", "tool_input": {}}), now + 7 * MIN);
+        assert!(
+            lead.contains("helper done"),
+            "the lead hears its subagent: {lead}"
+        );
+        let sub = in_subagent(
+            json!({"tool_name": "Read", "tool_input": {}}),
+            now + 7 * MIN,
+        );
         assert_eq!(sub, None, "its own note is not news to it");
     }
 

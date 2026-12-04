@@ -562,6 +562,11 @@ half a gigabyte costs what a small one does):
   branch and last words. Once for each session and file. Any other tool
   call costs a comparison of the tool's name.
 
+A session's subagents count as the session: an edit one made is the
+session's, and a session waiting on a subagent is working while the
+subagent writes. Their transcripts are looked for only for a session that
+wrote within the last day.
+
 The other sessions are the transcripts beside the session's own, in the
 folder Claude Code keeps the project's sessions in, so a session never
 hears of another configuration's. Only titles, prompts, the assistant's

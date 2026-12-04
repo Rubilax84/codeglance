@@ -2,8 +2,8 @@
 
 use crate::outline::Outline;
 use crate::store::BlobStore;
-use serde::{Deserialize, Serialize};
 pub use crate::store::{CACHE_DIR, PRUNE_AGE, PRUNE_DAYS, TOOL_DIR};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;

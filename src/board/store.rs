@@ -230,7 +230,11 @@ mod tests {
             .unwrap()
             .set_modified(modified)
             .unwrap();
-        assert_ne!(board.stamp().unwrap(), stamp, "a write within the same tick still shows");
+        assert_ne!(
+            board.stamp().unwrap(),
+            stamp,
+            "a write within the same tick still shows"
+        );
         assert!(board.stamp().is_some());
         assert_eq!(
             fs::read_to_string(board.dir().join(ROOT_FILE)).unwrap(),
@@ -332,11 +336,20 @@ mod tests {
     fn a_running_seat_and_its_subagents_names_are_taken() {
         let (_dir, board, root) = board();
         let pid = std::process::id();
-        let _mark = board.enter(&format!("claude-code {pid}"), pid, 1, &root).unwrap();
-        for taken in [format!("claude-code {pid}"), format!("claude-code {pid} / a1b2c3d4")] {
+        let _mark = board
+            .enter(&format!("claude-code {pid}"), pid, 1, &root)
+            .unwrap();
+        for taken in [
+            format!("claude-code {pid}"),
+            format!("claude-code {pid} / a1b2c3d4"),
+        ] {
             assert!(board.is_running_seat(&taken), "{taken}");
         }
-        for free in ["aider".to_owned(), format!("claude-code {pid}0"), "claude-code".to_owned()] {
+        for free in [
+            "aider".to_owned(),
+            format!("claude-code {pid}0"),
+            "claude-code".to_owned(),
+        ] {
             assert!(!board.is_running_seat(&free), "{free}");
         }
     }

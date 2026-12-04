@@ -229,8 +229,14 @@ mod tests {
             "the root itself names nothing"
         );
         assert_eq!(
-            names(&["./src/a.rs", "src/./a.rs", "src/a.rs/", "src//a.rs", "/repo/./src/a.rs"])
-                .unwrap(),
+            names(&[
+                "./src/a.rs",
+                "src/./a.rs",
+                "src/a.rs/",
+                "src//a.rs",
+                "/repo/./src/a.rs"
+            ])
+            .unwrap(),
             ["src/a.rs"],
             "one file, however it is spelled"
         );
@@ -251,7 +257,11 @@ mod tests {
             assert_eq!(name.len(), 1, "{given}");
             assert!(name[0].starts_with("src/"), "{name:?}");
         }
-        let outside = dir.path().join("elsewhere.rs").to_string_lossy().into_owned();
+        let outside = dir
+            .path()
+            .join("elsewhere.rs")
+            .to_string_lossy()
+            .into_owned();
         assert!(claimed(&root, &[outside]).is_err());
     }
 }

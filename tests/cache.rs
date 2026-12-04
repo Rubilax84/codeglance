@@ -233,7 +233,10 @@ fn an_entry_of_another_release_is_outlined_again() {
              "start_line": 1, "end_line": 1, "children": []}]}});
     fs::write(&entry, older.to_string()).unwrap();
     let outline = tools.map_file("a.ts").unwrap();
-    assert!(outline.contains("function a L1-1") && !outline.contains("stale"), "{outline}");
+    assert!(
+        outline.contains("function a L1-1") && !outline.contains("stale"),
+        "{outline}"
+    );
     let written: serde_json::Value = serde_json::from_slice(&fs::read(&entry).unwrap()).unwrap();
     assert_eq!(written["by"], env!("CARGO_PKG_VERSION"));
 }
@@ -253,13 +256,22 @@ fn a_cache_the_repository_commits_is_not_trusted() {
             {"kind": "function", "name": "planted", "exported": true, "decorator": null,
              "start_line": 1, "end_line": 1, "children": []}]}});
     fs::write(&entry, planted.to_string()).unwrap();
-    assert!(tools.map_file("a.ts").unwrap().contains("planted"), "an honest cache is read");
+    assert!(
+        tools.map_file("a.ts").unwrap().contains("planted"),
+        "an honest cache is read"
+    );
     repo.git(&["add", "-f", entry.to_str().unwrap()]);
     repo.git(&["commit", "-q", "--no-verify", "-m", "planted"]);
     let outline = tools.map_file("a.ts").unwrap();
-    assert!(outline.contains("function a L1-1") && !outline.contains("planted"), "{outline}");
+    assert!(
+        outline.contains("function a L1-1") && !outline.contains("planted"),
+        "{outline}"
+    );
     repo.write("b.ts", "export function b() {}\n").commit();
     let b = repo.git(&["rev-parse", ":b.ts"]);
     tools.map_file("b.ts").unwrap();
-    assert!(!entry_path(&repo, b.trim()).exists(), "nothing written beside it");
+    assert!(
+        !entry_path(&repo, b.trim()).exists(),
+        "nothing written beside it"
+    );
 }

@@ -569,7 +569,13 @@ fn a_subagent_the_hook_names_sits_apart_from_its_session() {
         Some("toolu_parent"),
     );
     assert!(!failed);
-    hook_before(home.path(), repo.root(), "mcp__codeglance__claim", Some("a1b2c3d4e5"), "toolu_sub");
+    hook_before(
+        home.path(),
+        repo.root(),
+        "mcp__codeglance__claim",
+        Some("a1b2c3d4e5"),
+        "toolu_sub",
+    );
     let (failed, claimed) = server.call_as(
         3,
         "claim",
@@ -578,15 +584,29 @@ fn a_subagent_the_hook_names_sits_apart_from_its_session() {
     );
     assert!(!failed, "{claimed}");
     assert!(
-        claimed.starts_with(&format!("You are claude-code {pid} / a1b2c3d4 on this board.")),
+        claimed.starts_with(&format!(
+            "You are claude-code {pid} / a1b2c3d4 on this board."
+        )),
         "{claimed}"
     );
     assert!(
         claimed.contains(&format!("src/a.rs is claimed by claude-code {pid} too")),
         "{claimed}"
     );
-    hook_before(home.path(), repo.root(), "mcp__codeglance__note", None, "toolu_main");
-    hook_before(home.path(), repo.root(), "mcp__other__note", Some("a1b2c3d4e5"), "toolu_other");
+    hook_before(
+        home.path(),
+        repo.root(),
+        "mcp__codeglance__note",
+        None,
+        "toolu_main",
+    );
+    hook_before(
+        home.path(),
+        repo.root(),
+        "mcp__other__note",
+        Some("a1b2c3d4e5"),
+        "toolu_other",
+    );
     for (id, call) in [(4, Some("toolu_main")), (5, Some("toolu_other")), (6, None)] {
         let (_, looked) = server.call_as(id, "board", json!({}), call);
         assert!(
@@ -602,7 +622,10 @@ fn a_subagent_the_hook_names_sits_apart_from_its_session() {
             .output()
             .unwrap()
     };
-    for taken in [format!("claude-code {pid}"), format!("claude-code {pid} / a1b2c3d4")] {
+    for taken in [
+        format!("claude-code {pid}"),
+        format!("claude-code {pid} / a1b2c3d4"),
+    ] {
         let out = note_as(&taken);
         assert!(!out.status.success(), "{taken}");
         assert!(String::from_utf8_lossy(&out.stderr).contains("give a name of your own"));
