@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.5 - 2026-12-05
 
 - **The server starts outside a repository too.** An agent started in the
   home folder, or anywhere no repository is, used to find no codeglance
