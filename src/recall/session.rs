@@ -17,7 +17,7 @@ impl Session {
     /// sessions of whole tool results would be gigabytes.
     pub fn read(path: &Path) -> Result<Session> {
         let path = transcript::allowed(path)?;
-        let mut entries = transcript::entries(&std::fs::read_to_string(&path)?);
+        let mut entries = transcript::read(&path)?;
         for entry in &mut entries {
             entry.text.truncate(indexed(&entry.text).len());
         }

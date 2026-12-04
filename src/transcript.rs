@@ -6,6 +6,8 @@
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
 
 const TRANSCRIPT_EXTENSION: &str = "jsonl";
@@ -61,6 +63,19 @@ pub fn entries(jsonl: &str) -> Vec<Entry> {
         }
     }
     reader.entries
+}
+
+/// The entries of the transcript at `path`, read a line at a time: one
+/// can be hundreds of megabytes, and a line that is not UTF-8 costs only
+/// itself.
+pub fn read(path: &Path) -> std::io::Result<Vec<Entry>> {
+    let mut reader = Reader::default();
+    for line in BufReader::new(File::open(path)?).split(b'\n') {
+        if let Ok(event) = serde_json::from_slice::<Value>(&line?) {
+            reader.event(&event);
+        }
+    }
+    Ok(reader.entries)
 }
 
 /// The entries so far, and where each tool call waits for its result.

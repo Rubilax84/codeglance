@@ -59,7 +59,7 @@ impl Recall {
     pub fn search(&self, path: &Path, query: &str, limit: usize) -> Result<String> {
         let query = asked(query)?;
         let path = transcript::allowed(path)?;
-        let entries = transcript::entries(&std::fs::read_to_string(&path)?);
+        let entries = transcript::read(&path)?;
         let found = rank(&entries, query, limit);
         Ok(render::hits(&found, &path))
     }
@@ -67,7 +67,7 @@ impl Recall {
     /// The entries numbered `numbers`, whole.
     pub fn show(&self, path: &Path, numbers: &[usize]) -> Result<String> {
         let path = transcript::allowed(path)?;
-        let entries = transcript::entries(&std::fs::read_to_string(&path)?);
+        let entries = transcript::read(&path)?;
         let shown = numbers
             .iter()
             .map(|&number| match entries.get(number.wrapping_sub(1)) {

@@ -161,3 +161,21 @@ fn a_link_into_a_config_from_outside_is_judged_by_where_it_points() {
     assert!(allowed(&back).is_ok());
     drop(dir);
 }
+
+/// A transcript read from disk a line at a time gives what the whole text
+/// gives, and a line that is not UTF-8 costs only itself.
+#[test]
+fn a_transcript_on_disk_is_read_line_by_line_past_a_broken_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("session.jsonl");
+    let first = user(json!("clone the repo")).to_string();
+    let last = assistant(json!([{"type": "text", "text": "Cloned."}])).to_string();
+    let mut bytes = format!("{first}\n").into_bytes();
+    bytes.extend_from_slice(b"{\"type\": \"user\", \"bad\": \"\xff\xfe\"}\n");
+    bytes.extend_from_slice(last.as_bytes());
+    std::fs::write(&file, &bytes).unwrap();
+    let read = codeglance::transcript::read(&file).unwrap();
+    assert_eq!(read, entries(&format!("{first}\n{last}")));
+    assert_eq!(read.len(), 2);
+    assert!(codeglance::transcript::read(&dir.path().join("none.jsonl")).is_err());
+}

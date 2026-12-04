@@ -50,7 +50,7 @@ impl PutBack {
 
     /// The entries to add to the context, or `None` when none matches.
     pub fn context(&self) -> Option<String> {
-        let entries = transcript::entries(&std::fs::read_to_string(&self.path).ok()?);
+        let entries = transcript::read(&self.path).ok()?;
         let mut seen = HashSet::new();
         let found: Vec<&Entry> = queries(&self.summary)
             .iter()
