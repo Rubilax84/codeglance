@@ -637,7 +637,8 @@ left out by the name its board answers start with. A call that finds the
 board unchanged costs a few small reads and a stat.
 
 The board is cooperative, not a guard: any process of the same user can
-write to it under any name (`--as` takes what it is given), and a
+write to its files (`--as` refuses only the name of an agent at the board
+now and of its subagents), and a
 session's own server is told apart from the others by its parent
 process, which a wrapper between Claude Code and the server (`npx`, a
 script) hides.

@@ -98,6 +98,15 @@ impl Board {
 
     /// The processes at the board that still run; the marks of those that
     /// ended without leaving are removed.
+    /// Whether `name` is the seat of a server at the board now, or of a
+    /// subagent it serves: a name the command line may not take.
+    pub fn is_running_seat(&self, name: &str) -> bool {
+        self.present().iter().any(|mark| {
+            name.strip_prefix(mark.by.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(" / "))
+        })
+    }
+
     pub fn present(&self) -> Vec<Mark> {
         let Ok(files) = fs::read_dir(self.dir.join(PRESENT_DIR)) else {
             return Vec::new();
@@ -317,5 +326,18 @@ mod tests {
         assert!(!dead.exists(), "the dead mark is removed");
         drop(guard);
         assert!(board.present().is_empty(), "it left");
+    }
+
+    #[test]
+    fn a_running_seat_and_its_subagents_names_are_taken() {
+        let (_dir, board, root) = board();
+        let pid = std::process::id();
+        let _mark = board.enter(&format!("claude-code {pid}"), pid, 1, &root).unwrap();
+        for taken in [format!("claude-code {pid}"), format!("claude-code {pid} / a1b2c3d4")] {
+            assert!(board.is_running_seat(&taken), "{taken}");
+        }
+        for free in ["aider".to_owned(), format!("claude-code {pid}0"), "claude-code".to_owned()] {
+            assert!(!board.is_running_seat(&free), "{free}");
+        }
     }
 }

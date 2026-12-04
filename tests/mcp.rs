@@ -594,5 +594,19 @@ fn a_subagent_the_hook_names_sits_apart_from_its_session() {
             "{call:?}: {looked}"
         );
     }
+    let note_as = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(["note", "from the shell", "--as", name])
+            .current_dir(repo.root())
+            .env("HOME", home.path())
+            .output()
+            .unwrap()
+    };
+    for taken in [format!("claude-code {pid}"), format!("claude-code {pid} / a1b2c3d4")] {
+        let out = note_as(&taken);
+        assert!(!out.status.success(), "{taken}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("give a name of your own"));
+    }
+    assert!(note_as("aider").status.success());
     server.finish();
 }
