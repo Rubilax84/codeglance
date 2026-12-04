@@ -216,3 +216,50 @@ fn an_older_format_s_folder_stays_on_disk_or_the_current_one_goes() {
     assert!(tool.join("vectors-v1").exists(), "another store's folder");
     assert_eq!(cache.get(SHA), Some(outline()));
 }
+
+/// An entry written by another release, whose outliners may read the same
+/// source otherwise, is outlined again and written over.
+#[test]
+fn an_entry_of_another_release_is_outlined_again() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let sha = repo.git(&["rev-parse", ":a.ts"]);
+    let entry = entry_path(&repo, sha.trim());
+    let tools = Tools::standard(&Root::Repository(repo.root().to_path_buf()));
+    tools.map_file("a.ts").unwrap();
+    let older = serde_json::json!({"by": "0.0.1", "outline":
+        {"parsed_as": "typescript", "lines": 1, "symbols": [
+            {"kind": "function", "name": "stale", "exported": true, "decorator": null,
+             "start_line": 1, "end_line": 1, "children": []}]}});
+    fs::write(&entry, older.to_string()).unwrap();
+    let outline = tools.map_file("a.ts").unwrap();
+    assert!(outline.contains("function a L1-1") && !outline.contains("stale"), "{outline}");
+    let written: serde_json::Value = serde_json::from_slice(&fs::read(&entry).unwrap()).unwrap();
+    assert_eq!(written["by"], env!("CARGO_PKG_VERSION"));
+}
+
+/// The cache folder ignores all it holds, so a repository that commits
+/// entries there chose them: they are not read, and nothing is added.
+#[test]
+fn a_cache_the_repository_commits_is_not_trusted() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let sha = repo.git(&["rev-parse", ":a.ts"]);
+    let entry = entry_path(&repo, sha.trim());
+    let tools = Tools::standard(&Root::Repository(repo.root().to_path_buf()));
+    tools.map_file("a.ts").unwrap();
+    let planted = serde_json::json!({"by": env!("CARGO_PKG_VERSION"), "outline":
+        {"parsed_as": "typescript", "lines": 1, "symbols": [
+            {"kind": "function", "name": "planted", "exported": true, "decorator": null,
+             "start_line": 1, "end_line": 1, "children": []}]}});
+    fs::write(&entry, planted.to_string()).unwrap();
+    assert!(tools.map_file("a.ts").unwrap().contains("planted"), "an honest cache is read");
+    repo.git(&["add", "-f", entry.to_str().unwrap()]);
+    repo.git(&["commit", "-q", "--no-verify", "-m", "planted"]);
+    let outline = tools.map_file("a.ts").unwrap();
+    assert!(outline.contains("function a L1-1") && !outline.contains("planted"), "{outline}");
+    repo.write("b.ts", "export function b() {}\n").commit();
+    let b = repo.git(&["rev-parse", ":b.ts"]);
+    tools.map_file("b.ts").unwrap();
+    assert!(!entry_path(&repo, b.trim()).exists(), "nothing written beside it");
+}

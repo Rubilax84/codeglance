@@ -2,16 +2,20 @@
 
 use crate::outline::Outline;
 use crate::store::BlobStore;
+use serde::{Deserialize, Serialize};
 pub use crate::store::{CACHE_DIR, PRUNE_AGE, PRUNE_DAYS, TOOL_DIR};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// Raised whenever what an outline holds changes shape or meaning.
-pub const FORMAT_VERSION: &str = "v2";
+/// Raised whenever what an entry holds changes shape or meaning.
+pub const FORMAT_VERSION: &str = "v3";
 /// The folders of the formats before it: never read again, removed whole.
-pub const OLDER_FORMATS: &[&str] = &["v1"];
+pub const OLDER_FORMATS: &[&str] = &["v1", "v2"];
+/// The release that outlined an entry: another release's outliners may read
+/// the same source otherwise, so its entries are outlined again.
+const OUTLINED_BY: &str = env!("CARGO_PKG_VERSION");
 const ENTRY_EXTENSION: &str = "json";
 
 pub trait OutlineCache: Send + Sync {
@@ -20,7 +24,7 @@ pub trait OutlineCache: Send + Sync {
     fn put(&self, sha: &str, outline: &Outline);
 }
 
-/// `<root>/.agent-cache/codeglance/v2/<sha[0..2]>/<sha>.json`.
+/// `<root>/.agent-cache/codeglance/v3/<sha[0..2]>/<sha>.json`.
 pub struct FileCache {
     store: BlobStore,
 }
@@ -42,14 +46,26 @@ impl FileCache {
     }
 }
 
+/// An outline on disk with the release that made it.
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    by: String,
+    outline: Outline,
+}
+
 impl OutlineCache for FileCache {
     fn get(&self, sha: &str) -> Option<Outline> {
         let bytes = self.store.read(sha, ENTRY_EXTENSION)?;
-        serde_json::from_slice(&bytes).ok()
+        let entry: Entry = serde_json::from_slice(&bytes).ok()?;
+        (entry.by == OUTLINED_BY).then_some(entry.outline)
     }
 
     fn put(&self, sha: &str, outline: &Outline) {
-        if let Ok(json) = serde_json::to_vec(outline) {
+        let entry = Entry {
+            by: OUTLINED_BY.to_owned(),
+            outline: outline.clone(),
+        };
+        if let Ok(json) = serde_json::to_vec(&entry) {
             self.store.write(sha, ENTRY_EXTENSION, &json);
         }
     }

@@ -674,7 +674,7 @@ takes about half a second.
 ## The cache
 
 An outline is kept under the git blob id of the content it was read from,
-in `.agent-cache/codeglance/v2/<sha[0..2]>/<sha>.json` at the repository
+in `.agent-cache/codeglance/v3/<sha[0..2]>/<sha>.json` at the repository
 root. A changed file has a different blob id, so an entry is never stale
 and there is nothing to invalidate.
 

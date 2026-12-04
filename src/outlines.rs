@@ -1,7 +1,7 @@
 //! The outline of one known file, from the cache when its blob id is
 //! known, parsed only on a miss.
 
-use crate::cache::OutlineCache;
+use crate::cache::{CACHE_DIR, OutlineCache};
 use crate::hash::blob_sha1;
 use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT};
 use crate::repo::{Blob, Repo};
@@ -46,7 +46,9 @@ impl Outlines {
             None => bail!("`{path}` is not a file git knows here"),
         };
         let language = self.outliners.for_path(path).map_or(TEXT, |o| o.language());
-        if let Some(hit) = self.cache.get(&sha)
+        let trusted = !commits_a_cache(repo);
+        if trusted
+            && let Some(hit) = self.cache.get(&sha)
             && hit.fits(language)
         {
             return Ok(hit);
@@ -56,7 +58,9 @@ impl Outlines {
             None => repo.read(path)?,
         };
         let outline = self.parse(path, &bytes);
-        self.cache.put(&sha, &outline);
+        if trusted {
+            self.cache.put(&sha, &outline);
+        }
         Ok(outline)
     }
 
@@ -86,6 +90,13 @@ impl Outlines {
             ..only_lines(outliner.language())
         }
     }
+}
+
+/// The cache folder ignores all it holds, so files git knows there were
+/// committed (or the ignore taken away): outlines the repository may have
+/// chosen. Such a cache is neither read nor written.
+fn commits_a_cache(repo: &Repo) -> bool {
+    repo.files_under(CACHE_DIR).next().is_some()
 }
 
 pub(crate) fn count_lines(bytes: &[u8]) -> usize {
