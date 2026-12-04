@@ -63,8 +63,11 @@ same files: a search over the folder lists each file the worktree has
 unchanged once, under the main checkout's path, and only the files the two
 differ in twice, the old and the new. Named as a target, the worktree shows
 all of its files. `similar` and `review` still need one repository: they
-compare that repository's changes. To have it in every project, add it with
-user scope:
+compare that repository's changes. Started anywhere else, such as the home
+folder, the server still starts, and each tool answers that it is in no
+repository and that the agent should be started in one or in a folder of
+them; it searches nothing and keeps nothing there. To have it in every
+project, add it with user scope:
 `claude mcp add --scope user codeglance -- codeglance serve`.
 Any other MCP client starts it the same way: the command `codeglance serve`
 over stdio.

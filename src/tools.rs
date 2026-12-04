@@ -3,15 +3,16 @@
 //! Each call scans git again, so an edit made a second ago is seen.
 
 use crate::body::{Body, READ_MAX, Wanted};
-use crate::cache::FileCache;
+use crate::cache::{FileCache, MemoryCache};
 use crate::find::{self, Definition};
 use crate::nx;
 use crate::outline::{Outliners, SymbolKind};
 use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
-use crate::repo::{Repo, RepoSource, Root, Target};
+use crate::repo::{NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
 use anyhow::{Result, bail};
+use std::path::PathBuf;
 
 pub struct Tools {
     source: Box<dyn RepoSource>,
@@ -28,6 +29,13 @@ impl Tools {
         let cache = FileCache::new(root.dir());
         let outlines = Outlines::new(Box::new(cache), Outliners::standard());
         Tools::new(root.source(), outlines)
+    }
+
+    /// The tools of a server started outside every repository: each answer
+    /// says so. Nothing is outlined, so nothing is kept on disk.
+    pub fn nowhere(start: PathBuf) -> Tools {
+        let outlines = Outlines::new(Box::<MemoryCache>::default(), Outliners::standard());
+        Tools::new(Box::new(NoRepository::new(start)), outlines)
     }
 
     pub fn list_projects(&self) -> Result<String> {

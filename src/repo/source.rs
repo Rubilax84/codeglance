@@ -45,10 +45,7 @@ impl Root {
         }
         match Folder::at(start) {
             Some(folder) => Ok(Root::Folder(folder)),
-            None => bail!(
-                "`{}` is not inside a git repository, and no directory right under it is one",
-                start.display()
-            ),
+            None => bail!("{}", not_here(start)),
         }
     }
 
@@ -74,4 +71,33 @@ impl Root {
             Root::Folder(folder) => Box::new(folder.clone()),
         }
     }
+}
+
+/// Where codeglance was started outside every repository. The server
+/// still starts, so the agent learns from each answer where it stands and
+/// what to do, instead of finding no tools at all.
+pub struct NoRepository {
+    start: PathBuf,
+}
+
+impl NoRepository {
+    pub fn new(start: PathBuf) -> NoRepository {
+        NoRepository { start }
+    }
+}
+
+impl RepoSource for NoRepository {
+    fn scan(&self) -> Result<Repo> {
+        bail!(
+            "{}: start the agent inside a git repository, or in a folder of them",
+            not_here(&self.start)
+        )
+    }
+}
+
+fn not_here(start: &Path) -> String {
+    format!(
+        "`{}` is not inside a git repository, and no directory right under it is one",
+        start.display()
+    )
 }

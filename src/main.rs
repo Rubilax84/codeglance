@@ -217,6 +217,13 @@ fn main() {
 }
 
 /// The embedding model, when it is set up and this platform runs it.
+fn block_on(serving: impl std::future::Future<Output = Result<()>>) -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(serving)
+}
+
 fn embedder(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Option<Arc<dyn Embedder>> {
     ModelLocation::find(model.clone(), tokenizer.clone())
         .and_then(embed::open)
@@ -293,7 +300,15 @@ fn run(cli: Cli) -> Result<()> {
         Some(dir) => dir,
         None => std::env::current_dir()?,
     };
-    let root = Root::find(&start)?;
+    let root = match (Root::find(&start), &cli.command) {
+        (Ok(root), _) => root,
+        // An agent started outside every repository still gets its tools,
+        // and each of them says why it has nothing to answer.
+        (Err(_), Command::Serve) => {
+            return block_on(server::serve(Tools::nowhere(start), None, None));
+        }
+        (Err(error), _) => return Err(error),
+    };
     let (model, tokenizer) = (cli.model, cli.tokenizer);
     let embedder = || embedder(&model, &tokenizer);
     let search = || embedder().map(|embedder| Search::standard(&root, embedder));
@@ -302,10 +317,11 @@ fn run(cli: Cli) -> Result<()> {
             FileCache::new(root.dir()).prune(PRUNE_AGE);
             DiskVectors::new(root.dir()).prune(PRUNE_AGE);
             DiskTerms::new(root.dir()).prune(PRUNE_AGE);
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            return runtime.block_on(server::serve(Tools::standard(&root), search(), root.dir()));
+            return block_on(server::serve(
+                Tools::standard(&root),
+                search(),
+                Some(root.dir()),
+            ));
         }
         Command::Hook | Command::Recall { .. } | Command::Stats { .. } => {
             unreachable!("main runs these before looking for a repository")

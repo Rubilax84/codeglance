@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **The server starts outside a repository too.** An agent started in the
+  home folder, or anywhere no repository is, used to find no codeglance
+  tools at all, since `serve` ended at once; the agents that keep one list
+  of servers for every folder, such as Antigravity, met it first. Now the
+  tools are listed and each answers where the server was started and to
+  start the agent in a repository or a folder of them. The commands keep
+  refusing as before.
+
 ## 0.2.4 - 2026-12-04
 
 - **A board every agent in a repository shares**, whatever its tool:

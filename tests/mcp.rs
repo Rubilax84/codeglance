@@ -28,21 +28,33 @@ impl Client {
     fn with_model(repo: &TempRepo, model: &Path) -> Client {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().to_path_buf();
-        Client::spawn(repo, model, Some(&path), home)
+        Client::spawn(repo.root(), model, Some(&path), home)
     }
 
     /// Sharing `home`, so two clients sit at one board.
     fn at_home(repo: &TempRepo, home: &Path) -> Client {
         let model = repo.root().join("no-model.mlpackage");
-        Client::spawn(repo, &model, Some(home), tempfile::tempdir().unwrap())
+        Client::spawn(
+            repo.root(),
+            &model,
+            Some(home),
+            tempfile::tempdir().unwrap(),
+        )
     }
 
     fn homeless(repo: &TempRepo) -> Client {
         let model = repo.root().join("no-model.mlpackage");
-        Client::spawn(repo, &model, None, tempfile::tempdir().unwrap())
+        Client::spawn(repo.root(), &model, None, tempfile::tempdir().unwrap())
     }
 
-    fn spawn(repo: &TempRepo, model: &Path, home: Option<&Path>, own: tempfile::TempDir) -> Client {
+    /// Started in `dir`, which is no repository, with a home of its own.
+    fn outside(dir: &Path) -> Client {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().to_path_buf();
+        Client::spawn(dir, &dir.join("no-model.mlpackage"), Some(&path), home)
+    }
+
+    fn spawn(dir: &Path, model: &Path, home: Option<&Path>, own: tempfile::TempDir) -> Client {
         let mut command = Command::new(env!("CARGO_BIN_EXE_codeglance"));
         match home {
             Some(home) => command.env("HOME", home),
@@ -51,7 +63,7 @@ impl Client {
         let mut child = command
             .arg("serve")
             .env(MODEL_ENV, model)
-            .current_dir(repo.root())
+            .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -438,4 +450,70 @@ fn two_agents_at_one_board_see_each_other_and_a_homeless_server_lists_no_board()
         "the rest serve"
     );
     homeless.finish();
+}
+
+/// An agent started outside every repository, as one whose servers are the
+/// same for every folder is, still gets the tools: each says where it was
+/// started and what to do, and the server keeps serving.
+#[test]
+fn outside_every_repository_the_tools_say_where_they_stand() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let dir = nowhere.path().canonicalize().unwrap();
+    let mut client = Client::outside(&dir);
+    client.initialize();
+    let tools = client.tool_names(2);
+    assert_eq!(
+        tools,
+        [
+            "find_symbol",
+            "list_projects",
+            "map_file",
+            "map_project",
+            "read_symbol"
+        ],
+        "no search and no board without a repository"
+    );
+    let calls = [
+        ("list_projects", json!({})),
+        ("map_project", json!({"target": "."})),
+        ("map_file", json!({"path": "a.ts"})),
+        ("find_symbol", json!({"name": "a"})),
+        ("read_symbol", json!({"name": "a"})),
+    ];
+    for (id, (tool, arguments)) in (3..).zip(calls) {
+        let (failed, said) = client.call(id, tool, arguments);
+        assert!(failed, "{tool}: {said}");
+        assert_eq!(
+            said,
+            format!(
+                "`{}` is not inside a git repository, and no directory right under it is one: \
+                 start the agent inside a git repository, or in a folder of them",
+                dir.display()
+            ),
+            "{tool}"
+        );
+    }
+    client.finish();
+    let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+    assert!(leftovers.is_empty(), "nothing kept there: {leftovers:?}");
+}
+
+#[test]
+fn outside_every_repository_the_commands_still_refuse() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let dir = nowhere.path().canonicalize().unwrap();
+    let ran = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["map", "."])
+        .current_dir(&dir)
+        .env("HOME", &dir)
+        .output()
+        .unwrap();
+    assert!(!ran.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&ran.stderr).trim(),
+        format!(
+            "codeglance: `{}` is not inside a git repository, and no directory right under it is one",
+            dir.display()
+        )
+    );
 }

@@ -189,9 +189,9 @@ fn reply(answer: Result<String>) -> CallToolResult {
 
 /// Serves until the client closes stdin. The seat at the board of `root`
 /// is named after the client once it has said who it is, and leaves the
-/// board when the server ends.
-pub async fn serve(tools: Tools, search: Option<Search>, root: &Path) -> Result<()> {
-    let seat = Board::boards_dir().map(|boards| {
+/// board when the server ends; without a root there is no board to sit at.
+pub async fn serve(tools: Tools, search: Option<Search>, root: Option<&Path>) -> Result<()> {
+    let seat = root.zip(Board::boards_dir()).map(|(root, boards)| {
         Seat::served(
             Board::new(&boards, root),
             root.to_path_buf(),
