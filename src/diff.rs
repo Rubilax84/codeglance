@@ -33,7 +33,7 @@ pub type Hunks = BTreeMap<String, Vec<Lines>>;
 /// nothing a caller typed reaches `git diff` as an option.
 pub fn since(root: &Path, reference: &str) -> Result<Hunks> {
     let commit = resolve(root, reference)?;
-    let out = git::run(
+    let out = git::run_hashing(
         root,
         &[
             "-c",

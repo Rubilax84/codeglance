@@ -18,7 +18,7 @@ use crate::outlines::{MAX_PARSE_BYTES, count_lines};
 use reads::{FileRead, file_reads};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// A file up to this many lines is cheaper to read than to outline first.
 pub const LONG_FILE_LINES: usize = 150;
@@ -121,11 +121,8 @@ pub fn refusal_output(reason: &str) -> Value {
 
 /// An ignored file is one map_file refuses, so it is no way in.
 fn git_ignores(root: &Path, relative: &str) -> bool {
-    Command::new("git")
-        .arg("-C")
-        .arg(root)
+    crate::repo::git::command(root)
         .args(["check-ignore", "-q", "--", relative])
-        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()

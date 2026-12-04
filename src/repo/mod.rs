@@ -50,8 +50,9 @@ impl Repo {
     pub fn scan(root: PathBuf) -> Result<Repo> {
         let mut files = BTreeMap::new();
         for entry in git::index_entries(&root)? {
-            let blob = match entry.stage {
-                0 => Blob::Indexed(entry.sha),
+            let blob = match (entry.stage, entry.unwatched) {
+                (0, false) => Blob::Indexed(entry.sha),
+                (0, true) if !is_regular_file(&root.join(&entry.path)) => continue,
                 _ => Blob::Changed,
             };
             files.insert(entry.path, blob);
