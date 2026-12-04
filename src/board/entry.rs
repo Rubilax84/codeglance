@@ -5,7 +5,7 @@
 use crate::neighbours::short;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// The longest note or reason kept: enough for a decision and its why,
 /// little enough for every other agent to read.
@@ -120,11 +120,11 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         }
         let path = Path::new(name);
         let relative = match path.is_absolute() {
-            true => match path.strip_prefix(root) {
-                Ok(inside) => inside,
-                Err(_) => bail!("{name} is outside the repository"),
+            true => match inside(root, path) {
+                Some(inside) => inside,
+                None => bail!("{name} is outside the repository"),
             },
-            false => path,
+            false => path.to_path_buf(),
         };
         if relative
             .components()
@@ -132,7 +132,7 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         {
             bail!("{name} leaves the repository");
         }
-        let name = relative.to_string_lossy().into_owned();
+        let name = spelled_once(&relative);
         if !name.is_empty() && !names.contains(&name) {
             names.push(name);
         }
@@ -141,6 +141,34 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         bail!("one claim names at most {CLAIMED_MAX} files or tasks");
     }
     Ok(names)
+}
+
+/// `path` from `root`, also when one of them is reached through a link
+/// (`/tmp` is `/private/tmp` on macOS); a file not made yet is placed by
+/// its folder.
+fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
+    if let Ok(inside) = path.strip_prefix(root) {
+        return Some(inside.to_path_buf());
+    }
+    let real = std::fs::canonicalize(path).ok().or_else(|| {
+        let folder = std::fs::canonicalize(path.parent()?).ok()?;
+        Some(folder.join(path.file_name()?))
+    })?;
+    let root = std::fs::canonicalize(root).ok()?;
+    real.strip_prefix(root).ok().map(Path::to_path_buf)
+}
+
+/// One spelling of a path: `./src/a.rs`, `src/./a.rs` and `src/a.rs/` are
+/// all `src/a.rs`, so two claims of it meet.
+fn spelled_once(path: &Path) -> String {
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    parts.join("/")
 }
 
 #[cfg(test)]
@@ -200,5 +228,30 @@ mod tests {
             Vec::<String>::new(),
             "the root itself names nothing"
         );
+        assert_eq!(
+            names(&["./src/a.rs", "src/./a.rs", "src/a.rs/", "src//a.rs", "/repo/./src/a.rs"])
+                .unwrap(),
+            ["src/a.rs"],
+            "one file, however it is spelled"
+        );
+    }
+
+    #[test]
+    fn a_path_through_a_link_to_the_repository_is_inside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(real.join("src")).unwrap();
+        std::fs::write(real.join("src/a.rs"), "").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let root = std::fs::canonicalize(&real).unwrap();
+        for given in [link.join("src/a.rs"), link.join("src/new.rs")] {
+            let given = given.to_string_lossy().into_owned();
+            let name = claimed(&root, &[given.clone()]).unwrap();
+            assert_eq!(name.len(), 1, "{given}");
+            assert!(name[0].starts_with("src/"), "{name:?}");
+        }
+        let outside = dir.path().join("elsewhere.rs").to_string_lossy().into_owned();
+        assert!(claimed(&root, &[outside]).is_err());
     }
 }
