@@ -30,6 +30,7 @@ pub mod hook;
 pub mod index;
 pub mod jsonc;
 pub mod lexical;
+pub mod neighbours;
 pub mod nx;
 pub mod outline;
 pub mod outlines;

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Sessions hear of each other**: a session that starts gets the other
+  sessions of the project, the latest first, one line each (working now
+  or how long ago, title, branch, last prompt and last words), so it knows
+  who works beside it or, with nobody working, what was done before. A
+  session that edits a file hears when another session working now
+  changed the same file in the last 15 minutes. Read from the last MiB of
+  each transcript: about 0.3 s at the start on a project of 500 sessions,
+  under 10 ms on a tool call. The `SessionStart` hook needs no `compact`
+  matcher any more.
 - **`stats` no longer counts a picture as a file read whole**: a Read of a
   PNG, JPEG, GIF, WebP, BMP or PDF is looking at a screenshot or a render,
   not looking code up, and a session that checked its renders showed

@@ -63,7 +63,7 @@ fn slug(dir: &Path) -> String {
 
 /// The `.jsonl` files right in `folder` with when each was last written;
 /// a session's own subfolder (its subagents) is not one.
-fn transcripts(folder: &Path) -> Vec<(SystemTime, PathBuf)> {
+pub fn transcripts(folder: &Path) -> Vec<(SystemTime, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };

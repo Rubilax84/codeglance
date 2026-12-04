@@ -13,7 +13,7 @@ pub mod handoff;
 pub mod project;
 pub mod render;
 mod session;
-mod session_dir;
+pub(crate) mod session_dir;
 pub mod vectors;
 
 use crate::embed::Embedder;
@@ -285,6 +285,15 @@ fn asked(query: &str) -> Result<&str> {
 /// `$HOME/.cache/codeglance/sessions`, or `None` without a home directory.
 pub fn sessions_dir() -> Option<PathBuf> {
     std::env::var_os(HOME_ENV).map(|home| PathBuf::from(home).join(SESSIONS_DIR))
+}
+
+/// How many characters of a session's name tell it from the others in a
+/// list.
+const SHORT_NAME_CHARS: usize = 8;
+
+/// The start of a session's name, as lists show it.
+pub fn short_name(name: &str) -> String {
+    name.chars().take(SHORT_NAME_CHARS).collect()
 }
 
 pub fn session_name(path: &Path) -> String {

@@ -2,7 +2,6 @@
 
 use super::{Counts, Session};
 
-const SHORT_NAME_CHARS: usize = 8;
 const PERCENT: usize = 100;
 
 pub fn report(sessions: &[Session]) -> String {
@@ -18,7 +17,7 @@ pub fn report(sessions: &[Session]) -> String {
     let mut all = Counts::default();
     for session in sessions {
         all.merge(&session.counts);
-        let name: String = session.name.chars().take(SHORT_NAME_CHARS).collect();
+        let name = crate::recall::short_name(&session.name);
         let date = match session.date.as_str() {
             "" => "no calls  ",
             date => date,

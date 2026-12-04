@@ -5,10 +5,6 @@ use crate::transcript::{self, Entry};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
-/// How many characters of a session's name tell it from the others in a
-/// list of hits; its whole path follows the list.
-const SHORT_NAME_CHARS: usize = 8;
-
 /// One transcript's entries, as a search across sessions holds them.
 pub struct Session {
     pub path: PathBuf,
@@ -34,6 +30,6 @@ impl Session {
 
     /// The start of its name, as a list of hits shows it.
     pub fn short_name(&self) -> String {
-        self.name.chars().take(SHORT_NAME_CHARS).collect()
+        super::short_name(&self.name)
     }
 }

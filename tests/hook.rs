@@ -826,3 +826,101 @@ fn a_chain_too_long_to_send_again_runs_but_a_long_grep_alone_is_answered() {
         "nothing to send again"
     );
 }
+
+/// The UTC time now, as transcripts write it.
+fn utc_now() -> String {
+    let out = Command::new("date")
+        .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// Another session beside `own`, writing now, that edited `files` just now.
+fn neighbour_beside(own: &Path, files: &[&str]) {
+    let now = utc_now();
+    let mut events = vec![json!({"type": "custom-title", "customTitle": "Paint tool"})];
+    for file in files {
+        events.push(json!({"type": "assistant", "gitBranch": "feat/7", "timestamp": now,
+            "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": file}}]}}));
+    }
+    events.push(json!({"type": "assistant", "gitBranch": "feat/7", "message": {"content": [{"type": "text", "text": "Brush added."}]}}));
+    let text: Vec<String> = events.iter().map(Value::to_string).collect();
+    std::fs::write(own.with_file_name("ne1ghbour.jsonl"), text.join("\n")).unwrap();
+}
+
+fn edit_done(transcript: &Path, file: &str) -> Value {
+    json!({"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": file}, "tool_response": {}, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
+}
+
+#[test]
+fn a_new_session_hears_of_the_others_and_a_compacted_one_does_not() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), Some(BEFORE));
+    neighbour_beside(&transcript, &[]);
+    for source in ["startup", "resume", "clear"] {
+        let context = added_context(
+            &hook_at_home(&compact_event(&transcript, source), home.path()),
+            "SessionStart",
+        );
+        assert!(
+            context.starts_with("Other sessions of this project"),
+            "{context}"
+        );
+        assert!(
+            context.contains(
+                "- working now · ne1ghbou · \"Paint tool\" · feat/7 · said: \"Brush added.\""
+            ),
+            "{context}"
+        );
+    }
+    let context = added_context(
+        &hook_at_home(&compact_event(&transcript, "compact"), home.path()),
+        "SessionStart",
+    );
+    assert!(context.contains("the whole session is in"), "{context}");
+    assert!(!context.contains("Other sessions"), "{context}");
+}
+
+#[test]
+fn an_edit_of_a_file_a_neighbour_just_edited_is_told_beside_a_put_back() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), Some(BEFORE));
+    neighbour_beside(&transcript, &["/r/a.ts", "/r/b.ts"]);
+    assert_eq!(
+        hook_at_home(&tool_done(&transcript), home.path()),
+        "",
+        "not an edit"
+    );
+    assert_eq!(
+        hook_at_home(&edit_done(&transcript, "/r/c.ts"), home.path()),
+        "",
+        "another file"
+    );
+    let context = added_context(
+        &hook_at_home(&edit_done(&transcript, "/r/a.ts"), home.path()),
+        "PostToolUse",
+    );
+    assert!(
+        context.starts_with(
+            "Session ne1ghbou edited /r/a.ts 0 min ago: \"Paint tool\" · feat/7 · said: \"Brush added.\"."
+        ),
+        "{context}"
+    );
+    assert_eq!(
+        hook_at_home(&edit_done(&transcript, "/r/a.ts"), home.path()),
+        "",
+        "told once"
+    );
+    hook_at_home(&post_compact(&transcript, NOW), home.path());
+    let context = added_context(
+        &hook_at_home(&edit_done(&transcript, "/r/b.ts"), home.path()),
+        "PostToolUse",
+    );
+    let (put_back, told) = context.rsplit_once("\n\n").unwrap();
+    assert!(put_back.contains("command: git clone"), "{context}");
+    assert!(
+        told.starts_with("Session ne1ghbou edited /r/b.ts"),
+        "{context}"
+    );
+}
