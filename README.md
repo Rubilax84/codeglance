@@ -512,7 +512,8 @@ failure adds nothing.
 current directory looked code up, their subagents included: codeglance
 (by tool, MCP or command), grep (the tool, or `grep`/`rg`/`ag` starting a
 command in Bash that nothing pipes into), a language server, and files
-read whole or by a line range. It is how to see whether the agents reach
+read whole or by a line range (a picture or a PDF the Read tool shows is
+looked at, not looked up, and is not counted). It is how to see whether the agents reach
 for the map at all, before and after a change to their instructions.
 
 ```

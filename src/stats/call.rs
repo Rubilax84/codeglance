@@ -1,7 +1,8 @@
 //! What one tool call of a session was, as far as looking things up goes:
 //! a codeglance tool or command, a grep (the Grep tool, or `grep`/`rg`
 //! starting a shell command, not filtering another's output), a language
-//! server call, or a file read whole or by range.
+//! server call, or a file read whole or by range. A picture or a PDF the
+//! Read tool shows is looked at, not looked up, so it is not a read here.
 
 use crate::shell::{self, GREPS, Segment};
 use serde_json::Value;
@@ -12,6 +13,8 @@ const SUBCOMMANDS: &[&str] = &[
     "serve", "projects", "map", "file", "find", "read", "index", "search", "similar", "review",
     "hook", "recall", "stats",
 ];
+/// What the Read tool shows as an image or as pages rather than as lines.
+const PICTURES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Call {
@@ -32,11 +35,19 @@ pub fn classify(name: &str, input: &Value) -> Call {
     match name {
         "Grep" => Call::Grep,
         "LSP" => Call::Lsp,
+        "Read" if is_picture(input) => Call::Other,
         "Read" if input.get("offset").is_some() || input.get("limit").is_some() => Call::ReadRange,
         "Read" => Call::ReadWhole,
         "Bash" => shell(input["command"].as_str().unwrap_or_default()),
         _ => Call::Other,
     }
+}
+
+fn is_picture(input: &Value) -> bool {
+    let path = std::path::Path::new(input["file_path"].as_str().unwrap_or_default());
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| PICTURES.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
 /// A codeglance command wins over a grep in the same command line.
@@ -93,6 +104,40 @@ mod tests {
         assert_eq!(classify("Read", &json!({"offset": 3})), Call::ReadRange);
         assert_eq!(classify("Read", &json!({"limit": 3})), Call::ReadRange);
         assert_eq!(classify("mcp__other__find", &json!({})), Call::Other);
+    }
+
+    #[test]
+    fn a_picture_or_a_pdf_is_looked_at_not_read() {
+        for path in [
+            "shot.png",
+            "a/b/Render.JPG",
+            "x.jpeg",
+            "y.gif",
+            "z.webp",
+            "w.bmp",
+            "spec.pdf",
+        ] {
+            assert_eq!(
+                classify("Read", &json!({"file_path": path})),
+                Call::Other,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            classify("Read", &json!({"file_path": "doc.pdf", "pages": "1-3"})),
+            Call::Other
+        );
+        for path in ["icon.svg", "png.ts", "pngs/a.rs", "Makefile", "a.png.md"] {
+            assert_eq!(
+                classify("Read", &json!({"file_path": path})),
+                Call::ReadWhole,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            classify("Read", &json!({"file_path": "big.ts", "offset": 3})),
+            Call::ReadRange
+        );
         assert_eq!(classify("Bash", &json!({})), Call::Other);
     }
 

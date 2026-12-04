@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **`stats` no longer counts a picture as a file read whole**: a Read of a
+  PNG, JPEG, GIF, WebP, BMP or PDF is looking at a screenshot or a render,
+  not looking code up, and a session that checked its renders showed
+  hundreds of whole reads it never made.
+
 ## 0.2.2 - 2026-12-04
 
 - **A range over most of a long file is refused like a whole read**: an
