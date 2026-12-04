@@ -14,6 +14,9 @@
   who claimed a file just edited. Local files under
   `~/.cache/codeglance/board`, owner-only; what one agent wrote reaches
   another for orientation only.
+  Codes in what an agent wrote that would clear the screen, fill the
+  clipboard or turn a line around are shown as `�`, never sent on to a
+  terminal.
 
 ## 0.2.3 - 2026-12-04
 

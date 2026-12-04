@@ -7,7 +7,7 @@
 
 use crate::board::{
     Board, Entry, ORIENTATION, alive, claims_of, entry_line, news, open_claims, parent, reader_in,
-    render,
+    render, shown,
 };
 use crate::neighbours::edited_path;
 use crate::recall::{session_dir, session_name};
@@ -163,10 +163,13 @@ fn claimed(
                 true => String::new(),
                 false => format!(
                     ": \"{}\"",
-                    crate::neighbours::short(&claim.text, NEWS_CHARS)
+                    shown(&crate::neighbours::short(&claim.text, NEWS_CHARS))
                 ),
             };
-            (mark, format!("{} claimed {relative}{why}", claim.by))
+            (
+                mark,
+                format!("{} claimed {relative}{why}", shown(&claim.by)),
+            )
         })
         .collect();
     if fresh.is_empty() {
@@ -494,6 +497,12 @@ mod tests {
             again.contains("New on this repository's board:"),
             "with the news: {again}"
         );
+        codex
+            .claim(&["src/d.rs".into()], "x\u{1b}[2Jy", Some(60), now + 6 * MIN)
+            .unwrap();
+        let odd = edit("src/d.rs", now + 7 * MIN).unwrap();
+        assert!(odd.contains("claimed src/d.rs: \"x\u{FFFD}[2Jy\""), "{odd}");
+        assert!(!odd.contains('\u{1b}'), "{odd}");
     }
 
     #[test]

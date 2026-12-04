@@ -7,7 +7,7 @@
 use super::entry::{Entry, claimed};
 use super::presence::{MarkGuard, alive};
 use super::store::Board;
-use super::view::{claims_of, news, open_claims, render, you_are};
+use super::view::{claims_of, news, open_claims, render, shown, you_are};
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -145,7 +145,7 @@ impl Seat {
         let mut held: Vec<String> = Vec::new();
         for file in &files {
             for claim in claims_of(&claims, file, Some(&name)) {
-                held.push(format!("{file} is claimed by {} too", claim.by));
+                held.push(format!("{file} is claimed by {} too", shown(&claim.by)));
             }
         }
         let entry = Entry::claim(&name, files.clone(), why, now, until, self.pid)?;

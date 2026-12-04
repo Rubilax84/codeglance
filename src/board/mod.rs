@@ -20,7 +20,7 @@ pub use seat::{CLAIM_MAX_MINUTES, CLAIM_MINUTES, NEWS_SHOWN, Seat};
 pub use store::{BOARDS_DIR, Board, KEPT};
 pub use view::{
     ORIENTATION, claim_line, claims_of, entry_line, news, open_claims, present_line, reader_in,
-    render, you_are,
+    render, shown, you_are,
 };
 
 use std::time::{SystemTime, UNIX_EPOCH};
