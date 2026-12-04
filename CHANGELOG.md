@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **The hook answers a grep for a definition inside a chained command**:
+  `cd ~/shop && sed -n 1,40p a.ts; grep -n -A20 "export function total"
+  b.ts; git status` was run as asked, since only a command that was one
+  grep was judged, and agents chain nearly every grep. Each grep of the
+  command is judged under the `cd`s before it, and when it is not the
+  whole command the answer asks for it again with `codeglance read
+  <name>` in the grep's place - for a command of up to 400 characters,
+  past which sending it again costs more than the grep's lines. A grep
+  inside `$( ... )`, `<( ... )` or `>( ... )` is not judged, and a `cd`
+  inside one moves nothing after it. Both guards follow `cd ~` and
+  `cd ~/dir`. Replayed on 18,889 definition greps from real sessions,
+  the hook answers 1,171 of them (184 before).
+
 ## 0.2.1 - 2026-12-03
 
 - Listed in the MCP Registry as `io.github.Rubilax84/codeglance`

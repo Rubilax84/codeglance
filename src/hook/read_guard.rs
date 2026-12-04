@@ -7,7 +7,7 @@
 //! tool, a ranged read, a language without an outliner, a file outside git
 //! or ignored by it, input it cannot parse) runs as asked.
 
-use super::BASH_TOOL;
+use super::{BASH_TOOL, home};
 use crate::outline::Outliners;
 use crate::outlines::{MAX_PARSE_BYTES, count_lines};
 use crate::shell;
@@ -18,6 +18,7 @@ use std::process::{Command, Stdio};
 /// A file up to this many lines is cheaper to read than to outline first.
 pub const LONG_FILE_LINES: usize = 150;
 const READ_TOOL: &str = "Read";
+const CAT: &str = "cat";
 /// What a tool call is about to read from its start: the file, and the
 /// number of lines it stops at, if it gave one.
 #[derive(Debug, PartialEq, Eq)]
@@ -120,7 +121,7 @@ fn whole_reads(event: &Value) -> Vec<WholeRead> {
             path: cwd.join(file),
             limit: input["limit"].as_u64().map(|limit| limit as usize),
         }],
-        (Some(BASH_TOOL), _, Some(command)) => cat_targets(command)
+        (Some(BASH_TOOL), _, Some(command)) => cat_targets(command, home().as_deref())
             .into_iter()
             .map(|path| WholeRead {
                 path: cwd.join(path),
@@ -132,25 +133,25 @@ fn whole_reads(event: &Value) -> Vec<WholeRead> {
 }
 
 /// The files the commands of `command` print whole with a plain `cat`, each
-/// under the directories its earlier plain `cd`s moved to. A `cat` with an
-/// option, a pipe that filters what it prints, a redirection or an
-/// expansion is not judged, nor is anything after a `cd` it cannot follow;
-/// a pipe into it is nothing, since a cat of files does not read it.
-fn cat_targets(command: &str) -> Vec<PathBuf> {
+/// under the directories its earlier plain `cd`s moved to (`~` from
+/// `home`). A `cat` with an option, a pipe that filters what it prints, a
+/// redirection or an expansion is not judged, nor is anything after a `cd`
+/// it cannot follow; a pipe into it is nothing, since a cat of files does
+/// not read it.
+fn cat_targets(command: &str, home: Option<&Path>) -> Vec<PathBuf> {
     let segments = shell::segments(command);
-    let mut dir = PathBuf::new();
     let mut targets = Vec::new();
-    for (at, segment) in segments.iter().enumerate() {
+    for (at, dir) in shell::located(&segments, home) {
+        let segment = &segments[at];
         let piped_on = segments.get(at + 1).is_some_and(|next| next.piped);
-        let plain = !piped_on && shell::is_plain(&segment.text);
-        let words = shell::words(&segment.text);
-        match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-            ["cd", to] if plain && to != "-" => dir.push(to),
-            ["cd", ..] => break,
-            ["cat", ref files @ ..] if plain && files.iter().all(|f| !f.starts_with('-')) => {
-                targets.extend(files.iter().map(|file| dir.join(file)));
-            }
-            _ => {}
+        if piped_on || !shell::is_plain(&segment.text) {
+            continue;
+        }
+        if let [cat, files @ ..] = shell::words(&segment.text).as_slice()
+            && cat == CAT
+            && files.iter().all(|file| !file.starts_with('-'))
+        {
+            targets.extend(files.iter().map(|file| dir.join(file)));
         }
     }
     targets
@@ -174,7 +175,7 @@ mod tests {
     use super::*;
 
     fn targets(command: &str) -> Vec<String> {
-        cat_targets(command)
+        cat_targets(command, Some(Path::new("/home/me")))
             .iter()
             .map(|path| path.to_str().unwrap().to_owned())
             .collect()
@@ -207,11 +208,20 @@ mod tests {
             ["src/a.ts", "src/lib/b.ts"]
         );
         assert_eq!(targets("cat a.ts; cd /x; cat b.ts"), ["a.ts", "/x/b.ts"]);
+        assert_eq!(targets("cd ~/r && cat a.ts"), ["/home/me/r/a.ts"]);
+        assert_eq!(targets("cd ~ && cat a.ts"), ["/home/me/a.ts"]);
+        assert_eq!(targets("x=$(cd r && pwd); cat a.ts"), ["a.ts"]);
+        assert_eq!(targets("(cat a.ts)"), ["a.ts"]);
         for lost in [
             "cd $(pwd) && cat a.ts",
             "cd my dir && cat a.ts",
             "cd - && cat a.ts",
             "cd && cat a.ts",
+            "cd ~other && cat a.ts",
+            "ls | cd r && cat a.ts",
+            "cd r | ls; cat a.ts",
+            "(cd r && ls); cat a.ts",
+            "x=$(cat a.ts)",
         ] {
             assert!(targets(lost).is_empty(), "{lost}");
         }

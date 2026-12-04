@@ -14,7 +14,7 @@ mod put_back;
 mod read_guard;
 
 pub use after_compact::AfterCompact;
-pub use grep_guard::GrepGuard;
+pub use grep_guard::{GrepGuard, RESEND_LIMIT};
 pub use keep_summary::KeepSummary;
 pub use put_back::PutBack;
 pub use read_guard::{LONG_FILE_LINES, ReadGuard, refusal_output};
@@ -28,6 +28,8 @@ use std::time::Duration;
 const PRE_TOOL_USE: &str = "PreToolUse";
 /// The tool both guards read the command line of.
 const BASH_TOOL: &str = "Bash";
+/// Where both guards follow a `cd ~` to.
+const HOME: &str = "HOME";
 const POST_COMPACT: &str = "PostCompact";
 const SESSION_START: &str = "SessionStart";
 const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
@@ -35,6 +37,11 @@ const POST_TOOL_USE: &str = "PostToolUse";
 /// How long the hooks after a compaction may embed entries, so the searches
 /// after them find them embedded; their own timeouts must be longer.
 pub const AFTER_COMPACT_BUDGET: Duration = Duration::from_secs(20);
+
+/// The home directory of the agent's shell, as both guards follow a `cd ~`.
+fn home() -> Option<std::path::PathBuf> {
+    std::env::var_os(HOME).map(std::path::PathBuf::from)
+}
 
 /// The hook's answer to `event`, or `None` to let it go as it would.
 /// `embedder` is only asked for when an answer needs it.

@@ -13,12 +13,18 @@
 mod command;
 mod pattern;
 
-use super::BASH_TOOL;
+use super::{BASH_TOOL, home};
 use crate::repo::Root;
 use crate::tools::Tools;
+use command::Search;
 use pattern::Wanted;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+/// The longest command, in characters, refused for a grep inside it: the
+/// agent sends all of it again, a heredoc or a script included, and past
+/// about a hundred tokens that costs more than the grep's lines would.
+pub const RESEND_LIMIT: usize = 400;
 
 pub struct GrepGuard;
 
@@ -29,39 +35,57 @@ impl GrepGuard {
         if event["tool_name"].as_str() != Some(BASH_TOOL) {
             return None;
         }
-        let search = command::search(event["tool_input"]["command"].as_str()?)?;
-        let wanted = pattern::wanted(&search.pattern)?;
-        let name = &wanted.name;
+        let command = event["tool_input"]["command"].as_str()?;
         let cwd = Path::new(event["cwd"].as_str()?);
-        let here = std::fs::canonicalize(cwd).ok()?;
-        let mut places = Vec::new();
-        let mut found = Vec::new();
-        for path in &search.paths {
-            let place = definitions(&cwd.join(path), &wanted)?;
-            let Some(lines) = place.found else {
-                continue;
-            };
-            places.extend(place.target);
-            found.push(match place.root == here {
-                true => lines,
-                false => format!("paths from {}:\n{lines}", place.root.display()),
-            });
-        }
-        if found.is_empty() {
-            return None;
-        }
-        let found = found.join("\n");
-        let under = match places.is_empty() {
-            true => String::new(),
-            false => format!(" under {}", places.join(", ")),
-        };
-        Some(format!(
-            "codeglance knows where `{name}` is defined{under}, which this grep looks for:\n\
-             {found}\n\
-             Read those lines, or the source in one call with read_symbol \
-             (`codeglance read {name}`). For every place it is used, grep the name alone."
-        ))
+        let resendable = command.chars().count() <= RESEND_LIMIT;
+        command::searches(command, home().as_deref())
+            .iter()
+            .filter(|search| search.alone || resendable)
+            .find_map(|search| answer(search, cwd))
     }
+}
+
+/// The refusal for one search of the command: the definitions it looks
+/// for, when the tools know them at every path it names.
+fn answer(search: &Search, cwd: &Path) -> Option<String> {
+    let wanted = pattern::wanted(&search.pattern)?;
+    let name = &wanted.name;
+    let here = std::fs::canonicalize(cwd).ok()?;
+    let mut places = Vec::new();
+    let mut found = Vec::new();
+    for path in &search.paths {
+        let place = definitions(&cwd.join(path), &wanted)?;
+        let Some(lines) = place.found else {
+            continue;
+        };
+        places.extend(place.target);
+        found.push(match place.root == here {
+            true => lines,
+            false => format!("paths from {}:\n{lines}", place.root.display()),
+        });
+    }
+    if found.is_empty() {
+        return None;
+    }
+    let found = found.join("\n");
+    let under = match places.is_empty() {
+        true => String::new(),
+        false => format!(" under {}", places.join(", ")),
+    };
+    let next = match search.alone {
+        true => format!(
+            "Read those lines, or the source in one call with read_symbol (`codeglance read {name}`)."
+        ),
+        false => format!(
+            "Run the command again with `codeglance read {name}` in place of this grep: \
+             it prints the source, and the rest of the command runs as you wrote it."
+        ),
+    };
+    Some(format!(
+        "codeglance knows where `{name}` is defined{under}, which this grep looks for:\n\
+         {found}\n\
+         {next} For every place it is used, grep the name alone."
+    ))
 }
 
 /// What the tools know of a name at one path of the grep.

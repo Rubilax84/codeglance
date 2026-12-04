@@ -101,7 +101,7 @@ Put it in `~/.claude/settings.json` (or a project's `.claude/settings.json`).
 `codeglance hook` refuses a Read with no offset, or a Bash call with a plain
 `cat FILE...` anywhere in it (agents chain their reads:
 `cd src && cat a.ts b.ts; grep ...`, each `cat` judged under the `cd`s
-before it), of a file over 150 lines that map_file outlines. A `cat`
+before it, `~` included), of a file over 150 lines that map_file outlines. A `cat`
 whose output a pipe filters, or with a redirect, an expansion or a glob,
 is not judged; quoted names are read as the shell reads them, and a
 heredoc's body is text, not commands.
@@ -132,16 +132,24 @@ with only what a declaration starts with before the keyword (`export`,
 `pub(crate)`, `async`; `the class Cart` is a phrase). The keyword also
 says what the name must be: `fn total` is answered by a function or a
 method, not by a field. It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and
-`git grep`, after plain `cd`s, piped only to `head`, `tail`, `sort` or
-`cat`, and `2>/dev/null` or `2>&1`; anything more (a second command, a
-redirect, `$`, a pattern file, `-v`, a filter on the files such as
-`--include`, `-g` or `-t`, a count or a list of files such as `-c` or
-`-L`, a pipe to `wc`, `xargs` or another grep) runs. So does a grep it cannot answer in full:
-a name defined nowhere it outlines, a path outside a repository, one git
-ignores or not there. A grep for the bare
-name, every use, is never judged. The judged grep costs one `find_symbol`,
-about half a second on 7,000 files; every other Bash call only has its
-command line read.
+`git grep` anywhere in a chained command (`cd ~/shop && sed -n 1,40p a.ts;
+grep -n -A20 "export function total" b.ts; git status`), under the plain
+`cd`s before it, `~` included, piped only to `head`, `tail`, `sort` or
+`cat`, with `2>/dev/null` or `2>&1`; when the grep is not the whole
+command, the answer asks for the command again with `codeglance read
+<name>` in its place, so the source comes back with the rest in one call
+- only for a command of up to 400 characters, since a longer one (a
+heredoc, a script) costs more to send again than the grep's lines. A grep
+inside `$( ... )` or `<( ... )` feeds another command and is not judged.
+Anything more of the grep itself (a redirect, `$`, a pattern file, `-v`,
+a filter on the files such as `--include`, `-g` or `-t`, a count or a
+list of files such as `-c` or `-L`, a pipe to `wc`, `xargs` or another
+grep) or a `cd` it cannot follow before it, and the grep runs. So does a
+grep it cannot answer in full: a name defined nowhere it outlines, a path
+outside a repository, one git ignores or not there. A grep for the bare
+name, every use, is never judged. Each judged grep costs one
+`find_symbol`, about half a second on 7,000 files, until one is answered;
+every other Bash call only has its command line read.
 
 It always exits 0, so a hook that breaks never blocks an agent. It reads
 only the file the call names, to count its lines, or for a grep the

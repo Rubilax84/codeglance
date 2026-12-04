@@ -1,19 +1,19 @@
-//! The search a Bash command runs, when it is one the guard can read: some
-//! plain `cd`s, then one grep (`grep`, `egrep`, `fgrep`, `rg`, `ag` or
+//! The searches a Bash command runs that the guard can read: each pipeline
+//! of it that is one grep (`grep`, `egrep`, `fgrep`, `rg`, `ag` or
 //! `git grep`) with one pattern, over every file of its paths, printing the
-//! lines it matches, with only `head`, `tail`, `sort` or `cat` after it.
-//! Anything else - a second command, a redirection, an expansion, a pattern
-//! from a file, an inverted match, a filter on the files searched, a count
-//! or a list of files, a pipe that turns the lines into something else -
-//! is not read.
+//! lines it matches, with only `head`, `tail`, `sort` or `cat` after it -
+//! under the directory the plain `cd`s before it moved to, whatever else
+//! the command runs around it. A redirection, an expansion, a pattern from
+//! a file, an inverted match, a filter on the files searched, a count or a
+//! list of files, a pipe that turns the lines into something else, a grep
+//! after a `cd` that cannot be followed - none is read.
 
 use crate::shell::{self, GREPS, Segment};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Redirections of the errors, so common after a grep that they should not
 /// stop the reading; they change nothing of what it finds.
 const ERRORS_REDIRECTED: &[&str] = &["2>/dev/null", "2>&1"];
-const CD: &str = "cd";
 /// What a pipe may go on to and still show the lines the grep found.
 const SHOWING_PIPES: &[&str] = &["head", "tail", "sort", "cat"];
 const GIT: &str = "git";
@@ -67,6 +67,9 @@ const LONG_WITH_VALUE: &[&str] = &[
 pub struct Search {
     pub pattern: String,
     pub paths: Vec<PathBuf>,
+    /// Whether the command is this search and its `cd`s only: anything else
+    /// in it has to run again when the search is refused.
+    pub alone: bool,
 }
 
 /// The program, for its short options that take a value and the ones whose
@@ -107,34 +110,56 @@ impl Program {
     }
 }
 
-pub fn search(command: &str) -> Option<Search> {
+/// Every search of `command` the guard can read, in order: each pipeline
+/// that is one grep with only lines-showing pipes after it, whatever runs
+/// before or after it, with the `cd`s before it followed (`~` from `home`).
+pub fn searches(command: &str, home: Option<&Path>) -> Vec<Search> {
     let command = ERRORS_REDIRECTED
         .iter()
         .fold(command.to_owned(), |text, redirection| {
             text.replace(redirection, " ")
         });
-    let segments: Vec<Segment> = shell::segments(&command)
-        .into_iter()
-        .filter(|segment| !segment.text.trim().is_empty())
-        .collect();
-    let at = segments.iter().position(|segment| !is_cd(segment))?;
-    let mut dir = PathBuf::new();
-    for segment in &segments[..at] {
-        match shell::words(&segment.text).as_slice() {
-            [_, to] if !segment.piped && shell::is_plain(&segment.text) && to != "-" => {
-                dir.push(to)
+    let segments = shell::segments(&command);
+    let located = shell::located(&segments, home);
+    located
+        .iter()
+        .filter(|(at, _)| !segments[*at].piped)
+        .filter_map(|(at, dir)| {
+            let pipeline = *at..pipeline_end(&segments, *at);
+            if !segments[at + 1..pipeline.end].iter().all(shows_lines) {
+                return None;
             }
-            _ => return None,
-        }
-    }
-    let grep = &segments[at];
-    if grep.piped || !segments[at + 1..].iter().all(shows_lines) {
+            let (pattern, paths) = grep(&segments[*at])?;
+            let paths = match paths.is_empty() {
+                true => vec![dir.clone()],
+                false => paths.iter().map(|path| dir.join(path)).collect(),
+            };
+            let alone = located.iter().all(|(other, _)| {
+                pipeline.contains(other) || segments[*other].text.trim().is_empty()
+            });
+            Some(Search {
+                pattern,
+                paths,
+                alone,
+            })
+        })
+        .collect()
+}
+
+/// Where the pipeline starting at `at` ends: the next segment no pipe feeds.
+fn pipeline_end(segments: &[Segment], at: usize) -> usize {
+    segments[at + 1..]
+        .iter()
+        .position(|segment| !segment.piped)
+        .map_or(segments.len(), |after| at + 1 + after)
+}
+
+/// The pattern and the paths of a segment that is a plain grep.
+fn grep(segment: &Segment) -> Option<(String, Vec<String>)> {
+    if !shell::is_plain(&segment.text) {
         return None;
     }
-    if !shell::is_plain(&grep.text) {
-        return None;
-    }
-    let words = shell::words(&grep.text);
+    let words = shell::words(&segment.text);
     let (kind, args) = match shell::command(&words) {
         [git, sub, args @ ..] if shell::program(git) == GIT && sub == GIT_GREP => {
             (Program::Grep, args)
@@ -144,12 +169,7 @@ pub fn search(command: &str) -> Option<Search> {
         }
         _ => return None,
     };
-    let (pattern, paths) = arguments(kind, args)?;
-    let paths = match paths.is_empty() {
-        true => vec![dir],
-        false => paths.iter().map(|path| dir.join(path)).collect(),
-    };
-    Some(Search { pattern, paths })
+    arguments(kind, args)
 }
 
 /// Whether a segment after the grep is a pipe that still shows its lines.
@@ -158,12 +178,6 @@ fn shows_lines(segment: &Segment) -> bool {
         && shell::command(&shell::words(&segment.text))
             .first()
             .is_some_and(|program| SHOWING_PIPES.contains(&shell::program(program)))
-}
-
-fn is_cd(segment: &Segment) -> bool {
-    shell::words(&segment.text)
-        .first()
-        .is_some_and(|word| word == CD)
 }
 
 /// The one pattern and the paths of a grep's arguments; `None` for several
@@ -238,15 +252,21 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
 mod tests {
     use super::*;
 
+    const HOME: &str = "/home/me";
+
+    /// The first search of `command`, its pattern and its paths.
     fn read(command: &str) -> Option<(String, String)> {
-        search(command).map(|s| {
-            let paths: Vec<String> = s
-                .paths
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            (s.pattern, paths.join(" "))
-        })
+        searches(command, Some(Path::new(HOME)))
+            .into_iter()
+            .next()
+            .map(|s| {
+                let paths: Vec<String> = s
+                    .paths
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                (s.pattern, paths.join(" "))
+            })
     }
 
     fn found(pattern: &str, path: &str) -> Option<(String, String)> {
@@ -356,9 +376,6 @@ mod tests {
             "grep -A",
             "grep --context",
             "cat x | grep 'class Cart'",
-            "grep 'class Cart' src && ls",
-            "grep 'class Cart' src; ls",
-            "grep 'class Cart' src; head -3 notes",
             "grep 'class Cart' src > out",
             "grep \"$NAME\" src",
             "grep -f patterns src",
@@ -409,5 +426,115 @@ mod tests {
         ] {
             assert_eq!(read(command), None, "{command}");
         }
+    }
+
+    #[test]
+    fn a_grep_among_other_commands_is_read_with_the_cds_before_it() {
+        let cases = [
+            (
+                "cd ~/work/shop && grep -n -A22 'export function total' src/a.ts; cat b.ts",
+                found("export function total", "/home/me/work/shop/src/a.ts"),
+            ),
+            ("cd ~ && rg 'class Cart'", found("class Cart", "/home/me")),
+            ("cd ~/ && rg 'class Cart'", found("class Cart", "/home/me")),
+            (
+                "cd /srv/shop && rg 'class Cart' src",
+                found("class Cart", "/srv/shop/src"),
+            ),
+            (
+                "sed -n 1,9p a.ts; cd apps && grep -rn 'class Cart' . | head -3; git diff",
+                found("class Cart", "apps/."),
+            ),
+            (
+                "grep -rn 'Cart' src | wc -l; grep -rn 'class Cart' lib",
+                found("class Cart", "lib"),
+            ),
+            ("grep 'class Cart' src && ls", found("class Cart", "src")),
+            ("ls || grep 'class Cart' src", found("class Cart", "src")),
+            (
+                "echo x | wc -l; grep 'class Cart' src",
+                found("class Cart", "src"),
+            ),
+        ];
+        for (command, want) in cases {
+            assert_eq!(read(command), want, "{command}");
+        }
+        let all: Vec<String> = searches(
+            "grep -rn 'Cart' src | wc -l; grep -rn 'class Cart' lib | head",
+            None,
+        )
+        .into_iter()
+        .map(|search| search.pattern)
+        .collect();
+        assert_eq!(all, ["class Cart"], "a grep piped on to wc is not read");
+    }
+
+    #[test]
+    fn a_search_is_alone_only_beside_its_cds_and_its_pipes() {
+        let alone = |command: &str| {
+            searches(command, Some(Path::new(HOME)))
+                .first()
+                .map(|search| search.alone)
+        };
+        assert_eq!(alone("grep -rn 'class Cart' src"), Some(true));
+        assert_eq!(
+            alone("cd a && cd ~/b && grep -rn 'class Cart' src | head -3 | sort"),
+            Some(true)
+        );
+        assert_eq!(alone("grep -rn 'class Cart' src\n"), Some(true));
+        assert_eq!(alone("grep -rn 'class Cart' src; ls"), Some(false));
+        assert_eq!(alone("ls && grep -rn 'class Cart' src"), Some(false));
+        assert_eq!(alone("cat a | wc; grep -rn 'class Cart' src"), Some(false));
+    }
+
+    #[test]
+    fn nothing_after_a_cd_it_cannot_follow_is_read() {
+        for command in [
+            "cd ~other && grep 'class Cart'",
+            "cd ~/$DIR && grep 'class Cart'",
+            "cd ~/a b && grep 'class Cart'",
+            "cd ~ x && grep 'class Cart'",
+            "cd && grep 'class Cart'",
+            "grep -rn 'Cart' src; cd - && grep 'class Cart' src",
+        ] {
+            let patterns: Vec<String> = searches(command, Some(Path::new(HOME)))
+                .into_iter()
+                .map(|search| search.pattern)
+                .filter(|pattern| pattern.contains("class"))
+                .collect();
+            assert!(patterns.is_empty(), "{command}: {patterns:?}");
+        }
+        assert_eq!(
+            read("(cd apps && grep -rn 'class Cart' .)"),
+            None,
+            "a cd in a subshell"
+        );
+    }
+
+    #[test]
+    fn a_grep_whose_lines_a_substitution_takes_is_not_read() {
+        for command in [
+            "f=$(grep -rl 'class Cart' src); echo $f",
+            "diff <(grep -rn 'class Cart' a) <(grep -rn 'class Cart' b)",
+            "tee >(grep 'class Cart') < notes",
+            "echo $(ls; grep -rn 'class Cart' src)",
+        ] {
+            assert_eq!(read(command), None, "{command}");
+        }
+        assert_eq!(
+            read("x=$(cd apps && pwd); grep -rn 'class Cart' src"),
+            found("class Cart", "src"),
+            "a cd inside a substitution moves nothing after it"
+        );
+        assert_eq!(
+            read("(grep -rn 'class Cart' src)"),
+            found("class Cart", "src"),
+            "a subshell's lines are shown"
+        );
+        assert_eq!(
+            searches("cd ~ && grep 'class Cart'", None),
+            [],
+            "no home to go to"
+        );
     }
 }

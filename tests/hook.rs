@@ -1,6 +1,6 @@
 mod support;
 
-use codeglance::hook::LONG_FILE_LINES;
+use codeglance::hook::{LONG_FILE_LINES, RESEND_LIMIT};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
@@ -657,8 +657,13 @@ fn a_grep_the_guard_cannot_answer_in_full_runs() {
         ),
         (
             repo.root().to_path_buf(),
-            "grep -rn 'class Cart' . && ls",
-            "more than a grep",
+            "grep -rn 'class Cart' . | wc -l; ls",
+            "a grep piped on to something else, among other commands",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "cd $X && grep -rn 'class Cart' .",
+            "a grep after a cd it cannot follow",
         ),
     ] {
         assert_eq!(refused(&bash(&dir, command)), None, "{why}: {command}");
@@ -712,5 +717,75 @@ fn a_grep_over_a_folder_of_repositories_is_answered_from_all_of_them() {
             root.join("web").display()
         )),
         "{reason}"
+    );
+}
+
+#[test]
+fn a_grep_among_other_commands_is_answered_and_the_rest_asked_again() {
+    let repo = shop();
+    let reason = refused(&bash(
+        repo.root(),
+        "sed -n 1,3p src/lib.rs; grep -n -A4 'export class Cart' libs/cart/src/cart.ts; git status",
+    ))
+    .expect("refused with the answer");
+    assert_eq!(
+        reason,
+        "codeglance knows where `Cart` is defined under libs/cart/src/cart.ts, which this grep looks for:\n\
+         libs/cart/src/cart.ts:1  class  Cart\n\
+         Run the command again with `codeglance read Cart` in place of this grep: it prints the source, \
+         and the rest of the command runs as you wrote it. For every place it is used, grep the name alone."
+    );
+    let reason = refused(&bash(
+        repo.root(),
+        "grep -rn 'class Basket' .; grep -rn 'Cart' . | head; cd src && grep -n 'fn total' lib.rs",
+    ))
+    .expect("the first grep the guard can answer");
+    assert!(
+        reason.starts_with("codeglance knows where `total` is defined under src/lib.rs,"),
+        "{reason}"
+    );
+}
+
+#[test]
+fn a_grep_after_a_cd_home_is_answered_from_there() {
+    let repo = shop();
+    let home = repo.root().parent().unwrap();
+    let name = repo.root().file_name().unwrap().to_str().unwrap();
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/",
+        "tool_input": {"command": format!("cd ~/{name} && grep -rn 'class Cart' libs | head -3")}});
+    let reason = refused(&hook_at_home(&event, home)).expect("refused");
+    assert!(
+        reason.contains("\nlibs/cart/src/cart.ts:1  class  Cart\nRead those lines"),
+        "{reason}"
+    );
+    repo.write("libs/long.ts", &source(LONG_FILE_LINES + 1));
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/",
+        "tool_input": {"command": format!("cd ~/{name} && cat libs/long.ts")}});
+    let reason = refused(&hook_at_home(&event, home)).expect("the read guard follows it too");
+    assert!(reason.starts_with("libs/long.ts is 151 lines."), "{reason}");
+}
+
+#[test]
+fn a_chain_too_long_to_send_again_runs_but_a_long_grep_alone_is_answered() {
+    let repo = shop();
+    let chain = |length: usize| {
+        let start = "grep -rn 'class Cart' libs; echo ";
+        format!("{start}{}", "x".repeat(length - start.len()))
+    };
+    assert_eq!(chain(RESEND_LIMIT).chars().count(), RESEND_LIMIT);
+    assert!(
+        refused(&bash(repo.root(), &chain(RESEND_LIMIT))).is_some(),
+        "up to the limit"
+    );
+    assert_eq!(
+        refused(&bash(repo.root(), &chain(RESEND_LIMIT + 1))),
+        None,
+        "past it"
+    );
+    let alone = format!("grep -rn 'class Cart' {}", ["libs"; 100].join(" "));
+    assert!(alone.chars().count() > RESEND_LIMIT);
+    assert!(
+        refused(&bash(repo.root(), &alone)).is_some(),
+        "nothing to send again"
     );
 }

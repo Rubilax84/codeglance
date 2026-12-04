@@ -4,10 +4,16 @@
 //! without running it (an expansion, a redirection) is told apart rather
 //! than guessed.
 
+use std::path::{Path, PathBuf};
+
 /// The programs that search files for a pattern.
 pub const GREPS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag"];
 /// Words that run the next one: `time grep`, `sudo rg`.
 const WRAPPERS: &[&str] = &["time", "sudo", "command", "exec", "nice"];
+const CD: &str = "cd";
+/// `cd -`, back to a directory the line does not show.
+const PREVIOUS_DIR: &str = "-";
+const HOME_DIR: &str = "~";
 
 /// One simple command of a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +21,23 @@ pub struct Segment {
     /// Whether a pipe feeds it, so it filters another command's output.
     pub piped: bool,
     pub text: String,
+    pub scope: Scope,
 }
+
+/// Where a simple command runs, for what it prints and where its `cd` goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// The line itself: what it prints is shown, its `cd` moves what follows.
+    Line,
+    /// Inside `( ... )`: what it prints is shown, its `cd` ends at `)`.
+    Subshell,
+    /// Inside `$( ... )`, `<( ... )` or `>( ... )`: what it prints is taken
+    /// by the command around it, not shown.
+    Captured,
+}
+
+/// The characters that make the `(` after them a substitution.
+const SUBSTITUTIONS: &[char] = &['$', '<', '>'];
 
 /// The simple commands of a command line; separators inside quotes are
 /// text, and so is a here-document's body.
@@ -25,6 +47,8 @@ pub fn segments(command: &str) -> Vec<Segment> {
     let mut piped = false;
     let mut quote: Option<char> = None;
     let mut documents: Vec<String> = Vec::new();
+    // For each `(` still open, whether it opened a substitution.
+    let mut open: Vec<bool> = Vec::new();
     let mut chars = command.chars().peekable();
     while let Some(c) = chars.next() {
         if quote.is_none() && c == '<' && chars.peek() == Some(&'<') {
@@ -52,10 +76,19 @@ pub fn segments(command: &str) -> Vec<Segment> {
                 if doubled {
                     chars.next();
                 }
+                let substitution = current.ends_with(SUBSTITUTIONS);
                 segments.push(Segment {
                     piped,
                     text: std::mem::take(&mut current),
+                    scope: scope(&open),
                 });
+                match c {
+                    '(' => open.push(substitution),
+                    ')' => {
+                        open.pop();
+                    }
+                    _ => {}
+                }
                 piped = c == '|' && !doubled;
             }
             (None, _) => current.push(c),
@@ -64,8 +97,18 @@ pub fn segments(command: &str) -> Vec<Segment> {
     segments.push(Segment {
         piped,
         text: current,
+        scope: scope(&open),
     });
     segments
+}
+
+/// The scope inside the parentheses still `open`.
+fn scope(open: &[bool]) -> Scope {
+    match (open.contains(&true), open.is_empty()) {
+        (true, _) => Scope::Captured,
+        (false, true) => Scope::Line,
+        (false, false) => Scope::Subshell,
+    }
 }
 
 /// The words of a simple command as the shell hands them to the program:
@@ -153,6 +196,51 @@ pub fn command(words: &[String]) -> &[String] {
 /// `~/bin/rg` as `rg`.
 pub fn program(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
+}
+
+/// Every command of a line but its `cd`s, by its place in `segments`, with
+/// the directory the `cd`s before it moved to: relative to where the line
+/// starts, absolute after a `cd` to an absolute path or to `home` (`~`).
+/// A command whose output is captured (`$( ... )`) is left out, shown to
+/// no one. It stops at a `cd` it cannot follow: `cd -`, an expansion, a
+/// `cd` in a pipe or in parentheses (a subshell, which moves nothing after
+/// it), `~` without a home.
+pub fn located(segments: &[Segment], home: Option<&Path>) -> Vec<(usize, PathBuf)> {
+    let mut dir = PathBuf::new();
+    let mut located = Vec::new();
+    for (at, segment) in segments.iter().enumerate() {
+        if segment.scope == Scope::Captured {
+            continue;
+        }
+        if words(&segment.text).first().map(String::as_str) != Some(CD) {
+            located.push((at, dir.clone()));
+            continue;
+        }
+        let in_pipe = segment.piped || segments.get(at + 1).is_some_and(|next| next.piped);
+        match cd_target(&segment.text, home) {
+            Some(to) if !in_pipe && segment.scope == Scope::Line => dir.push(to),
+            _ => break,
+        }
+    }
+    located
+}
+
+/// Where a `cd` with one plain argument goes; `~` and `~/...` from `home`.
+fn cd_target(text: &str, home: Option<&Path>) -> Option<PathBuf> {
+    let argument = text.trim().strip_prefix(CD)?.trim_start();
+    if let Some(rest) = argument.strip_prefix(HOME_DIR) {
+        let under = rest.strip_prefix('/').or(rest.is_empty().then_some(""))?;
+        let words = words(under);
+        return match words.as_slice() {
+            [] => home.map(Path::to_path_buf),
+            [one] if is_plain(under) => home.map(|home| home.join(one)),
+            _ => None,
+        };
+    }
+    match words(text).as_slice() {
+        [_, to] if is_plain(text) && to != PREVIOUS_DIR => Some(PathBuf::from(to)),
+        _ => None,
+    }
 }
 
 /// The word after `<<` or `<<-`, its quotes taken off.
@@ -265,6 +353,39 @@ mod tests {
                 (false, "z".to_owned()),
                 (false, String::new()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_segment_knows_whether_its_output_is_shown_and_its_cd_stays() {
+        let scopes: Vec<(String, Scope)> = segments("a; (b; c $(d | e) <(f)) && g >(h)")
+            .into_iter()
+            .filter(|segment| !segment.text.trim().is_empty())
+            .map(|segment| (segment.text.trim().to_owned(), segment.scope))
+            .collect();
+        let want = [
+            ("a", Scope::Line),
+            ("b", Scope::Subshell),
+            ("c $", Scope::Subshell),
+            ("d", Scope::Captured),
+            ("e", Scope::Captured),
+            ("<", Scope::Subshell),
+            ("f", Scope::Captured),
+            ("g >", Scope::Line),
+            ("h", Scope::Captured),
+        ];
+        let want: Vec<(String, Scope)> = want
+            .iter()
+            .map(|(text, scope)| (text.to_string(), *scope))
+            .collect();
+        assert_eq!(scopes, want);
+        assert_eq!(
+            segments(r#"echo "$(grep x)" '(a)'"#)
+                .iter()
+                .map(|segment| segment.scope)
+                .collect::<Vec<_>>(),
+            [Scope::Line],
+            "parentheses in quotes are text"
         );
     }
 }
