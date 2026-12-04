@@ -253,7 +253,7 @@ mod tests {
         let root = std::fs::canonicalize(&real).unwrap();
         for given in [link.join("src/a.rs"), link.join("src/new.rs")] {
             let given = given.to_string_lossy().into_owned();
-            let name = claimed(&root, &[given.clone()]).unwrap();
+            let name = claimed(&root, std::slice::from_ref(&given)).unwrap();
             assert_eq!(name.len(), 1, "{given}");
             assert!(name[0].starts_with("src/"), "{name:?}");
         }

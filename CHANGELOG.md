@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+- **Each subagent sits at the board under a seat of its own.** Claude Code
+  sends a session's subagents through the session's one server, so they
+  all wrote as the session and read its news. The hook now leaves word of
+  which subagent makes a board call, the server answers from that
+  subagent's seat (`claude-code 5120 / a1b2c3d4`), and the hook's news and
+  claims are kept per subagent too. To get it, the `PreToolUse` matcher of
+  the hook takes the codeglance tools: `Read|Bash|mcp__.*codeglance.*`.
+  Without that the board answers as before. The command line refuses a
+  name an agent at the board is using.
+- **git runs nothing a repository configures.** A downloaded repository's
+  `.git/config` could name a program for git to run on each read of the
+  index (`core.fsmonitor`) or each file it hashes (a clean or process
+  filter), and codeglance runs git on whatever folder an agent reads. Both
+  are switched off for every git codeglance runs; settings given through
+  `GIT_CONFIG_*` are kept.
+- A file git was told not to watch (`assume-unchanged`, `skip-worktree`)
+  is outlined from the disk, not from the blob it had when told.
+- A cached outline is the release's own: an entry another release wrote is
+  outlined again (cache format `v3`). A cache folder a repository commits
+  is neither read nor written.
+- The server keeps up to 10 000 outlines in memory in front of the disk
+  cache.
+- Board news is noticed by the board's size as well as its time, so a note
+  written within the file system's clock step is still heard.
+- Another session's subagents count as that session in the list a new
+  session gets and in the word after an edit: an edit a subagent made is
+  the session's, and a session whose subagent writes is working.
+- A claimed file has one spelling (`./a/../b.rs` is `b.rs`), and a path
+  through a link into the repository is inside it.
+- The read hook names a file as the tools of a folder of repositories do.
+- A definition grep runs where source codeglance does not outline lives.
+- Transcripts are read a line at a time, not whole into memory.
+- Every file codeglance writes goes through one atomic writer with a
+  temporary name per write; the hook's memory of the board is owner-only.
+
 ## 0.2.5 - 2026-12-05
 
 - **The server starts outside a repository too.** An agent started in the

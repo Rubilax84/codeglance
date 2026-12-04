@@ -102,7 +102,7 @@ mod tests {
         let file = root.join("src/a.rs").to_string_lossy().into_owned();
         seats
             .main()
-            .claim(&[file.clone()], "parent edits", None, 2 * MIN)
+            .claim(std::slice::from_ref(&file), "parent edits", None, 2 * MIN)
             .unwrap();
         seats
             .main()
