@@ -474,7 +474,7 @@ fn across_sessions_each_hit_names_its_session_and_ties_go_to_the_newer() {
     ]);
     let recall = project.recall(None, ENOUGH);
     let answer = recall
-        .search_sessions(&project.files, "deploy key", 10)
+        .search_project(&project.files, 10, "deploy key", 10)
         .unwrap();
     assert_eq!(hits(&answer), ["aaaaaaaa #1", "bbbbbbbb #1"], "{answer}");
     assert!(
@@ -502,7 +502,7 @@ fn across_sessions_each_hit_names_its_session_and_ties_go_to_the_newer() {
     assert!(answer.contains("--show <number> --transcript"), "{answer}");
 
     let answer = recall
-        .search_sessions(&project.files, "rollout restart", 10)
+        .search_project(&project.files, 10, "rollout restart", 10)
         .unwrap();
     assert_eq!(
         hits(&answer),
@@ -515,7 +515,7 @@ fn across_sessions_each_hit_names_its_session_and_ties_go_to_the_newer() {
         "a session with two hits is listed once: {answer}"
     );
     let answer = recall
-        .search_sessions(&project.files, "deploy key", 1)
+        .search_project(&project.files, 10, "deploy key", 1)
         .unwrap();
     assert_eq!(hits(&answer), ["aaaaaaaa #1"]);
 }
@@ -527,15 +527,18 @@ fn across_sessions_one_that_is_no_transcript_is_left_out_and_nothing_found_says_
     std::fs::write(&stray, said("the deploy key").to_string()).unwrap();
     let recall = project.recall(None, ENOUGH);
     let paths = [stray, project.files[0].clone()];
-    let answer = recall.search_sessions(&paths, "deploy key", 10).unwrap();
+    let answer = recall.search_project(&paths, 10, "deploy key", 10).unwrap();
     assert!(
-        answer.starts_with("nothing found in 1 of the project's latest sessions"),
+        answer.starts_with("nothing found in 1 sessions of the project"),
         "{answer}"
     );
-    assert!(answer.contains("--sessions <count>"), "{answer}");
-    let answer = recall.search_sessions(&paths, "clone", 10).unwrap();
+    assert!(
+        !answer.contains("not indexed"),
+        "a file that is no transcript is not waiting: {answer}"
+    );
+    let answer = recall.search_project(&paths, 10, "clone", 10).unwrap();
     assert_eq!(hits(&answer), ["s1 #2"], "{answer}");
-    assert!(recall.search_sessions(&paths, " \t", 10).is_err());
+    assert!(recall.search_project(&paths, 10, " \t", 10).is_err());
 }
 
 #[test]
@@ -559,7 +562,7 @@ fn across_sessions_the_model_ranks_only_once_every_session_is_embedded() {
     let embedder = MarkEmbedder::new();
     let unembedded = project.recall(Some(embedder.clone()), Duration::ZERO);
     let answer = unembedded
-        .search_sessions(&project.files, "meaning", 10)
+        .search_project(&project.files, 10, "meaning", 10)
         .unwrap();
     assert!(
         answer.starts_with("nothing found"),
@@ -573,7 +576,7 @@ fn across_sessions_the_model_ranks_only_once_every_session_is_embedded() {
         &codeglance::transcript::entries(&std::fs::read_to_string(&project.files[0]).unwrap()),
     );
     let answer = unembedded
-        .search_sessions(&project.files, "meaning", 10)
+        .search_project(&project.files, 10, "meaning", 10)
         .unwrap();
     assert!(
         answer.starts_with("nothing found"),
@@ -581,7 +584,7 @@ fn across_sessions_the_model_ranks_only_once_every_session_is_embedded() {
     );
 
     let answer = first_only
-        .search_sessions(&project.files, "meaning", 10)
+        .search_project(&project.files, 10, "meaning", 10)
         .unwrap();
     assert_eq!(hits(&answer)[..2], ["s1 #1", "s2 #1"], "{answer}");
     assert_eq!(
@@ -589,4 +592,149 @@ fn across_sessions_the_model_ranks_only_once_every_session_is_embedded() {
         4,
         "each entry embedded once, both sessions in one budget"
     );
+}
+
+/// The sessions of a project, newest first, the oldest past `recent`.
+fn older_project() -> Project {
+    let mut decided = vec![said("lunch")];
+    decided.push(said(
+        "we keep transcripts for half a year, decided with the owner",
+    ));
+    Project::new(&[
+        (
+            "aaaaaaaa-latest",
+            vec![said("polish the paint brush"), said("the brush is round")],
+        ),
+        ("bbbbbbbb-older", decided),
+        (
+            "cccccccc-oldest",
+            vec![said("an unrelated chat about lunch")],
+        ),
+    ])
+}
+
+#[test]
+fn an_older_session_is_searched_by_its_words_beside_the_latest_whole() {
+    let project = older_project();
+    let recall = project.recall(None, ENOUGH);
+    let answer = recall
+        .search_project(&project.files, 1, "how long do we keep transcripts", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
+    assert!(!answer.contains("not indexed"), "{answer}");
+    let answer = recall
+        .search_project(&project.files, 1, "round brush", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["aaaaaaaa #2", "aaaaaaaa #1"], "{answer}");
+    let answer = recall
+        .search_project(&project.files, 1, "the owner never said", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
+    let answer = recall
+        .search_project(&project.files, 1, "zebra", 10)
+        .unwrap();
+    assert!(
+        answer.starts_with("nothing found in 3 sessions of the project"),
+        "{answer}"
+    );
+}
+
+#[test]
+fn the_words_of_a_session_are_kept_and_read_again_only_when_it_changes() {
+    let project = older_project();
+    let recall = project.recall(None, ENOUGH);
+    recall
+        .search_project(&project.files, 1, "transcripts", 10)
+        .unwrap();
+    let kept = |name: &str| {
+        project
+            .dir
+            .path()
+            .join(SESSIONS_DIR)
+            .join(name)
+            .join("terms.cgs")
+    };
+    for name in ["aaaaaaaa-latest", "bbbbbbbb-older", "cccccccc-oldest"] {
+        assert!(kept(name).exists(), "{name}");
+    }
+    let before = std::fs::read(kept("bbbbbbbb-older")).unwrap();
+    // With no time to read, the older sessions answer from their kept words.
+    let hurried = project.recall(None, Duration::ZERO);
+    let answer = hurried
+        .search_project(&project.files, 1, "half a year", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
+    let mut grown = std::fs::read_to_string(&project.files[1]).unwrap();
+    grown.push('\n');
+    grown.push_str(&said("and the vectors for a month").to_string());
+    std::fs::write(&project.files[1], grown).unwrap();
+    let answer = recall
+        .search_project(&project.files, 1, "vectors month", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["bbbbbbbb #3"], "{answer}");
+    assert_ne!(std::fs::read(kept("bbbbbbbb-older")).unwrap(), before);
+}
+
+#[test]
+fn with_no_time_the_latest_are_still_read_and_the_answer_says_how_many_wait() {
+    let project = older_project();
+    let hurried = project.recall(None, Duration::ZERO);
+    let answer = hurried
+        .search_project(&project.files, 1, "round brush", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["aaaaaaaa #2", "aaaaaaaa #1"], "{answer}");
+    assert!(
+        answer.ends_with(
+            "\n2 older sessions are not indexed yet: the next search reads more of them"
+        ),
+        "{answer}"
+    );
+    let answer = hurried
+        .search_project(&project.files, 1, "half a year", 10)
+        .unwrap();
+    assert!(
+        answer.starts_with("nothing found in 1 sessions"),
+        "{answer}"
+    );
+    let answer = project
+        .recall(None, ENOUGH)
+        .search_project(&project.files, 1, "half a year", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
+}
+
+#[test]
+fn only_the_best_entries_of_the_older_sessions_join_the_ranking() {
+    let mut many: Vec<Value> = (0..codeglance::recall::OLDER_CANDIDATES + 5)
+        .map(|n| said(&format!("budget note {n}")))
+        .collect();
+    many.push(said("budget budget budget review"));
+    let project = Project::new(&[
+        ("aaaaaaaa-latest", vec![said("nothing here")]),
+        ("bbbbbbbb-older", many),
+    ]);
+    let recall = project.recall(None, ENOUGH);
+    let answer = recall
+        .search_project(&project.files, 1, "budget review", 1000)
+        .unwrap();
+    let found = hits(&answer);
+    assert_eq!(
+        found.len(),
+        codeglance::recall::OLDER_CANDIDATES,
+        "{answer}"
+    );
+    assert_eq!(
+        found[0],
+        format!("bbbbbbbb #{}", codeglance::recall::OLDER_CANDIDATES + 6)
+    );
+}
+
+#[test]
+fn without_a_place_to_keep_words_every_search_reads_the_transcripts() {
+    let project = older_project();
+    let recall = Recall::new(None, PathBuf::new(), ENOUGH);
+    let answer = recall
+        .search_project(&project.files, 1, "half a year", 10)
+        .unwrap();
+    assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
 }

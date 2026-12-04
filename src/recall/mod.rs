@@ -9,11 +9,14 @@
 //! sessions and `session` reads one for a search across them; `render`
 //! writes the answers.
 
+mod across;
+pub use across::OLDER_CANDIDATES;
 pub mod handoff;
 pub mod project;
 pub mod render;
 mod session;
 pub(crate) mod session_dir;
+mod terms;
 pub mod vectors;
 
 use crate::embed::Embedder;
@@ -31,6 +34,10 @@ use vectors::{Key, SessionVectors};
 /// Where the vectors of sessions are kept, under the home directory.
 pub const SESSIONS_DIR: &str = ".cache/codeglance/sessions";
 pub const TOP: usize = 10;
+/// How long a session's folder (its vectors and words) outlives its last
+/// write: past the half year a transcript can be kept, so the words of an
+/// old session are not read again every month.
+pub const SESSIONS_KEPT: Duration = Duration::from_secs(200 * 24 * 60 * 60);
 /// How many of a project's latest sessions a search without a transcript
 /// reads: enough to reach the work of the last days, few enough to read in
 /// a second or two.
@@ -87,27 +94,6 @@ impl Recall {
         Ok(render::hits(&found, &path))
     }
 
-    /// The entries of the transcripts at `paths` closest to `query`, across
-    /// them all. One that cannot be read is left out, as a broken
-    /// repository is from a folder of them.
-    pub fn search_sessions(&self, paths: &[PathBuf], query: &str, limit: usize) -> Result<String> {
-        let query = asked(query)?;
-        let sessions: Vec<Session> = paths
-            .iter()
-            .filter_map(|path| Session::read(path).ok())
-            .collect();
-        let groups: Vec<(&str, &[Entry])> = sessions
-            .iter()
-            .map(|session| (session.name.as_str(), session.entries.as_slice()))
-            .collect();
-        let found: Vec<(&Session, &Entry)> = self
-            .ranked(&groups, query, limit)
-            .into_iter()
-            .map(|(group, entry)| (&sessions[group], entry))
-            .collect();
-        Ok(render::hits_across(&found, sessions.len()))
-    }
-
     /// The entries numbered `numbers`, whole.
     pub fn show(&self, path: &Path, numbers: &[usize]) -> Result<String> {
         let path = transcript::allowed(path)?;
@@ -145,23 +131,36 @@ impl Recall {
         query: &str,
         limit: usize,
     ) -> Vec<(usize, &'a Entry)> {
+        let bags: Vec<Bag> = groups
+            .iter()
+            .flat_map(|(_, entries)| entries.iter())
+            .map(|entry| Bag::of_text(indexed(&entry.text)))
+            .collect();
+        let words = scores(&query_terms(query), &bags);
+        self.fused(groups, &words, query, limit)
+    }
+
+    /// `ranked` with the words already scored, one score per entry of the
+    /// groups in order: a search across a project scores them over all of
+    /// its sessions, not only the entries ranked here.
+    fn fused<'a>(
+        &self,
+        groups: &[(&str, &'a [Entry])],
+        words: &[f32],
+        query: &str,
+        limit: usize,
+    ) -> Vec<(usize, &'a Entry)> {
         let entries: Vec<(usize, &'a Entry)> = groups
             .iter()
             .enumerate()
             .flat_map(|(group, (_, entries))| entries.iter().map(move |entry| (group, entry)))
             .collect();
-        let texts: Vec<&str> = entries
-            .iter()
-            .map(|(_, entry)| indexed(&entry.text))
-            .collect();
-        let bags: Vec<Bag> = texts.iter().map(|text| Bag::of_text(text)).collect();
-        let words = scores(&query_terms(query), &bags);
         let dense = self.dense(groups, query);
         let none = vec![0.0; entries.len()];
         let scored = fuse(
             &Signals {
                 dense: &dense,
-                chunk_words: &words,
+                chunk_words: words,
                 file_words: &none,
                 demotion: &none,
             },

@@ -574,19 +574,29 @@ fn what_comes_back_stays_within_its_budget() {
 #[test]
 fn the_hook_after_a_compaction_prunes_old_sessions() {
     let home = tempfile::tempdir().unwrap();
-    let old = home.path().join(".cache/codeglance/sessions/old");
-    std::fs::create_dir_all(&old).unwrap();
-    std::fs::write(old.join("s-2.vec"), [0u8; 4]).unwrap();
-    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 24 * 60 * 60);
-    for path in [old.join("s-2.vec"), old.clone()] {
-        std::fs::File::open(path)
-            .unwrap()
-            .set_modified(long_ago)
-            .unwrap();
-    }
+    let days_ago = |name: &str, days: u64| {
+        let dir = home.path().join(".cache/codeglance/sessions").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("terms.cgs"), [0u8; 4]).unwrap();
+        let when =
+            std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 60 * 60);
+        for path in [dir.join("terms.cgs"), dir.clone()] {
+            std::fs::File::open(path)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        }
+        dir
+    };
+    let old = days_ago("old", 201);
+    let half_year = days_ago("half-year", 190);
     let transcript = compacted_session(home.path(), None);
     hook_at_home(&compact_event(&transcript, "compact"), home.path());
     assert!(!old.exists());
+    assert!(
+        half_year.exists(),
+        "a session within the half year keeps its words"
+    );
 }
 
 /// A repository with a class in a library and an ignored copy of it.

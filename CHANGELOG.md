@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`recall` searches every session of the project**, not only the latest
+  ten: the latest are ranked whole as before, and from every older one the
+  entries that share the most words with the question join them. The words
+  of each session are kept (hashes and counts, no text) and read again only
+  when its transcript changed: on 535 sessions and 10 GB of transcripts,
+  104 MB of words and about 2 s a search. Sessions never indexed are read
+  for up to 10 s a search, the latest first, and the answer says how many
+  are left. A session's folder now lives 200 days after its last write.
 - **Sessions hear of each other**: a session that starts gets the other
   sessions of the project, the latest first, one line each (working now
   or how long ago, title, branch, last prompt and last words), so it knows

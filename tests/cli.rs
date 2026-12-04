@@ -136,7 +136,7 @@ fn stdout(out: &std::process::Output) -> String {
 }
 
 #[test]
-fn recall_without_a_transcript_searches_the_latest_sessions_of_the_project_it_runs_in() {
+fn recall_without_a_transcript_searches_the_sessions_of_the_project_it_runs_in() {
     let sessions = Sessions::new(".claude");
     let inside = sessions.project.join("src");
     for config in [None, Some("")] {
@@ -158,8 +158,18 @@ fn recall_without_a_transcript_searches_the_latest_sessions_of_the_project_it_ru
         );
         assert!(text.contains("2d0newer.jsonl"), "{text}");
     }
+    // One session ranked whole, and the older one still found by its words.
     let newest = sessions.recall(&inside, None, &["signing key", "--sessions", "1"]);
-    assert!(!stdout(&newest).contains("1d0older"), "{}", stdout(&newest));
+    let text = stdout(&newest);
+    let firsts: Vec<&str> = text.lines().take(2).collect();
+    assert_eq!(
+        firsts,
+        [
+            "2d0newer  #1  2026-12-03 09:00  user  the signing key moved",
+            "1d0older  #1  2026-12-03 09:00  user  rotate the signing key",
+        ],
+        "{text}"
+    );
 
     let elsewhere = sessions.home.path().to_path_buf();
     let repo = sessions.project.to_string_lossy().into_owned();

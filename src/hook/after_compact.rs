@@ -6,8 +6,7 @@
 //! summary, and writes that summary to the transcript after both, so the
 //! only summary here would be the one of the compaction before.
 
-use crate::recall::{Recall, session_name, vectors};
-use crate::store::PRUNE_AGE;
+use crate::recall::{Recall, SESSIONS_KEPT, session_name, vectors};
 use crate::transcript;
 use serde_json::Value;
 use std::path::Path;
@@ -33,7 +32,7 @@ impl AfterCompact {
         let jsonl = std::fs::read_to_string(&path).ok()?;
         self.recall
             .warm(&session_name(&path), &transcript::entries(&jsonl));
-        vectors::prune(self.recall.sessions(), PRUNE_AGE);
+        vectors::prune(self.recall.sessions(), SESSIONS_KEPT);
         Some(note(&path))
     }
 }

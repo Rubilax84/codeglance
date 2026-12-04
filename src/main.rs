@@ -130,7 +130,8 @@ enum Command {
             requires = "transcript"
         )]
         show: Vec<usize>,
-        /// Without --transcript: how many of the project's latest sessions to search.
+        /// Without --transcript: how many of the project's latest sessions are
+        /// ranked whole, by words and meaning; every older one is searched by its words.
         #[arg(
             long,
             value_name = "COUNT",
@@ -211,7 +212,7 @@ fn recall(
         (Some(query), Some(transcript)) => recall.search(transcript, query, limit)?,
         (None, Some(transcript)) => recall.show(transcript, show)?,
         (Some(query), None) => {
-            recall.search_sessions(&latest_sessions(cli, sessions)?, query, limit)?
+            recall.search_project(&latest_sessions(cli, usize::MAX)?, sessions, query, limit)?
         }
         (None, None) => unreachable!("clap asks for a query or --show with --transcript"),
     };

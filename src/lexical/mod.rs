@@ -5,7 +5,7 @@
 //! (on disk, and in memory for a server through `MemoTerms`).
 
 mod bm25;
-mod codec;
+pub(crate) mod codec;
 mod memo;
 mod terms;
 mod words;

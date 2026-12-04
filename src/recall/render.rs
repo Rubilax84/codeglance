@@ -31,8 +31,8 @@ pub fn hits(found: &[&Entry], transcript: &Path) -> String {
 pub fn hits_across(found: &[(&Session, &Entry)], searched: usize) -> String {
     if found.is_empty() {
         return format!(
-            "nothing found in {searched} of the project's latest sessions: try other words \
-             (a file name, a command, a number), or more sessions with --sessions <count>"
+            "nothing found in {searched} sessions of the project: try other words \
+             (a file name, a command, a number)"
         );
     }
     let mut out: Vec<String> = found

@@ -418,9 +418,9 @@ summaries themselves, thinking and earlier `recall` calls are left out.
 
 ### What an earlier session did
 
-Without `--transcript` it searches the latest sessions of the project it is
-run in, so a new session finds what an earlier one did without being told
-which file that was:
+Without `--transcript` it searches every session of the project it is run
+in, so a new session finds what an earlier one did, a day or months ago,
+without being told which file that was:
 
 ```sh
 codeglance recall "the review of the coupon form"
@@ -430,10 +430,12 @@ codeglance recall "validateCoupon" --sessions 30
 The project is the folder Claude Code keeps for the current directory, or
 for the nearest directory above it that has sessions (a shell that went
 into a subfolder is still in the project), under `$CLAUDE_CONFIG_DIR/projects/`
-or, with that unset, `~/.claude/projects/`. It reads the 10 latest
-transcripts (`--sessions` for more) and ranks their entries as one list;
-each line starts with the session it is from, and the transcripts follow
-for `--show`:
+or, with that unset, `~/.claude/projects/`. The 10 latest sessions
+(`--sessions` for another number) are ranked whole, by words and meaning;
+from every older one the 200 entries that share the most words with the
+question join them, a word counted as rare or common over all the
+project's sessions. Each line starts with the session it is from, and the
+transcripts follow for `--show`:
 
 ```text
 52f864fb  #41  2026-12-03 15:03  Bash  command: cat coupon.dto.ts ...
@@ -443,8 +445,16 @@ codeglance recall --show <number> --transcript <its session's transcript> prints
   cce8021d  ~/.claude-work/projects/-Users-me-work-shop/cce8021d-....jsonl
 ```
 
-Only the first 4 KiB of each entry is kept while it searches, so ten
-sessions of half a gigabyte are read in about half a second.
+Only the first 4 KiB of each entry is searched. The words of each session
+are kept (their hashes and counts, never text), stamped with the
+transcript's length and time, so a transcript is read again only when it
+changed: on a project of 535 sessions and 10 GB of transcripts the kept
+words are 104 MB and a search takes about 2 s, most of it reading the
+sessions still being written. The first search reads the sessions never
+indexed for up to 10 seconds, the latest first, and says how many are
+left; the next ones go on from there (two searches indexed those 535).
+An old session is found only by a word of the question: its meaning ranks
+it once it has joined.
 
 ### How it ranks
 
@@ -605,7 +615,9 @@ so every path goes through one guard:
   only the folder of the project they run in, and in it only files, not
   links. They keep a session's vectors (no text) in
   `~/.cache/codeglance/sessions/<session>/`, created 0700, and remove a
-  session's folder 30 days after it was last written. The one text kept
+  session's folder 200 days after it was last written, past the half year
+  Claude Code can be set to keep transcripts. Beside them `terms.cgs`
+  keeps the hashes of each entry's words with their counts, no text. The one text kept
   there is a compaction's summary, 0600, from the `PostCompact` hook until
   the next prompt or tool call takes and deletes it. The other is
   `neighbours-told`: the short names of other sessions and the paths of
