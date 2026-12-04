@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 
 /// The newest entry this session was shown, in microseconds.
 const SEEN_FILE: &str = "board-seen";
+/// The board's stamp when the session last read it.
+const STAMP_FILE: &str = "board-stamp";
 /// The session's own name on the board, read from a board answer.
 const SELF_FILE: &str = "board-self";
 /// The claims the session was told of, one `by\tat\tfile` a line.
@@ -87,10 +89,12 @@ impl BoardNews {
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
         let edited = edited_path(tool, &event["tool_input"]);
-        if edited.is_none() && board.written().is_none_or(|written| written <= seen) {
+        let stamp = board.stamp();
+        if edited.is_none() && (stamp.is_none() || stamp == memory.read(STAMP_FILE)) {
             return None;
         }
         let entries = board.entries();
+        memory.write(STAMP_FILE, &stamp.unwrap_or_default());
         if is_board_tool(tool) && tool.ends_with(LOOK_TOOL_SUFFIX) {
             memory.write(SEEN_FILE, &newest(&entries).to_string());
             return None;
@@ -326,6 +330,38 @@ mod tests {
         let start = place.start(now).unwrap();
         assert!(start.contains("At the board now: codex 1 ("), "{start}");
         assert!(!start.contains("claude-code 1"), "{start}");
+    }
+
+    /// A file system that keeps times to the second (or a clock behind
+    /// the writer's) can leave the board's time behind its newest entry.
+    #[test]
+    fn a_note_is_heard_whatever_time_the_file_system_keeps() {
+        let place = Place::new();
+        let now = 100_000 * MIN;
+        let codex = place.seat("codex 9");
+        codex.note("first", now).unwrap();
+        place.start(now);
+        codex.note("second", now + MIN).unwrap();
+        let file = Board::new(&place.boards, &place.root).dir().join("board.jsonl");
+        let behind = std::time::UNIX_EPOCH + std::time::Duration::from_micros(now - MIN);
+        fs::File::options().write(true).open(&file).unwrap().set_modified(behind).unwrap();
+        let told = place.prompt(now + 2 * MIN).unwrap();
+        assert!(told.contains("second"), "{told}");
+        assert_eq!(place.prompt(now + 3 * MIN), None, "nothing since");
+    }
+
+    /// A board unchanged since the session last read it is not read again:
+    /// the stamp alone answers, whatever else the session forgot.
+    #[test]
+    fn an_unchanged_board_is_not_read_again() {
+        let place = Place::new();
+        let now = 100_000 * MIN;
+        place.seat("codex 9").note("old news", now).unwrap();
+        place.start(now);
+        assert_eq!(place.prompt(now + MIN), None);
+        let memory = place.news.memory_for_test(&place.event("x", json!({})));
+        memory.write(SEEN_FILE, "0");
+        assert_eq!(place.prompt(now + 2 * MIN), None, "the stamp is unchanged");
     }
 
     /// A subagent reads the board as an agent of its own: what it was told

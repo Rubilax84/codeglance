@@ -71,14 +71,13 @@ impl Board {
             .collect()
     }
 
-    /// When the board was last written, in microseconds: a reader that has
-    /// seen past it has nothing to read.
-    pub fn written(&self) -> Option<u64> {
-        let modified = fs::metadata(self.dir.join(ENTRIES_FILE))
-            .ok()?
-            .modified()
-            .ok()?;
-        Some(modified.duration_since(UNIX_EPOCH).ok()?.as_micros() as u64)
+    /// The board's size and when it was last written: a reader that kept
+    /// the same stamp has nothing new to read. The size changes with every
+    /// entry even where the file system keeps the time to the second.
+    pub fn stamp(&self) -> Option<String> {
+        let meta = fs::metadata(self.dir.join(ENTRIES_FILE)).ok()?;
+        let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(format!("{}-{}", meta.len(), modified.as_nanos()))
     }
 
     /// Marks the process `pid` at the board as `by` until the guard goes.
@@ -196,7 +195,7 @@ mod tests {
     fn entries_come_back_in_order_and_a_broken_line_is_left_out() {
         let (_dir, board, root) = board();
         assert!(board.entries().is_empty(), "no board yet");
-        assert_eq!(board.written(), None);
+        assert_eq!(board.stamp(), None);
         board
             .append(&Entry::note("a 1", "first", 10).unwrap(), &root)
             .unwrap();
@@ -210,7 +209,20 @@ mod tests {
             .unwrap();
         let texts: Vec<String> = board.entries().into_iter().map(|e| e.text).collect();
         assert_eq!(texts, ["first", "second"]);
-        assert!(board.written().is_some());
+        let stamp = board.stamp().unwrap();
+        let file = board.dir().join(ENTRIES_FILE);
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        board
+            .append(&Entry::note("c 3", "third", 30).unwrap(), &root)
+            .unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_ne!(board.stamp().unwrap(), stamp, "a write within the same tick still shows");
+        assert!(board.stamp().is_some());
         assert_eq!(
             fs::read_to_string(board.dir().join(ROOT_FILE)).unwrap(),
             root.to_string_lossy()
