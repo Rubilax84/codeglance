@@ -21,6 +21,8 @@ pub const NEWS_SHOWN: usize = 10;
 pub const CLAIM_MINUTES: u64 = 120;
 pub const CLAIM_MAX_MINUTES: u64 = 8 * 60;
 const MICROS_PER_MINUTE: u64 = 60_000_000;
+/// As much of a subagent's id as its seat's name shows.
+const HELPER_CHARS: usize = 8;
 
 pub struct Seat {
     board: Board,
@@ -43,6 +45,16 @@ impl Seat {
     pub fn named(board: Board, root: PathBuf, name: &str) -> Seat {
         let seat = Seat::new(board, root, None);
         let _ = seat.name.set(name.to_owned());
+        seat
+    }
+
+    /// The seat of the subagent `agent` of the agent this seat serves: a
+    /// name of its own, what it has seen, its own claims, which end with
+    /// the same process.
+    pub fn helper(&self, agent: &str) -> Seat {
+        let seat = Seat::new(self.board.clone(), self.root.clone(), self.pid);
+        let short: String = agent.chars().take(HELPER_CHARS).collect();
+        let _ = seat.name.set(format!("{} / {short}", self.name()));
         seat
     }
 

@@ -4,7 +4,7 @@
 
 mod board;
 
-use crate::board::{Board, Seat};
+use crate::board::{Board, Callers, Seat, Seats};
 use crate::search::Search;
 use crate::tools::Tools;
 use anyhow::{Result, anyhow};
@@ -77,21 +77,22 @@ pub struct SearchCodeArgs {
 pub struct Server {
     tools: Arc<Tools>,
     search: Option<Arc<Search>>,
-    /// The agent's seat at the repository's board; none without a home.
-    seat: Option<Arc<Seat>>,
+    /// The seats at the repository's board of the session and of its
+    /// subagents; none without a home.
+    seats: Option<Arc<Seats>>,
     tool_router: ToolRouter<Self>,
 }
 
 #[tool_router]
 impl Server {
     /// Without `search` the search_code tool is not listed at all, nor
-    /// the board's tools without a `seat`.
-    pub fn new(tools: Tools, search: Option<Search>, seat: Option<Seat>) -> Self {
+    /// the board's tools without `seats`.
+    pub fn new(tools: Tools, search: Option<Search>, seats: Option<Seats>) -> Self {
         let mut tool_router = Self::tool_router();
         if search.is_none() {
             tool_router.remove_route(SEARCH_TOOL);
         }
-        if seat.is_some() {
+        if seats.is_some() {
             tool_router.merge(Self::board_router());
         }
         for route in tool_router.map.values_mut() {
@@ -100,7 +101,7 @@ impl Server {
         Server {
             tools: Arc::new(tools),
             search: search.map(Arc::new),
-            seat: seat.map(Arc::new),
+            seats: seats.map(Arc::new),
             tool_router,
         }
     }
@@ -165,7 +166,7 @@ impl ServerHandler for Server {
                     Some(_) => SEARCH_INSTRUCTIONS,
                     None => "",
                 },
-                match self.seat {
+                match self.seats {
                     Some(_) => board::BOARD_INSTRUCTIONS,
                     None => "",
                 }
@@ -191,24 +192,25 @@ fn reply(answer: Result<String>) -> CallToolResult {
 /// is named after the client once it has said who it is, and leaves the
 /// board when the server ends; without a root there is no board to sit at.
 pub async fn serve(tools: Tools, search: Option<Search>, root: Option<&Path>) -> Result<()> {
-    let seat = root.zip(Board::boards_dir()).map(|(root, boards)| {
-        Seat::served(
-            Board::new(&boards, root),
-            root.to_path_buf(),
-            std::process::id(),
+    let seats = root.zip(Board::boards_dir()).map(|(root, boards)| {
+        let board = Board::new(&boards, root);
+        let callers = Callers::of(&board);
+        Seats::new(
+            Seat::served(board, root.to_path_buf(), std::process::id()),
+            callers,
         )
     });
-    let server = Server::new(tools, search, seat);
-    let seat = server.seat.clone();
+    let server = Server::new(tools, search, seats);
+    let seats = server.seats.clone();
     let service = server.serve(stdio()).await?;
-    if let Some(seat) = seat {
+    if let Some(seats) = seats {
         let agent = service
             .peer()
             .peer_info()
             .map(|info| info.client_info.name.clone())
             .unwrap_or_default();
         // A board that cannot be written leaves the other tools working.
-        let _ = seat.sit(&agent, crate::board::now());
+        let _ = seats.main().sit(&agent, crate::board::now());
     }
     service.waiting().await?;
     Ok(())

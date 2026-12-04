@@ -26,6 +26,7 @@ const PRUNE_BYTES: u64 = 256 * 1024;
 pub const KEPT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 const HOME_ENV: &str = "HOME";
 
+#[derive(Clone)]
 pub struct Board {
     dir: PathBuf,
 }

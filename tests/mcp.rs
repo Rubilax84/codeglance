@@ -147,11 +147,22 @@ impl Client {
     }
 
     fn call(&mut self, id: u64, tool: &str, arguments: Value) -> (bool, String) {
-        let reply = self.request(
-            id,
-            "tools/call",
-            json!({"name": tool, "arguments": arguments}),
-        );
+        self.call_as(id, tool, arguments, None)
+    }
+
+    /// As Claude Code calls: the tool call's id in `_meta`.
+    fn call_as(
+        &mut self,
+        id: u64,
+        tool: &str,
+        arguments: Value,
+        tool_use_id: Option<&str>,
+    ) -> (bool, String) {
+        let mut params = json!({"name": tool, "arguments": arguments});
+        if let Some(call) = tool_use_id {
+            params["_meta"] = json!({"claudecode/toolUseId": call});
+        }
+        let reply = self.request(id, "tools/call", params);
         let result = &reply["result"];
         let text = result["content"][0]["text"]
             .as_str()
@@ -516,4 +527,72 @@ fn outside_every_repository_the_commands_still_refuse() {
             dir.display()
         )
     );
+}
+
+/// What Claude Code's hook gets before a subagent's board call.
+fn hook_before(home: &Path, root: &Path, tool: &str, agent: Option<&str>, call: &str) {
+    let mut event = json!({"hook_event_name": "PreToolUse", "tool_name": tool,
+        "tool_use_id": call, "cwd": root, "tool_input": {},
+        "transcript_path": home.join(".claude/projects/p/session-1.jsonl")});
+    if let Some(agent) = agent {
+        event["agent_id"] = json!(agent);
+    }
+    let mut hook = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .arg("hook")
+        .env("HOME", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    hook.stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    assert!(hook.wait().unwrap().success());
+}
+
+/// Claude Code serves a session's subagents through the session's own
+/// server; the hook tells it which one calls, and each gets a seat.
+#[test]
+fn a_subagent_the_hook_names_sits_apart_from_its_session() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let home = tempfile::tempdir().unwrap();
+    let mut server = Client::at_home(&repo, home.path());
+    server.initialize_as("claude-code");
+    let pid = server.child.id();
+    let (failed, _) = server.call_as(
+        2,
+        "claim",
+        json!({"files": ["src/a.rs"], "why": "parent edits"}),
+        Some("toolu_parent"),
+    );
+    assert!(!failed);
+    hook_before(home.path(), repo.root(), "mcp__codeglance__claim", Some("a1b2c3d4e5"), "toolu_sub");
+    let (failed, claimed) = server.call_as(
+        3,
+        "claim",
+        json!({"files": ["src/a.rs"], "why": "helper edits"}),
+        Some("toolu_sub"),
+    );
+    assert!(!failed, "{claimed}");
+    assert!(
+        claimed.starts_with(&format!("You are claude-code {pid} / a1b2c3d4 on this board.")),
+        "{claimed}"
+    );
+    assert!(
+        claimed.contains(&format!("src/a.rs is claimed by claude-code {pid} too")),
+        "{claimed}"
+    );
+    hook_before(home.path(), repo.root(), "mcp__codeglance__note", None, "toolu_main");
+    hook_before(home.path(), repo.root(), "mcp__other__note", Some("a1b2c3d4e5"), "toolu_other");
+    for (id, call) in [(4, Some("toolu_main")), (5, Some("toolu_other")), (6, None)] {
+        let (_, looked) = server.call_as(id, "board", json!({}), call);
+        assert!(
+            looked.starts_with(&format!("You are claude-code {pid} on this board.")),
+            "{call:?}: {looked}"
+        );
+    }
+    server.finish();
 }

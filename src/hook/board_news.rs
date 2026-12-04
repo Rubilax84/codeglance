@@ -9,11 +9,10 @@ use crate::board::{
     Board, Entry, ORIENTATION, alive, claims_of, entry_line, news, open_claims, parent, reader_in,
     render, shown,
 };
+use super::board_memory::Memory;
+use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
 use crate::neighbours::edited_path;
-use crate::recall::{session_dir, session_name};
-use crate::repo::Root;
 use serde_json::Value;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The newest entry this session was shown, in microseconds.
@@ -22,17 +21,11 @@ const SEEN_FILE: &str = "board-seen";
 const SELF_FILE: &str = "board-self";
 /// The claims the session was told of, one `by\tat\tfile` a line.
 const TOLD_FILE: &str = "board-told";
-/// The repository of the session's directory: `cwd\nroot`.
-const PLACE_FILE: &str = "board-place";
 /// How far back the first look of a session reaches.
 const FIRST_LOOK_MICROS: u64 = 24 * 60 * 60 * 1_000_000;
 /// At most this many entries at one prompt or tool call, the newest.
 const NEWS_AT_ONCE: usize = 5;
 const NEWS_CHARS: usize = 200;
-/// The tools whose answers may name the session's seat.
-const BASH_TOOL: &str = "Bash";
-const SERVER_NAME: &str = "codeglance";
-const LOOK_TOOL_SUFFIX: &str = "__board";
 const SOURCE_COMPACT: &str = "compact";
 const START_HEADING: &str = "The board the agents in this repository share (codeglance: the \
 board, note, claim and release tools, or `codeglance board`):";
@@ -125,13 +118,11 @@ impl BoardNews {
         (!texts.is_empty()).then(|| texts.join("\n"))
     }
 
-    /// The session's folder and the board of its directory's repository.
+    /// The folder of the session, or of the subagent, of `event`, and the
+    /// board of its directory's repository.
     fn open(&self, event: &Value) -> Option<(Memory, Board, String)> {
-        let transcript = Path::new(event["transcript_path"].as_str()?);
         let cwd = event["cwd"].as_str()?;
-        let memory = Memory {
-            dir: session_dir::of(&self.sessions, &session_name(transcript)),
-        };
+        let memory = Memory::of(&self.sessions, event)?;
         let root = memory.root_of(cwd)?;
         let board = Board::new(&self.boards, Path::new(&root));
         board.dir().is_dir().then_some((memory, board, root))
@@ -191,78 +182,15 @@ impl BoardNews {
     }
 }
 
-/// The codeglance server's board tools, whatever the client calls the server.
-fn is_board_tool(tool: &str) -> bool {
-    tool.starts_with("mcp__")
-        && tool.contains(SERVER_NAME)
-        && ["__board", "__note", "__claim", "__release"]
-            .iter()
-            .any(|suffix| tool.ends_with(suffix))
-}
-
-/// A board command on the command line, whose answer names the seat.
-fn is_board_command(tool: &str, input: &Value) -> bool {
-    tool == BASH_TOOL
-        && input["command"].as_str().is_some_and(|command| {
-            ["board", "note", "claim", "release"]
-                .iter()
-                .any(|name| command.contains(&format!("{SERVER_NAME} {name}")))
-        })
-}
-
 fn newest(entries: &[Entry]) -> u64 {
     entries.iter().map(|entry| entry.at).max().unwrap_or(0)
-}
-
-/// What one session keeps of the board; a failed write only means saying
-/// something again.
-struct Memory {
-    dir: PathBuf,
-}
-
-impl Memory {
-    fn read(&self, name: &str) -> Option<String> {
-        fs::read_to_string(self.dir.join(name)).ok()
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        if session_dir::create_private_dir(&self.dir).is_ok() {
-            let _ = crate::atomic::write_private(&self.dir.join(name), text.as_bytes());
-        }
-    }
-
-    fn append(&self, name: &str, lines: &[String]) {
-        let mut text = self.read(name).unwrap_or_default();
-        for line in lines {
-            text.push_str(line);
-            text.push('\n');
-        }
-        self.write(name, &text);
-    }
-
-    /// The repository of `cwd`, found once for each directory the session
-    /// works in: finding it asks git.
-    fn root_of(&self, cwd: &str) -> Option<String> {
-        if let Some(place) = self.read(PLACE_FILE)
-            && let Some((known, root)) = place.split_once('\n')
-            && known == cwd
-        {
-            return Some(root.to_owned());
-        }
-        let root = Root::find(Path::new(cwd))
-            .ok()?
-            .dir()
-            .to_string_lossy()
-            .into_owned();
-        self.write(PLACE_FILE, &format!("{cwd}\n{root}"));
-        Some(root)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::board::Seat;
+    use std::fs;
     use serde_json::json;
 
     const MIN: u64 = 60_000_000;
@@ -398,6 +326,35 @@ mod tests {
         let start = place.start(now).unwrap();
         assert!(start.contains("At the board now: codex 1 ("), "{start}");
         assert!(!start.contains("claude-code 1"), "{start}");
+    }
+
+    /// A subagent reads the board as an agent of its own: what it was told
+    /// is not marked seen for its session, and its own name is its own.
+    #[test]
+    fn a_subagent_hears_the_news_apart_from_its_session() {
+        let place = Place::new();
+        let now = 100_000 * MIN;
+        let codex = place.seat("codex 9");
+        place.start(now);
+        codex.note("the cache key stays sha1", now + MIN).unwrap();
+        let in_subagent = |extra: Value, at: u64| {
+            let mut extra = extra;
+            extra["agent_id"] = json!("a1b2c3d4");
+            place.news.notice(&place.event("PostToolUse", extra), at)
+        };
+        let told = in_subagent(json!({"tool_name": "Read", "tool_input": {}}), now + 2 * MIN)
+            .unwrap();
+        assert!(told.contains("the cache key stays sha1"), "{told}");
+        let lead = place.prompt(now + 3 * MIN).unwrap();
+        assert!(lead.contains("the cache key stays sha1"), "the lead hears it too: {lead}");
+        let named = json!({"tool_name": "mcp__codeglance__note", "tool_input": {},
+            "tool_response": "You are claude-code 7 / a1b2c3d4 on this board.\nNoted"});
+        in_subagent(named, now + 4 * MIN);
+        place.seat("claude-code 7 / a1b2c3d4").note("helper done", now + 5 * MIN).unwrap();
+        let lead = place.prompt(now + 6 * MIN).unwrap();
+        assert!(lead.contains("helper done"), "the lead hears its subagent: {lead}");
+        let sub = in_subagent(json!({"tool_name": "Read", "tool_input": {}}), now + 7 * MIN);
+        assert_eq!(sub, None, "its own note is not news to it");
     }
 
     #[test]

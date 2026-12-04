@@ -8,10 +8,15 @@
 //! compaction dropped from the context. `roster` tells a session that
 //! starts which other sessions of the project work now or worked last, and
 //! `same_file` tells one that edited a file that another working now
-//! changed it a moment ago.
+//! changed it a moment ago. `board_news` brings the board to a session
+//! without its asking, and `board_caller` tells the server which subagent
+//! makes a board call.
 
 mod after_compact;
+mod board_caller;
+mod board_memory;
 mod board_news;
+mod board_tool;
 mod grep_guard;
 mod keep_summary;
 mod put_back;
@@ -20,6 +25,7 @@ mod roster;
 mod same_file;
 
 pub use after_compact::AfterCompact;
+pub use board_caller::BoardCaller;
 pub use board_news::BoardNews;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
 pub use keep_summary::KeepSummary;
@@ -51,10 +57,15 @@ fn home() -> Option<std::path::PathBuf> {
 /// The hook's answer to `event`, or `None` to let it go as it would.
 pub fn answer(event: &Value) -> Option<Value> {
     match event["hook_event_name"].as_str()? {
-        PRE_TOOL_USE => ReadGuard::standard()
-            .refusal(event)
-            .or_else(|| GrepGuard.refusal(event))
-            .map(|reason| refusal_output(&reason)),
+        PRE_TOOL_USE => {
+            if let Some(caller) = board_caller() {
+                caller.record(event);
+            }
+            ReadGuard::standard()
+                .refusal(event)
+                .or_else(|| GrepGuard.refusal(event))
+                .map(|reason| refusal_output(&reason))
+        }
         POST_COMPACT => {
             KeepSummary::new(sessions_dir().unwrap_or_default()).keep(event);
             None
@@ -79,10 +90,22 @@ pub fn answer(event: &Value) -> Option<Value> {
 
 /// The board's news for the sessions in `sessions`, without a home none.
 fn board_news(sessions: &std::path::Path) -> Option<BoardNews> {
+    let (sessions, boards) = board_places(sessions)?;
+    Some(BoardNews::new(sessions, boards))
+}
+
+/// Who makes a board call, kept for the server; without a home nowhere.
+fn board_caller() -> Option<BoardCaller> {
+    let (sessions, boards) = board_places(&sessions_dir().unwrap_or_default())?;
+    Some(BoardCaller::new(sessions, boards))
+}
+
+/// The sessions' folder and the boards' folder, both absolute.
+fn board_places(sessions: &std::path::Path) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
     let boards = Board::boards_dir().filter(|boards| boards.is_absolute())?;
     sessions
         .is_absolute()
-        .then(|| BoardNews::new(sessions.to_path_buf(), boards))
+        .then(|| (sessions.to_path_buf(), boards))
 }
 
 /// The texts there are, one context, or `None` with none.

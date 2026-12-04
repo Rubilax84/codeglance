@@ -1,0 +1,71 @@
+//! The files a session keeps of the board in its own folder: what it saw,
+//! its name there, the claims it heard of and its repository.
+
+use crate::recall::{session_dir, session_name};
+use crate::repo::Root;
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Set on the events of a subagent's tool calls.
+pub(super) const AGENT_ID: &str = "agent_id";
+/// The repository of the session's directory: `cwd\nroot`.
+const PLACE_FILE: &str = "board-place";
+
+/// What one session keeps of the board, and each of its subagents of its
+/// own; a failed write only means saying something again.
+pub(super) struct Memory {
+    dir: PathBuf,
+}
+
+impl Memory {
+    /// The folder of the session of `event`, or of its subagent when the
+    /// event is one's: a subagent reads the board as an agent of its own.
+    pub(super) fn of(sessions: &Path, event: &Value) -> Option<Memory> {
+        let transcript = Path::new(event["transcript_path"].as_str()?);
+        let mut name = session_name(transcript);
+        if let Some(agent) = event[AGENT_ID].as_str() {
+            name = format!("{name}-agent-{agent}");
+        }
+        Some(Memory {
+            dir: session_dir::of(sessions, &name),
+        })
+    }
+
+    pub(super) fn read(&self, name: &str) -> Option<String> {
+        fs::read_to_string(self.dir.join(name)).ok()
+    }
+
+    pub(super) fn write(&self, name: &str, text: &str) {
+        if session_dir::create_private_dir(&self.dir).is_ok() {
+            let _ = crate::atomic::write_private(&self.dir.join(name), text.as_bytes());
+        }
+    }
+
+    pub(super) fn append(&self, name: &str, lines: &[String]) {
+        let mut text = self.read(name).unwrap_or_default();
+        for line in lines {
+            text.push_str(line);
+            text.push('\n');
+        }
+        self.write(name, &text);
+    }
+
+    /// The repository of `cwd`, found once for each directory the session
+    /// works in: finding it asks git.
+    pub(super) fn root_of(&self, cwd: &str) -> Option<String> {
+        if let Some(place) = self.read(PLACE_FILE)
+            && let Some((known, root)) = place.split_once('\n')
+            && known == cwd
+        {
+            return Some(root.to_owned());
+        }
+        let root = Root::find(Path::new(cwd))
+            .ok()?
+            .dir()
+            .to_string_lossy()
+            .into_owned();
+        self.write(PLACE_FILE, &format!("{cwd}\n{root}"));
+        Some(root)
+    }
+}

@@ -5,18 +5,23 @@
 //! one agent wrote reaches another for orientation only.
 //!
 //! `entry` is one line of it, `store` the files, `presence` who is there,
-//! `view` what a reader is shown, and `seat` one agent reading and writing
-//! under its name.
+//! `view` what a reader is shown, `seat` one agent reading and writing
+//! under its name, and `seats` with `callers` the seats of one session and
+//! of each of its subagents.
 
+mod callers;
 mod entry;
 mod presence;
 mod seat;
+mod seats;
 mod store;
 mod view;
 
+pub use callers::Callers;
 pub use entry::{CLAIMED_MAX, Entry, Kind, NOTE_CHARS, claimed};
 pub use presence::{Mark, MarkGuard, alive, parent};
 pub use seat::{CLAIM_MAX_MINUTES, CLAIM_MINUTES, NEWS_SHOWN, Seat};
+pub use seats::Seats;
 pub use store::{BOARDS_DIR, Board, KEPT};
 pub use view::{
     ORIENTATION, claim_line, claims_of, entry_line, news, open_claims, present_line, reader_in,
