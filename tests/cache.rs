@@ -232,6 +232,8 @@ fn an_entry_of_another_release_is_outlined_again() {
             {"kind": "function", "name": "stale", "exported": true, "decorator": null,
              "start_line": 1, "end_line": 1, "children": []}]}});
     fs::write(&entry, older.to_string()).unwrap();
+    // A process of its own: this one remembers what it outlined.
+    let tools = Tools::standard(&Root::Repository(repo.root().to_path_buf()));
     let outline = tools.map_file("a.ts").unwrap();
     assert!(
         outline.contains("function a L1-1") && !outline.contains("stale"),
@@ -256,13 +258,14 @@ fn a_cache_the_repository_commits_is_not_trusted() {
             {"kind": "function", "name": "planted", "exported": true, "decorator": null,
              "start_line": 1, "end_line": 1, "children": []}]}});
     fs::write(&entry, planted.to_string()).unwrap();
+    let fresh = || Tools::standard(&Root::Repository(repo.root().to_path_buf()));
     assert!(
-        tools.map_file("a.ts").unwrap().contains("planted"),
+        fresh().map_file("a.ts").unwrap().contains("planted"),
         "an honest cache is read"
     );
     repo.git(&["add", "-f", entry.to_str().unwrap()]);
     repo.git(&["commit", "-q", "--no-verify", "-m", "planted"]);
-    let outline = tools.map_file("a.ts").unwrap();
+    let outline = fresh().map_file("a.ts").unwrap();
     assert!(
         outline.contains("function a L1-1") && !outline.contains("planted"),
         "{outline}"
@@ -274,4 +277,64 @@ fn a_cache_the_repository_commits_is_not_trusted() {
         !entry_path(&repo, b.trim()).exists(),
         "nothing written beside it"
     );
+}
+
+/// Counts what reaches the cache behind.
+struct Behind {
+    inner: codeglance::cache::MemoryCache,
+    gets: Arc<AtomicUsize>,
+}
+
+impl OutlineCache for Behind {
+    fn get(&self, sha: &str) -> Option<Outline> {
+        self.gets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.get(sha)
+    }
+
+    fn put(&self, sha: &str, outline: &Outline) {
+        self.inner.put(sha, outline);
+    }
+}
+
+#[test]
+fn an_outline_asked_for_again_comes_from_memory() {
+    use codeglance::cache::{REMEMBERED, Remembered};
+    let gets = Arc::new(AtomicUsize::new(0));
+    let behind = Behind {
+        inner: codeglance::cache::MemoryCache::default(),
+        gets: gets.clone(),
+    };
+    behind.inner.put(SHA, &outline());
+    let cache = Remembered::new(Box::new(behind));
+    assert_eq!(cache.get(SHA), Some(outline()));
+    assert_eq!(cache.get(SHA), Some(outline()));
+    assert_eq!(count(&gets), 1, "the second from memory");
+    assert_eq!(cache.get("ab"), None, "a miss is a miss");
+    let other = "fedcba9876543210fedcba9876543210fedcba98";
+    cache.put(other, &outline());
+    assert_eq!(cache.get(other), Some(outline()));
+    assert_eq!(count(&gets), 2, "a put is remembered");
+    for n in 0..REMEMBERED {
+        cache.put(&format!("{n:040x}"), &outline());
+    }
+    cache.get(SHA);
+    assert_eq!(count(&gets), 3, "past the limit the memory started over");
+}
+
+/// The server's tools answer a file they outlined from memory, not from the
+/// entry on disk.
+#[test]
+fn the_standard_tools_remember_what_they_outlined() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let sha = repo.git(&["rev-parse", ":a.ts"]);
+    let tools = Tools::standard(&Root::Repository(repo.root().to_path_buf()));
+    tools.map_file("a.ts").unwrap();
+    let other = serde_json::json!({"by": env!("CARGO_PKG_VERSION"), "outline":
+        {"parsed_as": "typescript", "lines": 1, "symbols": [
+            {"kind": "function", "name": "from_disk", "exported": true, "decorator": null,
+             "start_line": 1, "end_line": 1, "children": []}]}});
+    fs::write(entry_path(&repo, sha.trim()), other.to_string()).unwrap();
+    let outline = tools.map_file("a.ts").unwrap();
+    assert!(!outline.contains("from_disk"), "{outline}");
 }

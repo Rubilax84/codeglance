@@ -88,3 +88,54 @@ impl OutlineCache for MemoryCache {
         }
     }
 }
+
+/// The outlines most often asked for stay in memory too: a server answers
+/// many calls over the same files, and every call read each entry from disk
+/// again. Past `REMEMBERED` entries the memory starts over.
+pub struct Remembered {
+    memory: Mutex<HashMap<String, Outline>>,
+    behind: Box<dyn OutlineCache>,
+}
+
+/// A few thousand bytes an outline: some tens of megabytes at most. A
+/// repository of more files than this is read from disk as before.
+pub const REMEMBERED: usize = 10_000;
+
+impl Remembered {
+    pub fn new(behind: Box<dyn OutlineCache>) -> Remembered {
+        Remembered {
+            memory: Mutex::new(HashMap::new()),
+            behind,
+        }
+    }
+
+    fn remember(&self, sha: &str, outline: &Outline) {
+        let mut memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
+        if memory.len() >= REMEMBERED {
+            memory.clear();
+        }
+        memory.insert(sha.to_owned(), outline.clone());
+    }
+}
+
+impl OutlineCache for Remembered {
+    fn get(&self, sha: &str) -> Option<Outline> {
+        let known = self
+            .memory
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(sha)
+            .cloned();
+        if known.is_some() {
+            return known;
+        }
+        let outline = self.behind.get(sha)?;
+        self.remember(sha, &outline);
+        Some(outline)
+    }
+
+    fn put(&self, sha: &str, outline: &Outline) {
+        self.behind.put(sha, outline);
+        self.remember(sha, outline);
+    }
+}

@@ -173,7 +173,10 @@ mod tests {
         fs::create_dir_all(project.folder.join("bbbbbbbb1/subagents")).unwrap();
         project.neighbour("bbbbbbbb1/subagents/agent-a1", "Edit", "/r/a.ts", at(1));
         let told = project.edit("Write", "/r/a.ts", at(10)).unwrap();
-        assert!(told.starts_with("Session bbbbbbbb edited /r/a.ts 10 min ago"), "{told}");
+        assert!(
+            told.starts_with("Session bbbbbbbb edited /r/a.ts 10 min ago"),
+            "{told}"
+        );
     }
 
     /// Only a session that wrote within a day is looked at for subagents.

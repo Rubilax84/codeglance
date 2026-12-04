@@ -3,7 +3,7 @@
 //! Each call scans git again, so an edit made a second ago is seen.
 
 use crate::body::{Body, READ_MAX, Wanted};
-use crate::cache::{FileCache, MemoryCache};
+use crate::cache::{FileCache, MemoryCache, Remembered};
 use crate::find::{self, Definition};
 use crate::nx;
 use crate::outline::{self, Outliners, SymbolKind};
@@ -26,7 +26,7 @@ impl Tools {
 
     /// The tools for `root` with the cache on disk and every language.
     pub fn standard(root: &Root) -> Tools {
-        let cache = FileCache::new(root.dir());
+        let cache = Remembered::new(Box::new(FileCache::new(root.dir())));
         let outlines = Outlines::new(Box::new(cache), Outliners::standard());
         Tools::new(root.source(), outlines)
     }
