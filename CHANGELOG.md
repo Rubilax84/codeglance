@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 - 2026-12-04
 
 - **`recall` ranks by words alone, and better**: the embedding model's
   cosine made its answers worse, measured on 43 questions asked of past
