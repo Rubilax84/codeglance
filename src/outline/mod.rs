@@ -163,6 +163,19 @@ impl Outliners {
     }
 }
 
+/// Extensions of source in languages codeglance does not outline: a
+/// definition there is one a grep finds and the tools never will.
+const OTHER_CODE: [&str; 36] = [
+    "astro", "c", "cc", "clj", "cpp", "cs", "cxx", "dart", "erl", "ex", "exs", "fs", "go",
+    "groovy", "h", "hh", "hpp", "hs", "java", "kt", "kts", "lua", "m", "ml", "mm", "nim", "php",
+    "pl", "py", "rb", "scala", "svelte", "swift", "vue", "zig", "sql",
+];
+
+/// Whether `path` is source in a language codeglance does not outline.
+pub fn is_other_code(path: &str) -> bool {
+    OTHER_CODE.contains(&extension(path).as_str())
+}
+
 /// The extension of `path`, lowercased, without the dot.
 pub(crate) fn extension(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);

@@ -6,7 +6,8 @@
 //!
 //! It refuses only with an answer. A command it cannot read, a pattern
 //! that names no one definition, a path outside a repository or one git
-//! ignores, a name nothing it outlines defines as the keyword says (a
+//! ignores, a path holding source in a language it does not outline
+//! (Python, Go: the grep would find definitions there too), a name nothing it outlines defines as the keyword says (a
 //! `type of` where only a method `of` is) - each runs as asked. A grep
 //! for the bare name, every use, is never judged.
 

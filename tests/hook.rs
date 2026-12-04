@@ -737,6 +737,21 @@ fn a_grep_the_guard_cannot_answer_in_full_runs() {
     );
 }
 
+/// Python defines classes too, and codeglance does not read it: the grep
+/// runs where it would find more than the tools know, and only there.
+#[test]
+fn a_grep_where_another_language_lives_runs() {
+    let repo = shop();
+    repo.write("server/models.py", "class Cart:\n    pass\n").commit();
+    for path in [".", "server", "server/models.py"] {
+        let out = bash(repo.root(), &format!("grep -rn 'class Cart' {path}"));
+        assert_eq!(refused(&out), None, "{path}");
+    }
+    let reason = refused(&bash(repo.root(), "grep -rn 'class Cart' libs"))
+        .expect("no Python under libs");
+    assert!(reason.contains("libs/cart/src/cart.ts:1  class  Cart"), "{reason}");
+}
+
 #[test]
 fn a_grep_over_a_folder_of_repositories_is_answered_from_all_of_them() {
     let folder = tempfile::tempdir().unwrap();

@@ -6,7 +6,7 @@ use crate::body::{Body, READ_MAX, Wanted};
 use crate::cache::{FileCache, MemoryCache};
 use crate::find::{self, Definition};
 use crate::nx;
-use crate::outline::{Outliners, SymbolKind};
+use crate::outline::{self, Outliners, SymbolKind};
 use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
 use crate::repo::{NoRepository, Repo, RepoSource, Root, Target};
@@ -77,7 +77,8 @@ impl Tools {
     }
 
     /// The definitions named exactly `name` that are one of `kinds`, as
-    /// find_symbol lists them; `None` when there is none.
+    /// find_symbol lists them; `None` when there is none, or when `target`
+    /// holds source the tools do not outline, which may define it too.
     pub fn exact_definitions(
         &self,
         name: &str,
@@ -86,6 +87,9 @@ impl Tools {
     ) -> Result<Option<String>> {
         let name = asked(name)?;
         let repo = self.scan()?;
+        if self.holds_other_code(&repo, target)? {
+            return Ok(None);
+        }
         let exact: Vec<Definition> = self
             .definitions(&repo, name, target)?
             .into_iter()
@@ -124,6 +128,14 @@ impl Tools {
 
     /// Every definition whose name starts with `name`, from the outlines of
     /// the code files, through the same cache; a document is not opened.
+    /// Whether `target` holds source in a language the tools do not
+    /// outline, whose definitions only a grep would find.
+    fn holds_other_code(&self, repo: &Repo, target: Option<&str>) -> Result<bool> {
+        Ok(scope::paths(repo, target)?
+            .iter()
+            .any(|path| !self.outlines.defines(path) && outline::is_other_code(path)))
+    }
+
     fn definitions(
         &self,
         repo: &Repo,
