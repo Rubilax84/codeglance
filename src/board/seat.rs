@@ -7,20 +7,19 @@
 use super::entry::{Entry, claimed};
 use super::presence::{MarkGuard, alive};
 use super::store::Board;
-use super::view::{claims_of, news, open_claims, render, shown, you_are};
+use super::view::{
+    MICROS_PER_MINUTE, claims_of, latest, look_since, newest, news, open_claims, render, shown,
+    you_are,
+};
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
 
-/// How far back a first look reaches.
-const FIRST_LOOK: Duration = Duration::from_secs(24 * 60 * 60);
 /// The most entries one look shows: the newest.
 pub const NEWS_SHOWN: usize = 10;
 /// How long a claim holds when no time is given, and the longest it may.
 pub const CLAIM_MINUTES: u64 = 120;
 pub const CLAIM_MAX_MINUTES: u64 = 8 * 60;
-const MICROS_PER_MINUTE: u64 = 60_000_000;
 /// As much of a subagent's id as its seat's name shows.
 const HELPER_CHARS: usize = 8;
 
@@ -114,19 +113,15 @@ impl Seat {
             .collect();
         let claims = open_claims(&entries, now, alive);
         let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
-        let since = match *seen {
-            0 => now.saturating_sub(FIRST_LOOK.as_micros() as u64),
-            seen => seen,
-        };
-        let fresh = news(&entries, since, Some(&name));
-        let shown = &fresh[fresh.len().saturating_sub(NEWS_SHOWN)..];
-        *seen = entries
-            .iter()
-            .map(|entry| entry.at)
-            .max()
-            .unwrap_or(0)
-            .max(*seen);
-        render(Some(&name), &marks, &claims, shown, now)
+        let fresh = news(&entries, look_since(*seen, now), Some(&name));
+        *seen = newest(&entries).max(*seen);
+        render(
+            Some(&name),
+            &marks,
+            &claims,
+            latest(&fresh, NEWS_SHOWN),
+            now,
+        )
     }
 
     pub fn note(&self, text: &str, now: u64) -> Result<String> {

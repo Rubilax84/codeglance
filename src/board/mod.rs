@@ -24,8 +24,8 @@ pub use seat::{CLAIM_MAX_MINUTES, CLAIM_MINUTES, NEWS_SHOWN, Seat};
 pub use seats::Seats;
 pub use store::{BOARDS_DIR, Board, KEPT};
 pub use view::{
-    ORIENTATION, claim_line, claims_of, entry_line, news, open_claims, present_line, reader_in,
-    render, shown, you_are,
+    ORIENTATION, claim_line, claims_of, entry_line, latest, look_since, newest, news, open_claims,
+    present_line, reader_in, render, shown, you_are,
 };
 
 use std::time::{SystemTime, UNIX_EPOCH};

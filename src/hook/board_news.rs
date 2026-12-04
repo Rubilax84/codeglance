@@ -8,8 +8,8 @@
 use super::board_memory::Memory;
 use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
 use crate::board::{
-    Board, Entry, ORIENTATION, alive, claims_of, entry_line, news, open_claims, parent, reader_in,
-    render, shown,
+    Board, Entry, ORIENTATION, alive, claims_of, entry_line, latest, look_since, newest, news,
+    open_claims, parent, reader_in, render, shown,
 };
 use crate::neighbours::edited_path;
 use serde_json::Value;
@@ -23,8 +23,6 @@ const STAMP_FILE: &str = "board-stamp";
 const SELF_FILE: &str = "board-self";
 /// The claims the session was told of, one `by\tat\tfile` a line.
 const TOLD_FILE: &str = "board-told";
-/// How far back the first look of a session reaches.
-const FIRST_LOOK_MICROS: u64 = 24 * 60 * 60 * 1_000_000;
 /// At most this many entries at one prompt or tool call, the newest.
 const NEWS_AT_ONCE: usize = 5;
 const NEWS_CHARS: usize = 200;
@@ -59,15 +57,14 @@ impl BoardNews {
             .filter(|mark| own.is_none() || mark.parent != own)
             .collect();
         let claims = open_claims(&entries, now, alive);
-        let fresh = news(&entries, now.saturating_sub(FIRST_LOOK_MICROS), None);
+        let fresh = news(&entries, look_since(0, now), None);
         memory.write(SEEN_FILE, &newest(&entries).to_string());
         if marks.is_empty() && claims.is_empty() && fresh.is_empty() {
             return None;
         }
-        let shown = &fresh[fresh.len().saturating_sub(NEWS_AT_ONCE)..];
         Some(format!(
             "{START_HEADING}\n{}",
-            render(None, &marks, &claims, shown, now)
+            render(None, &marks, &claims, latest(&fresh, NEWS_AT_ONCE), now)
         ))
     }
 
@@ -103,13 +100,9 @@ impl BoardNews {
         if let Some(file) = edited {
             texts.extend(claimed(&memory, &root, &entries, file, reader, now));
         }
-        let since = match seen {
-            0 => now.saturating_sub(FIRST_LOOK_MICROS),
-            seen => seen,
-        };
-        let fresh = news(&entries, since, reader);
+        let fresh = news(&entries, look_since(seen, now), reader);
         if !fresh.is_empty() {
-            let lines: Vec<String> = fresh[fresh.len().saturating_sub(NEWS_AT_ONCE)..]
+            let lines: Vec<String> = latest(&fresh, NEWS_AT_ONCE)
                 .iter()
                 .map(|entry| entry_line(entry, now, NEWS_CHARS))
                 .collect();
@@ -184,10 +177,6 @@ impl BoardNews {
     fn memory_for_test(&self, event: &Value) -> Memory {
         self.open(event).unwrap().0
     }
-}
-
-fn newest(entries: &[Entry]) -> u64 {
-    entries.iter().map(|entry| entry.at).max().unwrap_or(0)
 }
 
 #[cfg(test)]
