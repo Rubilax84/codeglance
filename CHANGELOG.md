@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 - 2026-12-04
 
 - **A board every agent in a repository shares**, whatever its tool:
-  Claude Code, Codex, Gemini CLI or anything else that speaks MCP. Each
+  Claude Code, Codex, Antigravity or anything else that speaks MCP. Each
   running server marks its agent present; four new tools, `board`, `note`,
   `claim` and `release`, show who is here and what they claimed and noted,
   leave a note, and claim files (or a task) for up to eight hours, ended
