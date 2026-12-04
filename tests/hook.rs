@@ -752,6 +752,33 @@ fn a_grep_where_another_language_lives_runs() {
     assert!(reason.contains("libs/cart/src/cart.ts:1  class  Cart"), "{reason}");
 }
 
+/// In a folder of repositories the tools name a file from the folder, so
+/// the refusal does too, and the command it gives finds the file.
+#[test]
+fn a_long_file_in_a_folder_of_repositories_is_named_from_the_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let dir = root.join("api");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/long.ts"), source(LONG_FILE_LINES + 50)).unwrap();
+    support::git_in(&dir, &["init", "-q", "-b", "main"]);
+    let event = |cwd: &Path| {
+        json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": cwd,
+            "tool_input": {"file_path": dir.join("src/long.ts")}})
+        .to_string()
+    };
+    let reason = refused(&hook(&event(&root))).expect("refused");
+    assert!(reason.contains("`codeglance file api/src/long.ts`"), "{reason}");
+    let file = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["file", "api/src/long.ts"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(file.status.success(), "{}", String::from_utf8_lossy(&file.stderr));
+    let reason = refused(&hook(&event(&dir))).expect("refused");
+    assert!(reason.contains("`codeglance file src/long.ts`"), "inside the repository: {reason}");
+}
+
 #[test]
 fn a_grep_over_a_folder_of_repositories_is_answered_from_all_of_them() {
     let folder = tempfile::tempdir().unwrap();

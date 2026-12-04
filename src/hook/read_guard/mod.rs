@@ -17,7 +17,8 @@ use crate::outline::Outliners;
 use crate::outlines::{MAX_PARSE_BYTES, count_lines};
 use reads::{FileRead, file_reads};
 use serde_json::{Value, json};
-use std::path::Path;
+use crate::repo::Root;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 /// A file up to this many lines is cheaper to read than to outline first.
@@ -30,7 +31,10 @@ pub const MOST_OF_A_FILE_PERCENT: usize = 80;
 /// A file that is too long to read whole, as the agent should name it,
 /// with the lines of the range that took most of it.
 struct LongFile {
+    /// From its repository's top level, or from the folder of repositories
+    /// the session works in, where the tools started there name it so.
     relative: String,
+    file: PathBuf,
     lines: usize,
     range: Option<(usize, usize)>,
 }
@@ -63,10 +67,17 @@ impl ReadGuard {
     /// Why the tool call of this `PreToolUse` event should not run, or
     /// `None` to let it run.
     pub fn refusal(&self, event: &Value) -> Option<String> {
-        let long: Vec<LongFile> = file_reads(event)
+        let mut long: Vec<LongFile> = file_reads(event)
             .iter()
             .filter_map(|read| self.long_file(read))
             .collect();
+        if let Some(folder) = long.first().and_then(|_| folder_of(event)) {
+            for file in &mut long {
+                if let Some(relative) = file.file.strip_prefix(&folder).ok().and_then(Path::to_str) {
+                    file.relative = relative.to_owned();
+                }
+            }
+        }
         let first = &long.first()?.relative;
         let files: Vec<String> = long.iter().map(LongFile::describe).collect();
         Some(format!(
@@ -102,6 +113,7 @@ impl ReadGuard {
         }
         Some(LongFile {
             relative: relative.to_owned(),
+            file: file.clone(),
             lines,
             range: read.is_ranged().then(|| (read.first, read.last(lines))),
         })
@@ -117,6 +129,13 @@ pub fn refusal_output(reason: &str) -> Value {
             "permissionDecisionReason": reason,
         }
     })
+}
+
+/// The folder of repositories the session works in, whose tools name a
+/// file from there and not from its own repository's top level.
+fn folder_of(event: &Value) -> Option<PathBuf> {
+    let root = Root::find(Path::new(event["cwd"].as_str()?)).ok()?;
+    root.repository().is_none().then(|| std::fs::canonicalize(root.dir()).ok())?
 }
 
 /// An ignored file is one map_file refuses, so it is no way in.
