@@ -85,11 +85,8 @@ impl SessionTerms {
         if create_private_dir(dir).is_err() {
             return;
         }
-        let temporary = file.with_extension("tmp");
         let bytes = [header(), stamp.bytes(), encoded].concat();
-        if fs::write(&temporary, bytes).is_ok() {
-            let _ = fs::rename(&temporary, file);
-        }
+        let _ = crate::atomic::write_private(file, &bytes);
     }
 }
 

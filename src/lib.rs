@@ -21,6 +21,7 @@
 //! the `board`, which every agent in one repository shares whatever its
 //! tool: who is here, what each claimed and the notes they leave.
 
+pub mod atomic;
 pub mod board;
 pub mod body;
 pub mod cache;

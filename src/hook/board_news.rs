@@ -227,7 +227,7 @@ impl Memory {
 
     fn write(&self, name: &str, text: &str) {
         if session_dir::create_private_dir(&self.dir).is_ok() {
-            let _ = fs::write(self.dir.join(name), text);
+            let _ = crate::atomic::write_private(&self.dir.join(name), text.as_bytes());
         }
     }
 

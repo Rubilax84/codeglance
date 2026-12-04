@@ -152,12 +152,7 @@ impl Board {
             })
             .count();
         let kept: String = lines[lines.len() - newest..].concat();
-        let temporary = self.dir.join(format!("{ENTRIES_FILE}.tmp"));
-        let written = private_file(&temporary, false)
-            .and_then(|mut file| Ok(file.write_all(kept.as_bytes())?));
-        if written.is_ok() {
-            let _ = fs::rename(&temporary, self.dir.join(ENTRIES_FILE));
-        }
+        let _ = crate::atomic::write_private(&self.dir.join(ENTRIES_FILE), kept.as_bytes());
     }
 }
 

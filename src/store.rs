@@ -15,7 +15,6 @@ pub const PRUNE_DAYS: u64 = 30;
 pub const PRUNE_AGE: Duration = Duration::from_secs(PRUNE_DAYS * 24 * 60 * 60);
 const IGNORE_FILE: &str = ".gitignore";
 const IGNORE_EVERYTHING: &str = "*\n";
-const TEMP_EXTENSION: &str = "tmp";
 
 /// `<root>/.agent-cache/codeglance/<folder>/<sha[0..2]>/<sha>.<suffix>`.
 pub struct BlobStore {
@@ -52,10 +51,7 @@ impl BlobStore {
         if fs::create_dir_all(shard).is_err() {
             return;
         }
-        let temp = path.with_extension(format!("{}.{TEMP_EXTENSION}", std::process::id()));
-        if fs::write(&temp, bytes).is_ok() && fs::rename(&temp, &path).is_err() {
-            let _ = fs::remove_file(&temp);
-        }
+        let _ = crate::atomic::write(&path, bytes);
     }
 
     /// Removes the whole folder of another format of the same store, which
