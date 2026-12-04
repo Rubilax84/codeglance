@@ -1,6 +1,7 @@
 //! Text to the words a developer would type: identifiers split at case,
 //! digit and punctuation boundaries, lowercased, common English words
-//! dropped and plurals folded (Harman's S-stemmer).
+//! dropped and plurals folded (Harman's S-stemmer); a Russian or Ukrainian
+//! word cut to its start, where its endings no longer tell its forms apart.
 
 /// Words too common to tell two chunks apart.
 const STOP_WORDS: &[&str] = &[
@@ -18,6 +19,13 @@ const STOP_WORDS: &[&str] = &[
 ];
 /// A word of one character says nothing.
 const MIN_CHARS: usize = 2;
+/// How much of a Cyrillic word is kept: Russian and Ukrainian put case and
+/// number in the ending, so `хранение`, `хранения` and `хранением` count as
+/// one word. Measured on questions asked of past sessions in other words
+/// than their answers: more answers among the first ten than the whole
+/// word, or six letters, found.
+const CYRILLIC_STEM_CHARS: usize = 5;
+const CYRILLIC: std::ops::RangeInclusive<char> = '\u{0400}'..='\u{04FF}';
 
 /// The words of `text`, in order, repeats kept.
 pub fn words(text: &str) -> Vec<String> {
@@ -78,6 +86,9 @@ fn parts(run: &str) -> Vec<&str> {
 /// `s`): `entries` -> `entry`, `caches` -> `cache`, `orders` -> `order`;
 /// `status` and `class` stay.
 fn stem(mut word: String) -> String {
+    if word.chars().any(|c| CYRILLIC.contains(&c)) {
+        return word.chars().take(CYRILLIC_STEM_CHARS).collect();
+    }
     let ends = |suffixes: &[&str], word: &str| suffixes.iter().any(|s| word.ends_with(s));
     if word.len() > 3 && word.ends_with("ies") && !ends(&["eies", "aies"], &word) {
         word.truncate(word.len() - 3);

@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Raised whenever how text becomes terms changes: part of every key.
-pub const WORDS_VERSION: u32 = 1;
+pub const WORDS_VERSION: u32 = 2;
 /// Raised whenever the entry format changes.
 pub const TERMS_FOLDER: &str = "terms-v1";
 const ENTRY_EXTENSION: &str = "terms";

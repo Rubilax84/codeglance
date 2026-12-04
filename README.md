@@ -36,8 +36,8 @@ the latest, `cargo install --path .` in a clone. It needs Rust 1.89 or newer and
 `git` on the `PATH`. The maps, outlines, `find`, `read`, `review`, `stats`
 and `recall` work on macOS and Linux; semantic search and `similar` run
 the embedding model on Core ML, so they are macOS only (see
-[Semantic search](#semantic-search)), and without the model `recall`
-ranks by words alone.
+[Semantic search](#semantic-search)); `recall` ranks by words and needs no
+model.
 
 - Source: [GitLab](https://gitlab.com/dryaglin.andrei/codeglance), mirrored
   on [GitHub](https://github.com/Rubilax84/codeglance)
@@ -430,11 +430,10 @@ codeglance recall "validateCoupon" --sessions 30
 The project is the folder Claude Code keeps for the current directory, or
 for the nearest directory above it that has sessions (a shell that went
 into a subfolder is still in the project), under `$CLAUDE_CONFIG_DIR/projects/`
-or, with that unset, `~/.claude/projects/`. The 10 latest sessions
-(`--sessions` for another number) are ranked whole, by words and meaning;
-from every older one the 200 entries that share the most words with the
-question join them, a word counted as rare or common over all the
-project's sessions. Each line starts with the session it is from, and the
+or, with that unset, `~/.claude/projects/`. Every entry of every session
+is ranked by its words, a word counted as rare or common over all the
+project's sessions; of two entries that score the same, the newer session's
+comes first. Each line starts with the session it is from, and the
 transcripts follow for `--show`:
 
 ```text
@@ -449,23 +448,36 @@ Only the first 4 KiB of each entry is searched. The words of each session
 are kept (their hashes and counts, never text), stamped with the
 transcript's length and time, so a transcript is read again only when it
 changed: on a project of 535 sessions and 10 GB of transcripts the kept
-words are 104 MB and a search takes about 2 s, most of it reading the
-sessions still being written. The first search reads the sessions never
-indexed for up to 10 seconds, the latest first, and says how many are
-left; the next ones go on from there (two searches indexed those 535).
-An old session is found only by a word of the question: its meaning ranks
-it once it has joined.
+words are 104 MB and a search takes 0.7 s, most of it reading the sessions
+still being written. The first search reads the sessions never indexed for
+up to 10 seconds, the latest first, and says how many are left; the next
+ones go on from there (two searches indexed those 535). The 10 latest
+sessions (`--sessions` for another number) are read whatever the time:
+they are the ones being written. An old session is found only by a word of
+the question, or another form of it.
 
 ### How it ranks
 
-It ranks by BM25 over each entry's first 4 KiB and, with a model (see
-Semantic search), by its vector too. Vectors are used only when every entry
-has one: a cosine for some entries next to words for the rest ranks the
-embedded ones first whatever they say, so until the session is embedded
-whole it ranks by words alone. Each call embeds what is missing within 10
-seconds, in batches of 16, and keeps the vectors; across sessions the 10
-seconds are shared, newest session first, so the first few searches of a
-project rank by words while its sessions are embedded.
+It ranks by BM25 over each entry's first 4 KiB. Words are split as for
+code (identifiers at case and digits, English plurals folded), and a
+Russian or Ukrainian word is cut to its first five letters, so that its
+forms meet: `хранение`, `хранения` and `хранением` are one word.
+
+It used to add the embedding model's cosine (see Semantic search). Measured
+on 43 questions asked of past sessions of one project, each in other words
+than its answer, the model made the answers worse and the search slower:
+it is trained on code, and a session is talk.
+
+| | across sessions: answer in the top 10 | MRR | in one session: top 10 | MRR | a search |
+| --- | --- | --- | --- | --- | --- |
+| words and the model | 20 of 43 | 0.24 | 38 of 43 | 0.63 | 5 s |
+| words alone | 29 | 0.45 | 40 | 0.75 | 0.1-0.7 s |
+| words, Cyrillic cut to five letters | 33 | 0.52 | 41 | 0.78 | 0.2-0.7 s |
+
+Weighting the sessions' own summaries (the agent's closing recaps, the
+compaction summaries) above the rest was measured too and changed nothing
+or made it worse: a long summary of another session shares a word with
+almost any question.
 
 ### Put it back without being asked: the hook
 
@@ -495,10 +507,8 @@ them after a compaction:
    commands above to the new context. It cannot add entries: it runs before
    the new summary is handed to anyone, and the summary reaches the
    transcript later still, so the one it could read is the compaction
-   before. It embeds the session meanwhile, for up to 20 seconds, while the
-   compaction is waited for anyway; on a session of a thousand entries the
-   first embedding took 18 s on an M-series Mac, later ones only the new
-   entries.
+   before. It also removes the folders of sessions not written for 200
+   days, and the vectors older versions kept in the others.
 2. `PostCompact` keeps the summary it is handed, in the session's folder
    (0600), and answers nothing: what it prints reaches the user, not the
    model.
@@ -613,11 +623,11 @@ so every path goes through one guard:
   under a `projects/` directory of a `~/.claude*` config, judged after
   links are resolved. Without `--transcript`, `recall` and `stats` list
   only the folder of the project they run in, and in it only files, not
-  links. They keep a session's vectors (no text) in
-  `~/.cache/codeglance/sessions/<session>/`, created 0700, and remove a
-  session's folder 200 days after it was last written, past the half year
-  Claude Code can be set to keep transcripts. Beside them `terms.cgs`
-  keeps the hashes of each entry's words with their counts, no text. The one text kept
+  links. They keep a session's words in
+  `~/.cache/codeglance/sessions/<session>/terms.cgs`, created 0700: the
+  hashes of each entry's words with their counts, no text. A session's
+  folder is removed 200 days after it was last written, past the half year
+  Claude Code can be set to keep transcripts. The one text kept
   there is a compaction's summary, 0600, from the `PostCompact` hook until
   the next prompt or tool call takes and deletes it. The other is
   `neighbours-told`: the short names of other sessions and the paths of

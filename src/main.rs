@@ -131,7 +131,7 @@ enum Command {
         )]
         show: Vec<usize>,
         /// Without --transcript: how many of the project's latest sessions are
-        /// ranked whole, by words and meaning; every older one is searched by its words.
+        /// read whatever the time; older ones never indexed are read while time lasts.
         #[arg(
             long,
             value_name = "COUNT",
@@ -146,14 +146,15 @@ enum Command {
     },
 }
 
-/// How long one recall from the command line may embed entries.
+/// How long one recall from the command line may read sessions it never
+/// indexed; the rest wait for the next one.
 const RECALL_BUDGET: Duration = Duration::from_secs(10);
 
 fn main() {
     let cli = Cli::parse();
     let result = match &cli.command {
         Command::Hook => {
-            hook(&cli);
+            hook();
             Ok(())
         }
         Command::Recall {
@@ -188,13 +189,13 @@ fn embedder(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Option<Arc<
 
 /// Always exits 0: a hook that fails must leave Claude Code alone, never
 /// block an agent's work, so unreadable input is simply no answer.
-fn hook(cli: &Cli) {
+fn hook() {
     let mut input = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
     let Ok(event) = serde_json::from_str(&input) else {
         return;
     };
-    if let Some(answer) = hook::answer(&event, || embedder(&cli.model, &cli.tokenizer)) {
+    if let Some(answer) = hook::answer(&event) {
         println!("{answer}");
     }
 }
@@ -207,13 +208,17 @@ fn recall(
     sessions: usize,
     limit: usize,
 ) -> Result<()> {
-    let recall = Recall::standard(embedder(&cli.model, &cli.tokenizer), RECALL_BUDGET);
+    let recall = Recall::standard();
     let answer = match (query, transcript) {
         (Some(query), Some(transcript)) => recall.search(transcript, query, limit)?,
         (None, Some(transcript)) => recall.show(transcript, show)?,
-        (Some(query), None) => {
-            recall.search_project(&latest_sessions(cli, usize::MAX)?, sessions, query, limit)?
-        }
+        (Some(query), None) => recall.search_project(
+            &latest_sessions(cli, usize::MAX)?,
+            sessions,
+            query,
+            limit,
+            RECALL_BUDGET,
+        )?,
         (None, None) => unreachable!("clap asks for a query or --show with --transcript"),
     };
     println!("{answer}");

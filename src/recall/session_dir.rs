@@ -4,9 +4,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 #[cfg(unix)]
 const PRIVATE_DIR_MODE: u32 = 0o700;
+/// What older versions kept in a session's folder and nothing reads now:
+/// the entries' vectors, from when the model ranked transcripts too.
+const OLDER_EXTENSIONS: &[&str] = &["vec"];
 
 /// `<sessions>/<session>`, the name made plain.
 pub fn of(sessions: &Path, session: &str) -> PathBuf {
@@ -36,4 +40,65 @@ pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, PRIVATE_DIR_MODE);
     builder.create(dir)
+}
+
+/// Removes the folders of sessions not written for `age`; returns how many
+/// went.
+pub fn prune(sessions: &Path, age: Duration) -> usize {
+    let Some(cutoff) = SystemTime::now().checked_sub(age) else {
+        return 0;
+    };
+    folders(sessions)
+        .filter(|dir| last_written(dir).is_some_and(|written| written < cutoff))
+        .filter(|dir| fs::remove_dir_all(dir).is_ok())
+        .count()
+}
+
+/// Removes the files older versions kept in each session's folder;
+/// returns how many went.
+pub fn drop_older_formats(sessions: &Path) -> usize {
+    folders(sessions)
+        .filter_map(|dir| fs::read_dir(dir).ok())
+        .flat_map(|files| files.flatten().map(|file| file.path()))
+        .filter(|file| {
+            file.extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| OLDER_EXTENSIONS.contains(&extension))
+        })
+        .filter(|file| fs::remove_file(file).is_ok())
+        .count()
+}
+
+/// The sessions' folders, never a link: what is removed in them stays under
+/// `sessions`.
+fn folders(sessions: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(sessions)
+        .into_iter()
+        .flat_map(|dirs| dirs.flatten())
+        .filter(|dir| dir.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|dir| dir.path())
+}
+
+/// The newest of a session folder and its files: appending to a file does
+/// not touch the folder's own time.
+fn last_written(dir: &Path) -> Option<SystemTime> {
+    let modified = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    let files = fs::read_dir(dir).ok()?.flatten().map(|file| file.path());
+    std::iter::once(dir.to_path_buf())
+        .chain(files)
+        .filter_map(|path| modified(&path))
+        .max()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_never_leaves_the_sessions_folder() {
+        let sessions = Path::new("/sessions");
+        assert_eq!(of(sessions, "../../etc"), sessions.join("______etc"));
+        assert_eq!(of(sessions, ""), sessions.join("_"));
+        assert_eq!(of(sessions, "5e551on-a_b"), sessions.join("5e551on-a_b"));
+    }
 }

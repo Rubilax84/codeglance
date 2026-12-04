@@ -1,88 +1,58 @@
 //! Search over session transcripts: the command, path, number or decision
 //! a compaction left out of the context, or an earlier session did, found
-//! by its words and, where the model runs, by what it means; then printed
-//! whole.
+//! by its words and printed whole. Words alone: the code model's sense of
+//! meaning ranked a conversation worse than its words did, and slower.
 //!
-//! `vectors` keeps the embedded entries of each session, `handoff` the
-//! summary of a compaction on its way from one hook to the next, both in
-//! the session's folder (`session_dir`); `project` finds a project's
-//! sessions and `session` reads one for a search across them; `render`
-//! writes the answers.
+//! `handoff` keeps the summary of a compaction on its way from one hook to
+//! the next and `terms` the words of each session, both in the session's
+//! folder (`session_dir`); `project` finds a project's sessions and
+//! `session` reads one for a search across them; `render` writes the
+//! answers.
 
 mod across;
-pub use across::OLDER_CANDIDATES;
 pub mod handoff;
 pub mod project;
 pub mod render;
 mod session;
 pub(crate) mod session_dir;
 mod terms;
-pub mod vectors;
 
-use crate::embed::Embedder;
 use crate::lexical::{Bag, query_terms, scores};
-use crate::search::{Signals, Weights, fuse};
 use crate::transcript::{self, Entry};
 use anyhow::{Result, bail};
 pub use session::Session;
-use std::collections::HashMap;
+pub use session_dir::{drop_older_formats, prune};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-use vectors::{Key, SessionVectors};
+use std::time::Duration;
 
-/// Where the vectors of sessions are kept, under the home directory.
+/// Where each session's folder is kept, under the home directory.
 pub const SESSIONS_DIR: &str = ".cache/codeglance/sessions";
 pub const TOP: usize = 10;
-/// How long a session's folder (its vectors and words) outlives its last
-/// write: past the half year a transcript can be kept, so the words of an
-/// old session are not read again every month.
+/// How long a session's folder (its words) outlives its last write: past
+/// the half year a transcript can be kept, so the words of an old session
+/// are not read again every month.
 pub const SESSIONS_KEPT: Duration = Duration::from_secs(200 * 24 * 60 * 60);
-/// How many of a project's latest sessions a search without a transcript
-/// reads: enough to reach the work of the last days, few enough to read in
-/// a second or two.
+/// How many of a project's latest sessions a search reads even past its
+/// budget: they are the ones that change, so their kept words are stale.
 pub const LATEST_SESSIONS: usize = 10;
 /// The first part of an entry that is searched: a tool result can be
 /// megabytes, and what it is about is said near its start.
 const INDEXED_BYTES: usize = 4096;
-/// A transcript is words a model and a person wrote, where a name, a path
-/// or a hash is the surest sign of the entry: its words count twice the
-/// cosine's spread.
-const WEIGHTS: Weights = Weights {
-    chunk_words: 2.0,
-    file_words: 0.0,
-};
-const EMBED_BATCH: usize = 16;
 const HOME_ENV: &str = "HOME";
 
 pub struct Recall {
-    embedder: Option<Arc<dyn Embedder>>,
     sessions: PathBuf,
-    /// How long one search may embed entries not embedded yet; the rest
-    /// rank by their words alone until a later search embeds them.
-    budget: Duration,
 }
 
 impl Recall {
-    pub fn new(embedder: Option<Arc<dyn Embedder>>, sessions: PathBuf, budget: Duration) -> Self {
-        Recall {
-            embedder,
-            sessions,
-            budget,
-        }
+    pub fn new(sessions: PathBuf) -> Self {
+        Recall { sessions }
     }
 
-    /// Vectors under `sessions_dir()`; without a home directory, words
-    /// alone.
-    pub fn standard(embedder: Option<Arc<dyn Embedder>>, budget: Duration) -> Self {
-        match sessions_dir() {
-            Some(sessions) => Recall::new(embedder, sessions, budget),
-            None => Recall::new(None, PathBuf::new(), budget),
-        }
-    }
-
-    pub fn sessions(&self) -> &Path {
-        &self.sessions
+    /// Words kept under `sessions_dir()`; without a home directory, none
+    /// kept: every search reads the transcripts.
+    pub fn standard() -> Self {
+        Recall::new(sessions_dir().unwrap_or_default())
     }
 
     /// The entries of the transcript at `path` closest to `query`.
@@ -90,7 +60,7 @@ impl Recall {
         let query = asked(query)?;
         let path = transcript::allowed(path)?;
         let entries = transcript::entries(&std::fs::read_to_string(&path)?);
-        let found = self.rank(&session_name(&path), &entries, query, limit);
+        let found = rank(&entries, query, limit);
         Ok(render::hits(&found, &path))
     }
 
@@ -107,167 +77,30 @@ impl Recall {
             .collect::<Result<Vec<_>>>()?;
         Ok(render::whole(&shown))
     }
-
-    /// The `limit` entries that score above nothing, best first; ties keep
-    /// the transcript's order.
-    pub fn rank<'a>(
-        &self,
-        session: &str,
-        entries: &'a [Entry],
-        query: &str,
-        limit: usize,
-    ) -> Vec<&'a Entry> {
-        self.ranked(&[(session, entries)], query, limit)
-            .into_iter()
-            .map(|(_, entry)| entry)
-            .collect()
-    }
-
-    /// `rank` over the entries of several sessions as one list, each hit
-    /// with the index of its session; ties keep the sessions' order.
-    fn ranked<'a>(
-        &self,
-        groups: &[(&str, &'a [Entry])],
-        query: &str,
-        limit: usize,
-    ) -> Vec<(usize, &'a Entry)> {
-        let bags: Vec<Bag> = groups
-            .iter()
-            .flat_map(|(_, entries)| entries.iter())
-            .map(|entry| Bag::of_text(indexed(&entry.text)))
-            .collect();
-        let words = scores(&query_terms(query), &bags);
-        self.fused(groups, &words, query, limit)
-    }
-
-    /// `ranked` with the words already scored, one score per entry of the
-    /// groups in order: a search across a project scores them over all of
-    /// its sessions, not only the entries ranked here.
-    fn fused<'a>(
-        &self,
-        groups: &[(&str, &'a [Entry])],
-        words: &[f32],
-        query: &str,
-        limit: usize,
-    ) -> Vec<(usize, &'a Entry)> {
-        let entries: Vec<(usize, &'a Entry)> = groups
-            .iter()
-            .enumerate()
-            .flat_map(|(group, (_, entries))| entries.iter().map(move |entry| (group, entry)))
-            .collect();
-        let dense = self.dense(groups, query);
-        let none = vec![0.0; entries.len()];
-        let scored = fuse(
-            &Signals {
-                dense: &dense,
-                chunk_words: words,
-                file_words: &none,
-                demotion: &none,
-            },
-            WEIGHTS,
-        );
-        let mut order: Vec<usize> = (0..entries.len()).filter(|&i| scored[i] > 0.0).collect();
-        order.sort_by(|&a, &b| scored[b].total_cmp(&scored[a]));
-        order.into_iter().take(limit).map(|i| entries[i]).collect()
-    }
-
-    /// Embeds, within the budget, the entries of the session not embedded
-    /// yet, so that a search after it, given less time, ranks them by
-    /// meaning too. Nothing without a model.
-    pub fn warm(&self, session: &str, entries: &[Entry]) {
-        if let Some(embedder) = &self.embedder {
-            let deadline = Instant::now() + self.budget;
-            self.embedded(
-                embedder.as_ref(),
-                session,
-                &indexed_texts(entries),
-                deadline,
-            );
-        }
-    }
-
-    /// The cosine of every entry of the groups, in order, with the query.
-    /// All zero - words alone rank - without a model, when it fails, or
-    /// while any entry is not embedded yet: the cosines of a part would
-    /// outrank the words of the rest. Every group is embedded within one
-    /// budget, the first ones first.
-    fn dense(&self, groups: &[(&str, &[Entry])], query: &str) -> Vec<f32> {
-        let none = || vec![0.0; groups.iter().map(|(_, entries)| entries.len()).sum()];
-        let Some(embedder) = &self.embedder else {
-            return none();
-        };
-        let Ok(wanted) = embedder.embed_query(query) else {
-            return none();
-        };
-        let deadline = Instant::now() + self.budget;
-        let known: Vec<_> = groups
-            .iter()
-            .map(|(session, entries)| {
-                let texts = indexed_texts(entries);
-                let known = self.embedded(embedder.as_ref(), session, &texts, deadline);
-                (texts, known)
-            })
-            .collect();
-        known
-            .iter()
-            .flat_map(|(texts, known)| {
-                texts
-                    .iter()
-                    .map(|text| known.get(&vectors::key(text)).map(|v| dot(&wanted, v)))
-            })
-            .collect::<Option<Vec<f32>>>()
-            .unwrap_or_else(none)
-    }
-
-    /// The vectors kept for the session, with the texts they lack embedded
-    /// as far as the budget goes.
-    fn embedded(
-        &self,
-        embedder: &dyn Embedder,
-        session: &str,
-        texts: &[&str],
-        deadline: Instant,
-    ) -> HashMap<Key, Vec<f32>> {
-        let store = SessionVectors::new(&self.sessions, session, embedder.id(), embedder.dims());
-        let mut known = store.load();
-        embed_missing(embedder, &store, &mut known, texts, deadline);
-        known
-    }
 }
 
-/// Embeds the texts `known` lacks, in batches, until `deadline`, and keeps
-/// what it embedded.
-fn embed_missing(
-    embedder: &dyn Embedder,
-    store: &SessionVectors,
-    known: &mut HashMap<Key, Vec<f32>>,
-    texts: &[&str],
-    deadline: Instant,
-) {
-    let mut queued = std::collections::HashSet::new();
-    let missing: Vec<&str> = texts
-        .iter()
-        .copied()
-        .filter(|text| {
-            let key = vectors::key(text);
-            !known.contains_key(&key) && queued.insert(key)
-        })
-        .collect();
-    for batch in missing.chunks(EMBED_BATCH) {
-        if Instant::now() >= deadline {
-            break;
-        }
-        let Ok(vectors) = embedder.embed_code(batch) else {
-            break;
-        };
-        let embedded: Vec<(Key, Vec<f32>)> = batch
-            .iter()
-            .map(|text| vectors::key(text))
-            .zip(vectors)
-            .collect();
-        store.append(&embedded);
-        known.extend(embedded);
-    }
+/// The `limit` entries that share a word with `query`, best first; ties
+/// keep the transcript's order.
+pub fn rank<'a>(entries: &'a [Entry], query: &str, limit: usize) -> Vec<&'a Entry> {
+    let bags: Vec<Bag> = entries.iter().map(|entry| bag(&entry.text)).collect();
+    best(&scores(&query_terms(query), &bags), limit)
+        .into_iter()
+        .map(|at| &entries[at])
+        .collect()
+}
+
+/// The words of an entry, as every search counts them.
+fn bag(text: &str) -> Bag {
+    Bag::of_text(indexed(text))
+}
+
+/// The indexes of the `limit` best scores above nothing, best first; ties
+/// keep their order.
+fn best(scores: &[f32], limit: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..scores.len()).filter(|&i| scores[i] > 0.0).collect();
+    order.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]));
+    order.truncate(limit);
+    order
 }
 
 /// `query` trimmed, refused when nothing is left.
@@ -279,8 +112,6 @@ fn asked(query: &str) -> Result<&str> {
     Ok(query)
 }
 
-/// The folder a transcript's vectors are kept in: its file name, which
-/// Claude Code makes the session id.
 /// `$HOME/.cache/codeglance/sessions`, or `None` without a home directory.
 pub fn sessions_dir() -> Option<PathBuf> {
     std::env::var_os(HOME_ENV).map(|home| PathBuf::from(home).join(SESSIONS_DIR))
@@ -301,10 +132,6 @@ pub fn session_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn indexed_texts(entries: &[Entry]) -> Vec<&str> {
-    entries.iter().map(|entry| indexed(&entry.text)).collect()
-}
-
 /// The start of `text` that is searched, cut at a character boundary.
 pub(crate) fn indexed(text: &str) -> &str {
     let mut end = text.len().min(INDEXED_BYTES);
@@ -312,8 +139,4 @@ pub(crate) fn indexed(text: &str) -> &str {
         end -= 1;
     }
     &text[..end]
-}
-
-fn dot(a: &[f32], b: &[f32]) -> f32 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
 }

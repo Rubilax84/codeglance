@@ -7,13 +7,15 @@
 
 use super::session_dir::{create_private_dir, of};
 use crate::lexical::codec::{decode, encode};
-use crate::lexical::{Bag, FileTerms};
+use crate::lexical::{Bag, FileTerms, WORDS_VERSION};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 const FILE_NAME: &str = "terms.cgs";
-const MAGIC: &[u8; 4] = b"CGS1";
+/// Raised whenever what an entry's bag is made of changes; the version of
+/// how text becomes words follows it in every file.
+const MAGIC: &[u8; 4] = b"CGS2";
 const STAMP_BYTES: usize = 8 + 16;
 
 /// A transcript's length and last write, in nanoseconds since 1970.
@@ -42,7 +44,7 @@ impl Stamp {
     }
 }
 
-/// `<sessions>/<session>/terms.cgs`: the magic, the stamp, then the bags
+/// `<sessions>/<session>/terms.cgs`: the header, the stamp, then the bags
 /// as the code search keeps them.
 pub struct SessionTerms {
     file: Option<PathBuf>,
@@ -61,7 +63,7 @@ impl SessionTerms {
     /// when none are kept, they are of another state of it, or broken.
     pub fn load(&self, stamp: Stamp) -> Option<Vec<Bag>> {
         let bytes = fs::read(self.file.as_ref()?).ok()?;
-        let rest = bytes.strip_prefix(MAGIC)?;
+        let rest = bytes.strip_prefix(header().as_slice())?;
         let (kept, rest) = rest.split_at_checked(STAMP_BYTES)?;
         (kept == stamp.bytes().as_slice()).then_some(())?;
         Some(decode(rest)?.bags)
@@ -84,11 +86,16 @@ impl SessionTerms {
             return;
         }
         let temporary = file.with_extension("tmp");
-        let bytes = [&MAGIC[..], &stamp.bytes(), &encoded].concat();
+        let bytes = [header(), stamp.bytes(), encoded].concat();
         if fs::write(&temporary, bytes).is_ok() {
             let _ = fs::rename(&temporary, file);
         }
     }
+}
+
+/// The magic and the words' version: a file of another is read again.
+fn header() -> Vec<u8> {
+    [&MAGIC[..], &WORDS_VERSION.to_le_bytes()].concat()
 }
 
 #[cfg(test)]
@@ -140,6 +147,30 @@ mod tests {
             !Path::new("s1").exists(),
             "nothing written beside the working directory"
         );
+    }
+
+    #[test]
+    fn a_file_of_another_format_or_words_version_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionTerms::new(dir.path(), "s1");
+        let bags = vec![Bag::of_text("cargo test failed")];
+        store.save(stamp(10, 5), &bags);
+        let file = dir.path().join("s1").join(FILE_NAME);
+        let saved = fs::read(&file).unwrap();
+        assert_eq!(store.load(stamp(10, 5)), Some(bags), "its own header");
+        let mut older = saved.clone();
+        older[..4].copy_from_slice(b"CGS1");
+        fs::write(&file, &older).unwrap();
+        assert_eq!(store.load(stamp(10, 5)), None, "an older format");
+        assert_eq!(
+            &saved[4..8],
+            WORDS_VERSION.to_le_bytes(),
+            "the version follows"
+        );
+        let other = (WORDS_VERSION + 1).to_le_bytes();
+        let other_words = [&saved[..4], &other[..], &saved[8..]].concat();
+        fs::write(&file, &other_words).unwrap();
+        assert_eq!(store.load(stamp(10, 5)), None, "another words version");
     }
 
     #[test]

@@ -1,65 +1,12 @@
-use codeglance::embed::Embedder;
 use codeglance::recall::render::SHOW_CHARS;
-use codeglance::recall::vectors::{self, SessionVectors};
-use codeglance::recall::{Recall, SESSIONS_DIR, Session as Transcript};
+use codeglance::recall::{Recall, SESSIONS_DIR, Session as Transcript, drop_older_formats, prune};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
-const MARK: &str = "alpha";
 const ENOUGH: Duration = Duration::from_secs(60);
 
-/// Close to a question only when both carry `MARK`: a meaning the words
-/// of the question do not share. Counts what it embeds.
-struct MarkEmbedder {
-    texts: AtomicUsize,
-    fail: bool,
-}
-
-impl MarkEmbedder {
-    fn new() -> Arc<MarkEmbedder> {
-        Arc::new(MarkEmbedder {
-            texts: AtomicUsize::new(0),
-            fail: false,
-        })
-    }
-    fn texts(&self) -> usize {
-        self.texts.load(Ordering::SeqCst)
-    }
-}
-
-fn mark_vector(text: &str) -> Vec<f32> {
-    match text.contains(MARK) {
-        true => vec![1.0, 0.0],
-        false => vec![0.0, 1.0],
-    }
-}
-
-impl Embedder for MarkEmbedder {
-    fn id(&self) -> &str {
-        "mark"
-    }
-    fn dims(&self) -> usize {
-        2
-    }
-    fn embed_code(&self, texts: &[&str]) -> anyhow::Result<Vec<Vec<f32>>> {
-        if self.fail {
-            anyhow::bail!("broken");
-        }
-        self.texts.fetch_add(texts.len(), Ordering::SeqCst);
-        Ok(texts.iter().map(|text| mark_vector(text)).collect())
-    }
-    fn embed_query(&self, query: &str) -> anyhow::Result<Vec<f32>> {
-        Ok(match query.contains("meaning") {
-            true => vec![1.0, 0.0],
-            false => mark_vector(query),
-        })
-    }
-}
-
-/// A session under `<tmp>/.claude/projects/-repo/`, and where its vectors go.
+/// A session under `<tmp>/.claude/projects/-repo/`, and where its words go.
 struct Session {
     dir: tempfile::TempDir,
     file: PathBuf,
@@ -87,8 +34,8 @@ impl Session {
         self.dir.path().join(SESSIONS_DIR)
     }
 
-    fn recall(&self, embedder: Option<Arc<dyn Embedder>>, budget: Duration) -> Recall {
-        Recall::new(embedder, self.sessions(), budget)
+    fn recall(&self) -> Recall {
+        Recall::new(self.sessions())
     }
 }
 
@@ -130,7 +77,7 @@ fn numbers(answer: &str) -> Vec<String> {
 #[test]
 fn words_find_an_entry_by_a_name_it_contains_and_say_how_to_see_it_whole() {
     let session = Session::new(&story());
-    let recall = session.recall(None, ENOUGH);
+    let recall = session.recall();
     let answer = recall
         .search(&session.file, "clone no-hardlinks", 10)
         .unwrap();
@@ -151,7 +98,7 @@ fn words_find_an_entry_by_a_name_it_contains_and_say_how_to_see_it_whole() {
 #[test]
 fn an_empty_question_or_a_file_that_is_no_transcript_is_an_error() {
     let session = Session::new(&story());
-    let recall = session.recall(None, ENOUGH);
+    let recall = session.recall();
     assert!(recall.search(&session.file, "  ", 10).is_err());
     let notes = session.dir.path().join("notes.jsonl");
     std::fs::write(&notes, "{}").unwrap();
@@ -167,7 +114,7 @@ fn show_prints_entries_whole_but_never_past_the_cap() {
     let mut lines = story();
     lines.push(said(&long));
     let session = Session::new(&lines);
-    let recall = session.recall(None, ENOUGH);
+    let recall = session.recall();
     let shown = recall.show(&session.file, &[2, 1]).unwrap();
     assert_eq!(
         shown,
@@ -192,118 +139,6 @@ fn show_prints_entries_whole_but_never_past_the_cap() {
     }
 }
 
-#[test]
-fn the_model_finds_a_meaning_the_words_miss_once_every_entry_is_embedded() {
-    let session = Session::new(&story());
-    let embedder = MarkEmbedder::new();
-    let recall = session.recall(Some(embedder.clone()), ENOUGH);
-    let answer = recall.search(&session.file, "meaning", 10).unwrap();
-    assert_eq!(numbers(&answer), ["#4"], "{answer}");
-    assert_eq!(embedder.texts(), 4);
-    let words_only = session.recall(None, ENOUGH);
-    assert!(
-        words_only
-            .search(&session.file, "meaning", 10)
-            .unwrap()
-            .starts_with("nothing found")
-    );
-}
-
-#[test]
-fn vectors_are_kept_per_session_and_only_new_entries_are_embedded() {
-    let session = Session::new(&story());
-    let embedder = MarkEmbedder::new();
-    session
-        .recall(Some(embedder.clone()), ENOUGH)
-        .search(&session.file, "meaning", 10)
-        .unwrap();
-    session
-        .recall(Some(embedder.clone()), ENOUGH)
-        .search(&session.file, "meaning", 10)
-        .unwrap();
-    assert_eq!(embedder.texts(), 4, "nothing embedded twice");
-    let mut lines = story();
-    lines.push(said("one more alpha note"));
-    session.write(&lines);
-    let answer = session
-        .recall(Some(embedder.clone()), ENOUGH)
-        .search(&session.file, "meaning", 10)
-        .unwrap();
-    assert_eq!(embedder.texts(), 5);
-    assert_eq!(numbers(&answer), ["#4", "#5"]);
-    let folder = session.sessions().join("5e551on");
-    assert!(folder.join("mark-2.vec").is_file());
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&folder).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700, "readable by its owner only");
-    }
-}
-
-#[test]
-fn while_any_entry_is_not_embedded_words_alone_rank() {
-    let session = Session::new(&story());
-    let embedder = MarkEmbedder::new();
-    session
-        .recall(Some(embedder.clone()), ENOUGH)
-        .search(&session.file, "meaning", 10)
-        .unwrap();
-    let mut lines = story();
-    lines.push(said("unembedded"));
-    session.write(&lines);
-    let out_of_time = session.recall(Some(embedder.clone()), Duration::ZERO);
-    let answer = out_of_time.search(&session.file, "meaning", 10).unwrap();
-    assert!(answer.starts_with("nothing found"), "{answer}");
-    assert_eq!(embedder.texts(), 4, "no time to embed");
-    let by_words = out_of_time.search(&session.file, "unembedded", 10).unwrap();
-    assert_eq!(numbers(&by_words), ["#5"]);
-}
-
-#[test]
-fn a_failing_model_leaves_the_words() {
-    let session = Session::new(&story());
-    let broken = Arc::new(MarkEmbedder {
-        texts: AtomicUsize::new(0),
-        fail: true,
-    });
-    let recall = session.recall(Some(broken), ENOUGH);
-    assert_eq!(
-        numbers(&recall.search(&session.file, "cargo test", 10).unwrap()),
-        ["#3"]
-    );
-    assert!(!session.sessions().exists(), "nothing written");
-}
-
-#[test]
-fn a_record_cut_short_or_of_the_wrong_length_is_ignored() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SessionVectors::new(dir.path(), "s", "space", 2);
-    store.append(&[
-        (vectors::key("a"), vec![1.0, 0.5]),
-        (vectors::key("b"), vec![1.0]),
-    ]);
-    let file = dir.path().join("s/space-2.vec");
-    let mut bytes = std::fs::read(&file).unwrap();
-    bytes.extend_from_slice(&[7; 9]);
-    std::fs::write(&file, bytes).unwrap();
-    let loaded = store.load();
-    assert_eq!(loaded.len(), 1);
-    assert_eq!(loaded[&vectors::key("a")], vec![1.0, 0.5]);
-    store.append(&[]);
-    assert_eq!(store.load().len(), 1);
-}
-
-#[test]
-fn a_name_never_leaves_the_sessions_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = SessionVectors::new(dir.path(), "../../etc", "../space", 2);
-    store.append(&[(vectors::key("a"), vec![1.0, 0.0])]);
-    assert!(dir.path().join("______etc/___space-2.vec").is_file());
-    SessionVectors::new(dir.path(), "", "x", 2).append(&[(vectors::key("a"), vec![1.0, 0.0])]);
-    assert!(dir.path().join("_/x-2.vec").is_file());
-}
-
 fn age(path: &Path, days: u64) {
     let old = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
     std::fs::File::open(path)
@@ -313,44 +148,11 @@ fn age(path: &Path, days: u64) {
 }
 
 #[test]
-fn sessions_not_written_for_the_age_are_pruned_and_a_live_one_is_kept() {
-    let dir = tempfile::tempdir().unwrap();
-    for name in ["old", "live"] {
-        SessionVectors::new(dir.path(), name, "s", 2)
-            .append(&[(vectors::key(name), vec![1.0, 0.0])]);
-    }
-    let thirty = Duration::from_secs(30 * 24 * 60 * 60);
-    age(&dir.path().join("old/s-2.vec"), 40);
-    age(&dir.path().join("old"), 40);
-    age(&dir.path().join("live"), 40);
-    assert_eq!(vectors::prune(dir.path(), thirty), 1);
-    assert!(!dir.path().join("old").exists());
-    assert!(
-        dir.path().join("live/s-2.vec").exists(),
-        "its file was written now"
-    );
-    assert_eq!(vectors::prune(&dir.path().join("missing"), thirty), 0);
-}
-
-#[test]
-fn the_same_text_twice_is_embedded_once() {
-    let mut lines = story();
-    lines.push(said("review the backend changes"));
-    let session = Session::new(&lines);
-    let embedder = MarkEmbedder::new();
-    session
-        .recall(Some(embedder.clone()), ENOUGH)
-        .search(&session.file, "meaning", 10)
-        .unwrap();
-    assert_eq!(embedder.texts(), 4, "five entries, four texts");
-}
-
-#[test]
 fn only_the_start_of_a_long_entry_is_searched() {
     let mut lines = story();
     lines.push(said(&format!("{} needle", "padding ".repeat(600))));
     let session = Session::new(&lines);
-    let recall = session.recall(None, ENOUGH);
+    let recall = session.recall();
     assert!(
         recall
             .search(&session.file, "needle", 10)
@@ -367,49 +169,13 @@ fn only_the_start_of_a_long_entry_is_searched() {
 fn an_entry_is_listed_by_its_first_line_with_words() {
     let session = Session::new(&[said("\n\n  rotate the key\nsecond line")]);
     let answer = session
-        .recall(None, ENOUGH)
+        .recall()
         .search(&session.file, "rotate", 10)
         .unwrap();
     assert!(
         answer.starts_with("#1  2026-12-03 09:17  user  rotate the key\n"),
         "{answer}"
     );
-}
-
-#[test]
-fn nothing_to_keep_creates_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    SessionVectors::new(dir.path(), "empty", "s", 2).append(&[]);
-    SessionVectors::new(dir.path(), "short", "s", 2).append(&[(vectors::key("a"), vec![1.0])]);
-    assert!(!dir.path().join("empty").exists());
-    assert!(!dir.path().join("short").exists());
-}
-
-#[test]
-fn warming_embeds_what_a_later_search_would_wait_for() {
-    let session = Session::new(&story());
-    let embedder = MarkEmbedder::new();
-    let entries = codeglance::transcript::entries(&std::fs::read_to_string(&session.file).unwrap());
-    session
-        .recall(Some(embedder.clone()), Duration::ZERO)
-        .warm("5e551on", &entries);
-    assert_eq!(embedder.texts(), 0, "no time, nothing embedded");
-    session.recall(None, ENOUGH).warm("5e551on", &entries);
-    assert!(!session.sessions().exists(), "no model, nothing written");
-    session
-        .recall(Some(embedder.clone()), ENOUGH)
-        .warm("5e551on", &entries);
-    assert_eq!(embedder.texts(), 4);
-    let answer = session
-        .recall(Some(embedder.clone()), Duration::ZERO)
-        .search(&session.file, "meaning", 10)
-        .unwrap();
-    assert_eq!(
-        numbers(&answer),
-        ["#4"],
-        "by meaning, with no time left to embed: {answer}"
-    );
-    assert_eq!(embedder.texts(), 4);
 }
 
 /// Sessions of one project, given newest first as a search across them
@@ -436,8 +202,8 @@ impl Project {
         Project { dir, files }
     }
 
-    fn recall(&self, embedder: Option<Arc<dyn Embedder>>, budget: Duration) -> Recall {
-        Recall::new(embedder, self.dir.path().join(SESSIONS_DIR), budget)
+    fn recall(&self) -> Recall {
+        Recall::new(self.dir.path().join(SESSIONS_DIR))
     }
 }
 
@@ -472,9 +238,9 @@ fn across_sessions_each_hit_names_its_session_and_ties_go_to_the_newer() {
         ("bbbbbbbb-older-session", older),
         ("cccccccc-unrelated", vec![said("lunch at noon")]),
     ]);
-    let recall = project.recall(None, ENOUGH);
+    let recall = project.recall();
     let answer = recall
-        .search_project(&project.files, 10, "deploy key", 10)
+        .search_project(&project.files, 10, "deploy key", 10, ENOUGH)
         .unwrap();
     assert_eq!(hits(&answer), ["aaaaaaaa #1", "bbbbbbbb #1"], "{answer}");
     assert!(
@@ -502,7 +268,7 @@ fn across_sessions_each_hit_names_its_session_and_ties_go_to_the_newer() {
     assert!(answer.contains("--show <number> --transcript"), "{answer}");
 
     let answer = recall
-        .search_project(&project.files, 10, "rollout restart", 10)
+        .search_project(&project.files, 10, "rollout restart", 10, ENOUGH)
         .unwrap();
     assert_eq!(
         hits(&answer),
@@ -515,7 +281,7 @@ fn across_sessions_each_hit_names_its_session_and_ties_go_to_the_newer() {
         "a session with two hits is listed once: {answer}"
     );
     let answer = recall
-        .search_project(&project.files, 10, "deploy key", 1)
+        .search_project(&project.files, 10, "deploy key", 1, ENOUGH)
         .unwrap();
     assert_eq!(hits(&answer), ["aaaaaaaa #1"]);
 }
@@ -525,9 +291,11 @@ fn across_sessions_one_that_is_no_transcript_is_left_out_and_nothing_found_says_
     let project = Project::new(&[("s1", story())]);
     let stray = project.dir.path().join("stray.jsonl");
     std::fs::write(&stray, said("the deploy key").to_string()).unwrap();
-    let recall = project.recall(None, ENOUGH);
+    let recall = project.recall();
     let paths = [stray, project.files[0].clone()];
-    let answer = recall.search_project(&paths, 10, "deploy key", 10).unwrap();
+    let answer = recall
+        .search_project(&paths, 10, "deploy key", 10, ENOUGH)
+        .unwrap();
     assert!(
         answer.starts_with("nothing found in 1 sessions of the project"),
         "{answer}"
@@ -536,9 +304,15 @@ fn across_sessions_one_that_is_no_transcript_is_left_out_and_nothing_found_says_
         !answer.contains("not indexed"),
         "a file that is no transcript is not waiting: {answer}"
     );
-    let answer = recall.search_project(&paths, 10, "clone", 10).unwrap();
+    let answer = recall
+        .search_project(&paths, 10, "clone", 10, ENOUGH)
+        .unwrap();
     assert_eq!(hits(&answer), ["s1 #2"], "{answer}");
-    assert!(recall.search_project(&paths, 10, " \t", 10).is_err());
+    assert!(
+        recall
+            .search_project(&paths, 10, " \t", 10, ENOUGH)
+            .is_err()
+    );
 }
 
 #[test]
@@ -551,47 +325,6 @@ fn a_session_read_for_a_search_across_keeps_only_what_is_searched() {
     assert_eq!(session.entries[0].text.len(), 4096);
     assert_eq!(session.entries[1].text, "short");
     assert!(Transcript::read(&project.dir.path().join("none.jsonl")).is_err());
-}
-
-#[test]
-fn across_sessions_the_model_ranks_only_once_every_session_is_embedded() {
-    let project = Project::new(&[
-        ("s1", vec![said("an alpha note"), said("plain")]),
-        ("s2", vec![said("more alpha"), said("other")]),
-    ]);
-    let embedder = MarkEmbedder::new();
-    let unembedded = project.recall(Some(embedder.clone()), Duration::ZERO);
-    let answer = unembedded
-        .search_project(&project.files, 10, "meaning", 10)
-        .unwrap();
-    assert!(
-        answer.starts_with("nothing found"),
-        "nothing embedded: words alone: {answer}"
-    );
-    assert_eq!(embedder.texts(), 0);
-
-    let first_only = project.recall(Some(embedder.clone()), ENOUGH);
-    first_only.warm(
-        "s1",
-        &codeglance::transcript::entries(&std::fs::read_to_string(&project.files[0]).unwrap()),
-    );
-    let answer = unembedded
-        .search_project(&project.files, 10, "meaning", 10)
-        .unwrap();
-    assert!(
-        answer.starts_with("nothing found"),
-        "s2 is not embedded yet: {answer}"
-    );
-
-    let answer = first_only
-        .search_project(&project.files, 10, "meaning", 10)
-        .unwrap();
-    assert_eq!(hits(&answer)[..2], ["s1 #1", "s2 #1"], "{answer}");
-    assert_eq!(
-        embedder.texts(),
-        4,
-        "each entry embedded once, both sessions in one budget"
-    );
 }
 
 /// The sessions of a project, newest first, the oldest past `recent`.
@@ -614,24 +347,30 @@ fn older_project() -> Project {
 }
 
 #[test]
-fn an_older_session_is_searched_by_its_words_beside_the_latest_whole() {
+fn an_older_session_is_found_by_its_words_among_the_rest() {
     let project = older_project();
-    let recall = project.recall(None, ENOUGH);
+    let recall = project.recall();
     let answer = recall
-        .search_project(&project.files, 1, "how long do we keep transcripts", 10)
+        .search_project(
+            &project.files,
+            1,
+            "how long do we keep transcripts",
+            10,
+            ENOUGH,
+        )
         .unwrap();
     assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
     assert!(!answer.contains("not indexed"), "{answer}");
     let answer = recall
-        .search_project(&project.files, 1, "round brush", 10)
+        .search_project(&project.files, 1, "round brush", 10, ENOUGH)
         .unwrap();
     assert_eq!(hits(&answer), ["aaaaaaaa #2", "aaaaaaaa #1"], "{answer}");
     let answer = recall
-        .search_project(&project.files, 1, "the owner never said", 10)
+        .search_project(&project.files, 1, "the owner never said", 10, ENOUGH)
         .unwrap();
     assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
     let answer = recall
-        .search_project(&project.files, 1, "zebra", 10)
+        .search_project(&project.files, 1, "zebra", 10, ENOUGH)
         .unwrap();
     assert!(
         answer.starts_with("nothing found in 3 sessions of the project"),
@@ -642,9 +381,9 @@ fn an_older_session_is_searched_by_its_words_beside_the_latest_whole() {
 #[test]
 fn the_words_of_a_session_are_kept_and_read_again_only_when_it_changes() {
     let project = older_project();
-    let recall = project.recall(None, ENOUGH);
+    let recall = project.recall();
     recall
-        .search_project(&project.files, 1, "transcripts", 10)
+        .search_project(&project.files, 1, "transcripts", 10, ENOUGH)
         .unwrap();
     let kept = |name: &str| {
         project
@@ -659,9 +398,9 @@ fn the_words_of_a_session_are_kept_and_read_again_only_when_it_changes() {
     }
     let before = std::fs::read(kept("bbbbbbbb-older")).unwrap();
     // With no time to read, the older sessions answer from their kept words.
-    let hurried = project.recall(None, Duration::ZERO);
+    let hurried = project.recall();
     let answer = hurried
-        .search_project(&project.files, 1, "half a year", 10)
+        .search_project(&project.files, 1, "half a year", 10, Duration::ZERO)
         .unwrap();
     assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
     let mut grown = std::fs::read_to_string(&project.files[1]).unwrap();
@@ -669,7 +408,7 @@ fn the_words_of_a_session_are_kept_and_read_again_only_when_it_changes() {
     grown.push_str(&said("and the vectors for a month").to_string());
     std::fs::write(&project.files[1], grown).unwrap();
     let answer = recall
-        .search_project(&project.files, 1, "vectors month", 10)
+        .search_project(&project.files, 1, "vectors month", 10, ENOUGH)
         .unwrap();
     assert_eq!(hits(&answer), ["bbbbbbbb #3"], "{answer}");
     assert_ne!(std::fs::read(kept("bbbbbbbb-older")).unwrap(), before);
@@ -678,9 +417,9 @@ fn the_words_of_a_session_are_kept_and_read_again_only_when_it_changes() {
 #[test]
 fn with_no_time_the_latest_are_still_read_and_the_answer_says_how_many_wait() {
     let project = older_project();
-    let hurried = project.recall(None, Duration::ZERO);
+    let hurried = project.recall();
     let answer = hurried
-        .search_project(&project.files, 1, "round brush", 10)
+        .search_project(&project.files, 1, "round brush", 10, Duration::ZERO)
         .unwrap();
     assert_eq!(hits(&answer), ["aaaaaaaa #2", "aaaaaaaa #1"], "{answer}");
     assert!(
@@ -690,51 +429,98 @@ fn with_no_time_the_latest_are_still_read_and_the_answer_says_how_many_wait() {
         "{answer}"
     );
     let answer = hurried
-        .search_project(&project.files, 1, "half a year", 10)
+        .search_project(&project.files, 1, "half a year", 10, Duration::ZERO)
         .unwrap();
     assert!(
         answer.starts_with("nothing found in 1 sessions"),
         "{answer}"
     );
     let answer = project
-        .recall(None, ENOUGH)
-        .search_project(&project.files, 1, "half a year", 10)
+        .recall()
+        .search_project(&project.files, 1, "half a year", 10, ENOUGH)
         .unwrap();
     assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
-}
-
-#[test]
-fn only_the_best_entries_of_the_older_sessions_join_the_ranking() {
-    let mut many: Vec<Value> = (0..codeglance::recall::OLDER_CANDIDATES + 5)
-        .map(|n| said(&format!("budget note {n}")))
-        .collect();
-    many.push(said("budget budget budget review"));
-    let project = Project::new(&[
-        ("aaaaaaaa-latest", vec![said("nothing here")]),
-        ("bbbbbbbb-older", many),
-    ]);
-    let recall = project.recall(None, ENOUGH);
-    let answer = recall
-        .search_project(&project.files, 1, "budget review", 1000)
-        .unwrap();
-    let found = hits(&answer);
-    assert_eq!(
-        found.len(),
-        codeglance::recall::OLDER_CANDIDATES,
-        "{answer}"
-    );
-    assert_eq!(
-        found[0],
-        format!("bbbbbbbb #{}", codeglance::recall::OLDER_CANDIDATES + 6)
-    );
 }
 
 #[test]
 fn without_a_place_to_keep_words_every_search_reads_the_transcripts() {
     let project = older_project();
-    let recall = Recall::new(None, PathBuf::new(), ENOUGH);
+    let recall = Recall::new(PathBuf::new());
     let answer = recall
-        .search_project(&project.files, 1, "half a year", 10)
+        .search_project(&project.files, 1, "half a year", 10, ENOUGH)
         .unwrap();
     assert_eq!(hits(&answer), ["bbbbbbbb #2"], "{answer}");
+}
+
+#[test]
+fn sessions_not_written_for_the_age_are_pruned_and_a_live_one_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["old", "live"] {
+        std::fs::create_dir_all(dir.path().join(name)).unwrap();
+        std::fs::write(dir.path().join(name).join("terms.cgs"), name).unwrap();
+    }
+    let thirty = Duration::from_secs(30 * 24 * 60 * 60);
+    age(&dir.path().join("old/terms.cgs"), 40);
+    age(&dir.path().join("old"), 40);
+    age(&dir.path().join("live"), 40);
+    assert_eq!(prune(dir.path(), thirty), 1);
+    assert!(!dir.path().join("old").exists());
+    assert!(
+        dir.path().join("live/terms.cgs").exists(),
+        "its file was written now"
+    );
+    assert_eq!(prune(&dir.path().join("missing"), thirty), 0);
+}
+
+#[test]
+fn the_vectors_older_versions_kept_are_dropped_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join("s1");
+    std::fs::create_dir_all(&session).unwrap();
+    std::fs::write(session.join("coderankembed-3c4b608-768.vec"), "old").unwrap();
+    std::fs::write(session.join("terms.cgs"), "words").unwrap();
+    std::fs::write(session.join("summary"), "kept").unwrap();
+    std::fs::write(dir.path().join("stray.vec"), "not a session's").unwrap();
+    assert_eq!(drop_older_formats(dir.path()), 1);
+    assert!(!session.join("coderankembed-3c4b608-768.vec").exists());
+    assert!(session.join("terms.cgs").exists());
+    assert!(session.join("summary").exists());
+    assert!(dir.path().join("stray.vec").exists());
+    assert_eq!(drop_older_formats(&dir.path().join("missing")), 0);
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::write(elsewhere.path().join("theirs.vec"), "not ours").unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("linked")).unwrap();
+    assert_eq!(drop_older_formats(dir.path()), 0);
+    assert!(
+        elsewhere.path().join("theirs.vec").exists(),
+        "a link is not followed"
+    );
+}
+
+#[test]
+fn an_older_session_that_says_it_better_outranks_the_latest() {
+    let project = Project::new(&[
+        (
+            "aaaaaaaa-latest",
+            vec![said(
+                "a long chat that mentions the budget once among many other words about the brush",
+            )],
+        ),
+        ("bbbbbbbb-older", vec![said("budget review done")]),
+    ]);
+    let answer = project
+        .recall()
+        .search_project(&project.files, 1, "budget review", 10, ENOUGH)
+        .unwrap();
+    assert_eq!(hits(&answer), ["bbbbbbbb #1", "aaaaaaaa #1"], "{answer}");
+}
+
+#[test]
+fn a_russian_word_is_found_in_another_of_its_forms() {
+    let session = Session::new(&[said("храним транскрипты полгода"), said("обед в полдень")]);
+    let answer = session
+        .recall()
+        .search(&session.file, "сколько хранить транскриптов", 10)
+        .unwrap();
+    assert_eq!(numbers(&answer), ["#1"], "{answer}");
 }

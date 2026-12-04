@@ -22,7 +22,7 @@ fn identifiers_split_at_case_underscores_dashes_and_digits() {
         ["base", "64", "url", "utf", "404"]
     );
     assert_eq!(words("XMLHttp"), ["xml", "http"]);
-    assert_eq!(words("ÜberСпосіб"), ["über", "спосіб"]);
+    assert_eq!(words("ÜberСпосіб"), ["über", "спосі"]);
 }
 
 #[test]
@@ -62,6 +62,34 @@ fn plurals_fold_to_one_word() {
         words("its ies es"),
         ["ie", "es"],
         "too short for -ies or -es"
+    );
+}
+
+#[test]
+fn a_cyrillic_word_is_cut_to_its_start_so_its_forms_meet() {
+    assert_eq!(
+        words("хранение хранения хранением"),
+        ["хране", "хране", "хране"]
+    );
+    assert_eq!(
+        words("Збереження"),
+        ["збере"],
+        "Ukrainian too, lowercased first"
+    );
+    assert_eq!(
+        words("лимит дни"),
+        ["лимит", "дни"],
+        "a short word stays whole"
+    );
+    assert_eq!(
+        words("кэшs"),
+        ["кэшs"],
+        "a word with a Cyrillic letter is not an English plural"
+    );
+    assert_eq!(
+        words("caches"),
+        ["cache"],
+        "a Latin word keeps the English rule"
     );
 }
 
@@ -169,7 +197,7 @@ fn terms_are_counted_once_and_then_read_from_the_cache() {
     let (repo, path) = two_functions();
     let cache = Arc::new(MemoryTerms::default());
     let lexicon = lexicon(cache.clone());
-    assert_eq!(lexicon.space(), "words1.chunks2");
+    assert_eq!(lexicon.space(), "words2.chunks2");
     let counted = lexicon.terms(&repo.scan(), path, 2).unwrap();
     assert_eq!(counted.bags()[1].count(term("refund")), 1);
     let planted = FileTerms::of(path, &[chunk("planted"), chunk("planted")]);

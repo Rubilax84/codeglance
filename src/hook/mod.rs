@@ -26,11 +26,9 @@ pub use read_guard::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, ReadGuard, refusal
 pub use roster::Roster;
 pub use same_file::SameFile;
 
-use crate::embed::Embedder;
-use crate::recall::{Recall, sessions_dir};
+use crate::recall::sessions_dir;
 use serde_json::{Value, json};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 const PRE_TOOL_USE: &str = "PreToolUse";
 /// The tool both guards read the command line of.
@@ -41,9 +39,6 @@ const POST_COMPACT: &str = "PostCompact";
 const SESSION_START: &str = "SessionStart";
 const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
 const POST_TOOL_USE: &str = "PostToolUse";
-/// How long the hooks after a compaction may embed entries, so the searches
-/// after them find them embedded; their own timeouts must be longer.
-pub const AFTER_COMPACT_BUDGET: Duration = Duration::from_secs(20);
 
 /// The home directory of the agent's shell, as both guards follow a `cd ~`.
 fn home() -> Option<std::path::PathBuf> {
@@ -51,11 +46,7 @@ fn home() -> Option<std::path::PathBuf> {
 }
 
 /// The hook's answer to `event`, or `None` to let it go as it would.
-/// `embedder` is only asked for when an answer needs it.
-pub fn answer(
-    event: &Value,
-    embedder: impl FnOnce() -> Option<Arc<dyn Embedder>>,
-) -> Option<Value> {
+pub fn answer(event: &Value) -> Option<Value> {
     match event["hook_event_name"].as_str()? {
         PRE_TOOL_USE => ReadGuard::standard()
             .refusal(event)
@@ -67,14 +58,11 @@ pub fn answer(
         }
         SESSION_START => Roster
             .context(event, SystemTime::now())
-            .or_else(|| {
-                AfterCompact::new(Recall::standard(embedder(), AFTER_COMPACT_BUDGET)).context(event)
-            })
+            .or_else(|| AfterCompact::new(sessions_dir().unwrap_or_default()).context(event))
             .map(|text| context_output(SESSION_START, &text)),
         name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
             let sessions = sessions_dir().unwrap_or_default();
-            let put_back = PutBack::due(event, &sessions)
-                .and_then(|due| due.context(&Recall::standard(embedder(), AFTER_COMPACT_BUDGET)));
+            let put_back = PutBack::due(event, &sessions).and_then(|due| due.context());
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
             let texts: Vec<String> = put_back.into_iter().chain(same_file).collect();
             (!texts.is_empty()).then(|| context_output(name, &texts.join("\n\n")))

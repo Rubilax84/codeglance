@@ -1,23 +1,17 @@
 //! A search across every session of a project, not only the latest: what
-//! was decided a month ago is found by its words. The latest sessions are
-//! ranked whole, by words and meaning, as before; from the older ones the
-//! entries that share the most words with the question join them, scored
-//! over every session so a word rare in the project counts as rare. Each
-//! session's words are kept (`terms`), so only a transcript that changed
-//! is read; one never indexed is read within the search's budget, the
-//! latest first, and the answer says how many are left for the next one.
+//! was decided a month ago is found by its words, scored over every
+//! session so a word rare in the project counts as rare. Each session's
+//! words are kept (`terms`), so only a transcript that changed is read; one
+//! never indexed is read within the search's budget, the latest first, and
+//! the answer says how many are left for the next one.
 
 use super::terms::{SessionTerms, Stamp};
-use super::{Recall, Session, asked, render, session_name};
+use super::{Recall, Session, asked, bag, best, render, session_name};
 use crate::lexical::{Bag, query_terms, scores};
 use crate::transcript::{self, Entry};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
-
-/// How many entries of the older sessions join the latest ones: the best
-/// by their words, for the meaning to rank.
-pub const OLDER_CANDIDATES: usize = 200;
+use std::time::{Duration, Instant};
 
 /// One session of the search: its words, and its entries once read.
 struct Indexed {
@@ -28,16 +22,18 @@ struct Indexed {
 
 impl Recall {
     /// The entries closest to `query` across the transcripts at `paths`,
-    /// the latest first: the first `recent` whole, the rest by their words.
+    /// the latest first: the first `recent` are read whatever the time,
+    /// the rest while `budget` lasts.
     pub fn search_project(
         &self,
         paths: &[PathBuf],
         recent: usize,
         query: &str,
         limit: usize,
+        budget: Duration,
     ) -> Result<String> {
         let query = asked(query)?;
-        let deadline = Instant::now() + self.budget;
+        let deadline = Instant::now() + budget;
         let mut sessions = Vec::new();
         let mut left = 0;
         for (index, path) in paths.iter().enumerate() {
@@ -48,21 +44,16 @@ impl Recall {
             }
         }
         let docs: Vec<&Bag> = sessions.iter().flat_map(|s| s.bags.iter()).collect();
-        let words = scores(&query_terms(query), &docs);
-        let chosen = choose(&sessions, &words, recent.min(sessions.len()));
-        let groups: Vec<(Session, Vec<f32>)> = chosen
+        let picks: Vec<(usize, usize)> = best(&scores(&query_terms(query), &docs), limit)
             .into_iter()
-            .filter_map(|(at, picks)| group(&mut sessions[at], &picks))
+            .map(|at| located(&sessions, at))
             .collect();
-        let refs: Vec<(&str, &[Entry])> = groups
+        for &(at, _) in &picks {
+            read(&mut sessions[at]);
+        }
+        let found: Vec<(&Session, &Entry)> = picks
             .iter()
-            .map(|(session, _)| (session.name.as_str(), session.entries.as_slice()))
-            .collect();
-        let group_words: Vec<f32> = groups.iter().flat_map(|(_, w)| w.iter().copied()).collect();
-        let found: Vec<(&Session, &Entry)> = self
-            .fused(&refs, &group_words, query, limit)
-            .into_iter()
-            .map(|(at, entry)| (&groups[at].0, entry))
+            .filter_map(|&(at, entry)| pick(&sessions[at], entry))
             .collect();
         let mut answer = render::hits_across(&found, sessions.len());
         if left > 0 {
@@ -91,11 +82,7 @@ impl Recall {
             return None;
         }
         let session = Session::read(&path).ok()?;
-        let bags: Vec<Bag> = session
-            .entries
-            .iter()
-            .map(|e| Bag::of_text(&e.text))
-            .collect();
+        let bags: Vec<Bag> = session.entries.iter().map(|e| bag(&e.text)).collect();
         store.save(stamp, &bags);
         Some(Indexed {
             path,
@@ -105,60 +92,29 @@ impl Recall {
     }
 }
 
-/// For each session that has any: the indexes of its entries to rank, with
-/// their word scores. Every entry of the first `recent`; of the rest, the
-/// `OLDER_CANDIDATES` best by words, none without a word of the question.
-fn choose(sessions: &[Indexed], words: &[f32], recent: usize) -> Vec<(usize, Vec<(usize, f32)>)> {
-    let mut start = 0;
-    let mut chosen: Vec<(usize, Vec<(usize, f32)>)> = Vec::new();
-    let mut older: Vec<(f32, usize, usize)> = Vec::new();
-    for (at, session) in sessions.iter().enumerate() {
-        let scored = &words[start..start + session.bags.len()];
-        start += session.bags.len();
-        match at < recent {
-            true => chosen.push((at, scored.iter().copied().enumerate().collect())),
-            false => older.extend(
-                scored
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, score)| **score > 0.0)
-                    .map(|(entry, score)| (*score, at, entry)),
-            ),
+/// The session and entry of the `at`-th entry counted over all sessions.
+fn located(sessions: &[Indexed], mut at: usize) -> (usize, usize) {
+    for (index, session) in sessions.iter().enumerate() {
+        if at < session.bags.len() {
+            return (index, at);
         }
+        at -= session.bags.len();
     }
-    older.sort_by(|a, b| b.0.total_cmp(&a.0));
-    older.truncate(OLDER_CANDIDATES);
-    older.sort_by_key(|(_, at, entry)| (*at, *entry));
-    for (score, at, entry) in older {
-        match chosen.last_mut() {
-            Some((last, picks)) if *last == at => picks.push((entry, score)),
-            _ => chosen.push((at, vec![(entry, score)])),
-        }
-    }
-    chosen
+    unreachable!("a score is counted for every entry of the sessions")
 }
 
-/// The picked entries of a session, read now if they were not, with their
-/// word scores; an entry the transcript no longer has is left out.
-fn group(indexed: &mut Indexed, picks: &[(usize, f32)]) -> Option<(Session, Vec<f32>)> {
+/// Reads the session's entries if they were not read yet.
+fn read(indexed: &mut Indexed) {
     if indexed.read.is_none() {
         indexed.read = Session::read(&indexed.path).ok();
     }
+}
+
+/// The session's `entry`-th entry, `None` when the session could not be
+/// read or its transcript no longer has that entry.
+fn pick(indexed: &Indexed, entry: usize) -> Option<(&Session, &Entry)> {
     let session = indexed.read.as_ref()?;
-    let (entries, words): (Vec<Entry>, Vec<f32>) = picks
-        .iter()
-        .filter_map(|&(entry, score)| Some((session.entries.get(entry)?.clone(), score)))
-        .unzip();
-    (!entries.is_empty()).then(|| {
-        (
-            Session {
-                path: session.path.clone(),
-                name: session.name.clone(),
-                entries,
-            },
-            words,
-        )
-    })
+    Some((session, session.entries.get(entry)?))
 }
 
 #[cfg(test)]
@@ -175,46 +131,37 @@ mod tests {
         }
     }
 
+    fn unread(bags: usize) -> Indexed {
+        Indexed {
+            path: PathBuf::from("/nowhere/s.jsonl"),
+            bags: vec![Bag::default(); bags],
+            read: None,
+        }
+    }
+
     #[test]
-    fn an_entry_the_transcript_no_longer_has_is_left_out() {
-        let mut indexed = Indexed {
-            path: PathBuf::from("/nowhere/s1.jsonl"),
-            bags: vec![Bag::default(); 6],
+    fn an_entry_the_transcript_no_longer_has_or_an_unreadable_session_is_left_out() {
+        let indexed = Indexed {
             read: Some(Session {
                 path: PathBuf::from("/nowhere/s1.jsonl"),
                 name: "s1".into(),
                 entries: vec![entry(1, "kept")],
             }),
+            ..unread(6)
         };
-        let (session, words) = group(&mut indexed, &[(0, 1.5), (5, 2.0)]).unwrap();
-        assert_eq!(session.entries, [entry(1, "kept")]);
-        assert_eq!(words, [1.5]);
-        assert!(group(&mut indexed, &[(5, 2.0)]).is_none());
-        let mut unreadable = Indexed {
-            path: PathBuf::from("/nowhere/s2.jsonl"),
-            bags: vec![Bag::default()],
-            read: None,
-        };
-        assert!(group(&mut unreadable, &[(0, 1.0)]).is_none());
+        assert_eq!(pick(&indexed, 0).unwrap().1, &entry(1, "kept"));
+        assert!(pick(&indexed, 5).is_none());
+        let mut unreadable = unread(1);
+        read(&mut unreadable);
+        assert!(pick(&unreadable, 0).is_none());
     }
 
     #[test]
-    fn the_latest_are_chosen_whole_and_the_older_by_their_best_words() {
-        let session = |bags: usize| Indexed {
-            path: PathBuf::new(),
-            bags: vec![Bag::default(); bags],
-            read: None,
-        };
-        let sessions = [session(2), session(3), session(2)];
-        let words = [0.0, 0.5, 0.0, 0.9, 0.2, 0.0, 0.4];
-        assert_eq!(
-            choose(&sessions, &words, 1),
-            vec![
-                (0, vec![(0, 0.0), (1, 0.5)]),
-                (1, vec![(1, 0.9), (2, 0.2)]),
-                (2, vec![(1, 0.4)]),
-            ]
-        );
-        assert_eq!(choose(&sessions, &[0.0; 7], 0), vec![]);
+    fn an_entry_counted_over_all_sessions_is_found_in_its_own() {
+        let sessions = [unread(2), unread(0), unread(3)];
+        assert_eq!(located(&sessions, 0), (0, 0));
+        assert_eq!(located(&sessions, 1), (0, 1));
+        assert_eq!(located(&sessions, 2), (2, 0));
+        assert_eq!(located(&sessions, 4), (2, 2));
     }
 }

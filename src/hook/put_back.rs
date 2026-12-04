@@ -8,7 +8,7 @@
 
 use crate::recall::handoff::SummaryHandoff;
 use crate::recall::render::{cut, heading};
-use crate::recall::{Recall, session_name};
+use crate::recall::{rank, session_name};
 use crate::transcript::{self, Entry};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -49,13 +49,12 @@ impl PutBack {
     }
 
     /// The entries to add to the context, or `None` when none matches.
-    pub fn context(&self, recall: &Recall) -> Option<String> {
+    pub fn context(&self) -> Option<String> {
         let entries = transcript::entries(&std::fs::read_to_string(&self.path).ok()?);
-        let session = session_name(&self.path);
         let mut seen = HashSet::new();
         let found: Vec<&Entry> = queries(&self.summary)
             .iter()
-            .flat_map(|query| recall.rank(&session, &entries, query, HITS_PER_QUERY))
+            .flat_map(|query| rank(&entries, query, HITS_PER_QUERY))
             .filter(|entry| seen.insert(entry.number))
             .collect();
         (!found.is_empty()).then(|| render(&self.path, &found))

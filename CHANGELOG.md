@@ -2,14 +2,24 @@
 
 ## Unreleased
 
+- **`recall` ranks by words alone, and better**: the embedding model's
+  cosine made its answers worse, measured on 43 questions asked of past
+  sessions in other words than their answers: across sessions the answer
+  was in the first ten for 20 of them with the model and 33 without (MRR
+  0.24 to 0.52), in one session for 38 and 41 (MRR 0.63 to 0.78). A search
+  takes 0.2-0.7 s instead of about 5, and the hooks after a compaction no
+  longer load the model. A Russian or Ukrainian word is cut to its first
+  five letters, so its forms meet (`хранение`, `хранения`); this changes
+  how text becomes words, so the code search counts its words once again
+  too. The vectors older versions kept for each session are removed at the
+  next compaction.
 - **`recall` searches every session of the project**, not only the latest
-  ten: the latest are ranked whole as before, and from every older one the
-  entries that share the most words with the question join them. The words
+  ten, every entry ranked by its words counted over all of them. The words
   of each session are kept (hashes and counts, no text) and read again only
   when its transcript changed: on 535 sessions and 10 GB of transcripts,
-  104 MB of words and about 2 s a search. Sessions never indexed are read
-  for up to 10 s a search, the latest first, and the answer says how many
-  are left. A session's folder now lives 200 days after its last write.
+  104 MB of words. Sessions never indexed are read for up to 10 s a search,
+  the latest first, and the answer says how many are left. A session's
+  folder now lives 200 days after its last write.
 - **Sessions hear of each other**: a session that starts gets the other
   sessions of the project, the latest first, one line each (working now
   or how long ago, title, branch, last prompt and last words), so it knows
