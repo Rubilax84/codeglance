@@ -2,6 +2,9 @@
 //! search_code only when a model was found. A failure is a tool error the
 //! model reads, never a crash of the server.
 
+mod board;
+
+use crate::board::{Board, Seat};
 use crate::search::Search;
 use crate::tools::Tools;
 use anyhow::{Result, anyhow};
@@ -15,6 +18,7 @@ use rmcp::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+use std::path::Path;
 use std::sync::Arc;
 
 pub const SERVER_NAME: &str = "codeglance";
@@ -73,16 +77,22 @@ pub struct SearchCodeArgs {
 pub struct Server {
     tools: Arc<Tools>,
     search: Option<Arc<Search>>,
+    /// The agent's seat at the repository's board; none without a home.
+    seat: Option<Arc<Seat>>,
     tool_router: ToolRouter<Self>,
 }
 
 #[tool_router]
 impl Server {
-    /// Without `search` the search_code tool is not listed at all.
-    pub fn new(tools: Tools, search: Option<Search>) -> Self {
+    /// Without `search` the search_code tool is not listed at all, nor
+    /// the board's tools without a `seat`.
+    pub fn new(tools: Tools, search: Option<Search>, seat: Option<Seat>) -> Self {
         let mut tool_router = Self::tool_router();
         if search.is_none() {
             tool_router.remove_route(SEARCH_TOOL);
+        }
+        if seat.is_some() {
+            tool_router.merge(Self::board_router());
         }
         for route in tool_router.map.values_mut() {
             mark_always_loaded(&mut route.attr);
@@ -90,6 +100,7 @@ impl Server {
         Server {
             tools: Arc::new(tools),
             search: search.map(Arc::new),
+            seat: seat.map(Arc::new),
             tool_router,
         }
     }
@@ -148,10 +159,17 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(SERVER_NAME, env!("CARGO_PKG_VERSION")))
-            .with_instructions(match self.search {
-                Some(_) => format!("{INSTRUCTIONS}{SEARCH_INSTRUCTIONS}"),
-                None => INSTRUCTIONS.to_owned(),
-            })
+            .with_instructions(format!(
+                "{INSTRUCTIONS}{}{}",
+                match self.search {
+                    Some(_) => SEARCH_INSTRUCTIONS,
+                    None => "",
+                },
+                match self.seat {
+                    Some(_) => board::BOARD_INSTRUCTIONS,
+                    None => "",
+                }
+            ))
     }
 }
 
@@ -169,9 +187,29 @@ fn reply(answer: Result<String>) -> CallToolResult {
     }
 }
 
-/// Serves until the client closes stdin.
-pub async fn serve(tools: Tools, search: Option<Search>) -> Result<()> {
-    let service = Server::new(tools, search).serve(stdio()).await?;
+/// Serves until the client closes stdin. The seat at the board of `root`
+/// is named after the client once it has said who it is, and leaves the
+/// board when the server ends.
+pub async fn serve(tools: Tools, search: Option<Search>, root: &Path) -> Result<()> {
+    let seat = Board::boards_dir().map(|boards| {
+        Seat::served(
+            Board::new(&boards, root),
+            root.to_path_buf(),
+            std::process::id(),
+        )
+    });
+    let server = Server::new(tools, search, seat);
+    let seat = server.seat.clone();
+    let service = server.serve(stdio()).await?;
+    if let Some(seat) = seat {
+        let agent = service
+            .peer()
+            .peer_info()
+            .map(|info| info.client_info.name.clone())
+            .unwrap_or_default();
+        // A board that cannot be written leaves the other tools working.
+        let _ = seat.sit(&agent, crate::board::now());
+    }
     service.waiting().await?;
     Ok(())
 }

@@ -8,6 +8,9 @@ use std::time::{Duration, SystemTime};
 
 #[cfg(unix)]
 const PRIVATE_DIR_MODE: u32 = 0o700;
+/// A file only its owner reads: what the folders hold came from agents.
+#[cfg(unix)]
+pub const PRIVATE_FILE_MODE: u32 = 0o600;
 /// What older versions kept in a session's folder and nothing reads now:
 /// the entries' vectors, from when the model ranked transcripts too.
 const OLDER_EXTENSIONS: &[&str] = &["vec"];

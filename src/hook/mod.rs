@@ -11,6 +11,7 @@
 //! changed it a moment ago.
 
 mod after_compact;
+mod board_news;
 mod grep_guard;
 mod keep_summary;
 mod put_back;
@@ -19,6 +20,7 @@ mod roster;
 mod same_file;
 
 pub use after_compact::AfterCompact;
+pub use board_news::BoardNews;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
 pub use keep_summary::KeepSummary;
 pub use put_back::PutBack;
@@ -26,6 +28,7 @@ pub use read_guard::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, ReadGuard, refusal
 pub use roster::Roster;
 pub use same_file::SameFile;
 
+use crate::board::{self, Board};
 use crate::recall::sessions_dir;
 use serde_json::{Value, json};
 use std::time::SystemTime;
@@ -56,19 +59,36 @@ pub fn answer(event: &Value) -> Option<Value> {
             KeepSummary::new(sessions_dir().unwrap_or_default()).keep(event);
             None
         }
-        SESSION_START => Roster
-            .context(event, SystemTime::now())
-            .or_else(|| AfterCompact::new(sessions_dir().unwrap_or_default()).context(event))
-            .map(|text| context_output(SESSION_START, &text)),
+        SESSION_START => {
+            let sessions = sessions_dir().unwrap_or_default();
+            let roster = Roster.context(event, SystemTime::now());
+            let board = board_news(&sessions).and_then(|news| news.at_start(event, board::now()));
+            let after_compact = AfterCompact::new(sessions).context(event);
+            joined(SESSION_START, [roster, board, after_compact])
+        }
         name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
             let sessions = sessions_dir().unwrap_or_default();
             let put_back = PutBack::due(event, &sessions).and_then(|due| due.context());
+            let board = board_news(&sessions).and_then(|news| news.notice(event, board::now()));
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
-            let texts: Vec<String> = put_back.into_iter().chain(same_file).collect();
-            (!texts.is_empty()).then(|| context_output(name, &texts.join("\n\n")))
+            joined(name, [put_back, board, same_file])
         }
         _ => None,
     }
+}
+
+/// The board's news for the sessions in `sessions`, without a home none.
+fn board_news(sessions: &std::path::Path) -> Option<BoardNews> {
+    let boards = Board::boards_dir().filter(|boards| boards.is_absolute())?;
+    sessions
+        .is_absolute()
+        .then(|| BoardNews::new(sessions.to_path_buf(), boards))
+}
+
+/// The texts there are, one context, or `None` with none.
+fn joined<const N: usize>(event: &str, texts: [Option<String>; N]) -> Option<Value> {
+    let texts: Vec<String> = texts.into_iter().flatten().collect();
+    (!texts.is_empty()).then(|| context_output(event, &texts.join("\n\n")))
 }
 
 /// The hook's answer on stdout that adds `text` to the context.

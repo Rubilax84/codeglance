@@ -16,9 +16,12 @@
 //! used and tested. `transcript` reads a Claude Code session's history and
 //! `recall` searches it, so a compaction loses nothing, and `stats` counts
 //! how its lookups were made; `hook` answers
-//! Claude Code's hooks: the outline instead of a long file read whole, and
-//! after a compaction the entries the work in flight needs.
+//! Claude Code's hooks: the outline instead of a long file read whole,
+//! after a compaction the entries the work in flight needs, and the news of
+//! the `board`, which every agent in one repository shares whatever its
+//! tool: who is here, what each claimed and the notes they leave.
 
+pub mod board;
 pub mod body;
 pub mod cache;
 pub mod chunk;

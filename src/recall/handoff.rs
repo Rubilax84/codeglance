@@ -9,8 +9,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const FILE_NAME: &str = "summary.txt";
-#[cfg(unix)]
-const PRIVATE_FILE_MODE: u32 = 0o600;
 
 pub struct SummaryHandoff {
     dir: PathBuf,
@@ -42,7 +40,7 @@ impl SummaryHandoff {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, PRIVATE_FILE_MODE);
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, session_dir::PRIVATE_FILE_MODE);
         if let Ok(mut file) = options.open(&self.file) {
             let _ = file.write_all(summary.as_bytes());
         }

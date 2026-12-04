@@ -1,0 +1,204 @@
+//! One line of the board: a note, a claim or a release, by whom and when.
+//! What an agent typed is cut to one short line, and what it claims is
+//! named relative to the repository, never a path outside it.
+
+use crate::neighbours::short;
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+use std::path::{Component, Path};
+
+/// The longest note or reason kept: enough for a decision and its why,
+/// little enough for every other agent to read.
+pub const NOTE_CHARS: usize = 500;
+/// The most files or tasks one claim names.
+pub const CLAIMED_MAX: usize = 20;
+/// The longest name of one claimed file or task.
+const CLAIMED_CHARS: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Note,
+    Claim,
+    Release,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// Microseconds since 1970: the order of the board, and how a reader
+    /// knows what it has seen.
+    pub at: u64,
+    /// Who wrote it: the agent's tool and its process, or a name given.
+    pub by: String,
+    pub kind: Kind,
+    /// The note, or why the files are claimed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// What a claim or a release is about: files relative to the
+    /// repository, or a task's name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// When a claim ends by itself, in microseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+    /// The process that holds a claim: the claim ends with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+}
+
+impl Entry {
+    pub fn note(by: &str, text: &str, at: u64) -> Result<Entry> {
+        let text = one_line(text);
+        if text.is_empty() {
+            bail!("say what the note is");
+        }
+        Ok(Entry {
+            text,
+            ..Entry::bare(by, Kind::Note, at)
+        })
+    }
+
+    /// A claim of `files` until `until`; `pid` ends it sooner.
+    pub fn claim(
+        by: &str,
+        files: Vec<String>,
+        why: &str,
+        at: u64,
+        until: u64,
+        pid: Option<u32>,
+    ) -> Result<Entry> {
+        if files.is_empty() {
+            bail!("name the files or the task to claim");
+        }
+        Ok(Entry {
+            text: one_line(why),
+            files,
+            until: Some(until),
+            pid,
+            ..Entry::bare(by, Kind::Claim, at)
+        })
+    }
+
+    /// Ends the writer's claims of `files`, of all of them when empty.
+    pub fn release(by: &str, files: Vec<String>, at: u64) -> Entry {
+        Entry {
+            files,
+            ..Entry::bare(by, Kind::Release, at)
+        }
+    }
+
+    fn bare(by: &str, kind: Kind, at: u64) -> Entry {
+        Entry {
+            at,
+            by: by.to_owned(),
+            kind,
+            text: String::new(),
+            files: Vec::new(),
+            until: None,
+            pid: None,
+        }
+    }
+}
+
+/// `text` on one line, its spaces collapsed, cut at `NOTE_CHARS`.
+fn one_line(text: &str) -> String {
+    short(text, NOTE_CHARS)
+}
+
+/// The files or tasks as the board names them: a path under `root`
+/// relative to it, anything else as given; refused when a path leaves the
+/// repository, a name is too long, or there are too many.
+pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for raw in given {
+        let name = raw.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if name.chars().count() > CLAIMED_CHARS {
+            bail!("a claimed name is at most {CLAIMED_CHARS} characters");
+        }
+        let path = Path::new(name);
+        let relative = match path.is_absolute() {
+            true => match path.strip_prefix(root) {
+                Ok(inside) => inside,
+                Err(_) => bail!("{name} is outside the repository"),
+            },
+            false => path,
+        };
+        if relative
+            .components()
+            .any(|part| part == Component::ParentDir)
+        {
+            bail!("{name} leaves the repository");
+        }
+        let name = relative.to_string_lossy().into_owned();
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    if names.len() > CLAIMED_MAX {
+        bail!("one claim names at most {CLAIMED_MAX} files or tasks");
+    }
+    Ok(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_note_is_one_short_line_and_never_empty() {
+        let note = Entry::note("codex 7", "  keep\n the   lock  ", 5).unwrap();
+        assert_eq!(
+            (note.text.as_str(), note.kind, note.at),
+            ("keep the lock", Kind::Note, 5)
+        );
+        assert!(Entry::note("codex 7", " \n ", 5).is_err());
+        let long = Entry::note("codex 7", &"é".repeat(NOTE_CHARS + 3), 5).unwrap();
+        assert_eq!(long.text.chars().count(), NOTE_CHARS + 1);
+        assert!(long.text.ends_with('…'));
+        let exact = Entry::note("codex 7", &"a".repeat(NOTE_CHARS), 5).unwrap();
+        assert_eq!(exact.text.len(), NOTE_CHARS, "not cut at the limit");
+    }
+
+    #[test]
+    fn a_claim_names_something_and_a_release_may_name_nothing() {
+        let claim = Entry::claim("a 1", vec!["x.rs".into()], " why ", 1, 9, Some(4)).unwrap();
+        assert_eq!(claim.until, Some(9));
+        assert_eq!(claim.pid, Some(4));
+        assert_eq!(claim.text, "why");
+        assert!(Entry::claim("a 1", vec![], "why", 1, 9, None).is_err());
+        let release = Entry::release("a 1", vec![], 3);
+        assert_eq!((release.kind, release.files.len()), (Kind::Release, 0));
+    }
+
+    #[test]
+    fn claimed_names_stay_inside_the_repository() {
+        let root = Path::new("/repo");
+        let names = |given: &[&str]| {
+            claimed(
+                root,
+                &given.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            names(&["/repo/src/a.rs", "src/b.rs", " ", "src/b.rs", "task #12"]).unwrap(),
+            ["src/a.rs", "src/b.rs", "task #12"]
+        );
+        assert!(names(&["/etc/passwd"]).is_err());
+        assert!(names(&["../other/a.rs"]).is_err());
+        assert!(names(&["src/../../a.rs"]).is_err());
+        assert!(names(&[&"x".repeat(CLAIMED_CHARS + 1)]).is_err());
+        assert!(names(&[&"x".repeat(CLAIMED_CHARS)]).is_ok());
+        let many: Vec<String> = (0..=CLAIMED_MAX).map(|n| format!("f{n}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(names(&many).is_err());
+        assert_eq!(names(&many[..CLAIMED_MAX]).unwrap().len(), CLAIMED_MAX);
+        assert_eq!(
+            names(&["/repo"]).unwrap(),
+            Vec::<String>::new(),
+            "the root itself names nothing"
+        );
+    }
+}

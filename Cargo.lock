@@ -215,6 +215,7 @@ dependencies = [
  "objc2-core-ml",
  "objc2-foundation",
  "rmcp",
+ "rustix",
  "serde",
  "serde_json",
  "sha1_smol",

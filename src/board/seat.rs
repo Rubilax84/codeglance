@@ -1,0 +1,379 @@
+//! One agent at the board: what it reads and writes there, under one name.
+//! The MCP server holds a seat for the session it serves: its name is the
+//! agent's tool and the server's process, its claims end with the process,
+//! and it remembers what it has shown. The command line takes a seat under
+//! the name it is given and shows the latest day.
+
+use super::entry::{Entry, claimed};
+use super::presence::{MarkGuard, alive};
+use super::store::Board;
+use super::view::{claims_of, news, open_claims, render, you_are};
+use anyhow::Result;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+/// How far back a first look reaches.
+const FIRST_LOOK: Duration = Duration::from_secs(24 * 60 * 60);
+/// The most entries one look shows: the newest.
+pub const NEWS_SHOWN: usize = 10;
+/// How long a claim holds when no time is given, and the longest it may.
+pub const CLAIM_MINUTES: u64 = 120;
+pub const CLAIM_MAX_MINUTES: u64 = 8 * 60;
+const MICROS_PER_MINUTE: u64 = 60_000_000;
+
+pub struct Seat {
+    board: Board,
+    root: PathBuf,
+    /// The process that serves the agent, when one does.
+    pid: Option<u32>,
+    name: OnceLock<String>,
+    /// The newest entry shown, in microseconds; 0 before the first look.
+    seen: Mutex<u64>,
+    mark: Mutex<Option<MarkGuard>>,
+}
+
+impl Seat {
+    /// A seat for the process `pid` serving an agent not named yet.
+    pub fn served(board: Board, root: PathBuf, pid: u32) -> Seat {
+        Seat::new(board, root, Some(pid))
+    }
+
+    /// A seat under `name`, held by no process.
+    pub fn named(board: Board, root: PathBuf, name: &str) -> Seat {
+        let seat = Seat::new(board, root, None);
+        let _ = seat.name.set(name.to_owned());
+        seat
+    }
+
+    fn new(board: Board, root: PathBuf, pid: Option<u32>) -> Seat {
+        Seat {
+            board,
+            root,
+            pid,
+            name: OnceLock::new(),
+            seen: Mutex::new(0),
+            mark: Mutex::new(None),
+        }
+    }
+
+    /// Names the seat after the agent's tool and marks it present; once.
+    pub fn sit(&self, agent: &str, now: u64) -> Result<()> {
+        let Some(pid) = self.pid else {
+            return Ok(());
+        };
+        let tool: String = agent
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_control() && *c != '"')
+            .take(40)
+            .collect();
+        let tool = if tool.is_empty() {
+            "agent".to_owned()
+        } else {
+            tool
+        };
+        if self.name.set(format!("{tool} {pid}")).is_err() {
+            return Ok(());
+        }
+        let mark = self.board.enter(&self.name(), pid, now, &self.root)?;
+        *self.mark.lock().unwrap_or_else(|e| e.into_inner()) = Some(mark);
+        Ok(())
+    }
+
+    /// The seat's name on the board.
+    pub fn name(&self) -> String {
+        match (self.name.get(), self.pid) {
+            (Some(name), _) => name.clone(),
+            (None, Some(pid)) => format!("agent {pid}"),
+            (None, None) => "agent".to_owned(),
+        }
+    }
+
+    /// Who is at the board, the claims that hold and what is new since the
+    /// last look (the latest day at the first), the newest `NEWS_SHOWN`.
+    pub fn look(&self, now: u64) -> String {
+        let name = self.name();
+        let entries = self.board.entries();
+        let marks: Vec<_> = self
+            .board
+            .present()
+            .into_iter()
+            .filter(|mark| Some(mark.pid) != self.pid)
+            .collect();
+        let claims = open_claims(&entries, now, alive);
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let since = match *seen {
+            0 => now.saturating_sub(FIRST_LOOK.as_micros() as u64),
+            seen => seen,
+        };
+        let fresh = news(&entries, since, Some(&name));
+        let shown = &fresh[fresh.len().saturating_sub(NEWS_SHOWN)..];
+        *seen = entries
+            .iter()
+            .map(|entry| entry.at)
+            .max()
+            .unwrap_or(0)
+            .max(*seen);
+        render(Some(&name), &marks, &claims, shown, now)
+    }
+
+    pub fn note(&self, text: &str, now: u64) -> Result<String> {
+        let name = self.name();
+        self.board
+            .append(&Entry::note(&name, text, now)?, &self.root)?;
+        Ok(format!(
+            "{}\nNoted: every agent at this board sees it at its next look.",
+            you_are(&name)
+        ))
+    }
+
+    /// Claims `given` for `minutes` (`CLAIM_MINUTES` when none, at most
+    /// `CLAIM_MAX_MINUTES`); the answer names who else holds any of them.
+    pub fn claim(
+        &self,
+        given: &[String],
+        why: &str,
+        minutes: Option<u64>,
+        now: u64,
+    ) -> Result<String> {
+        let name = self.name();
+        let files = claimed(&self.root, given)?;
+        let minutes = minutes.unwrap_or(CLAIM_MINUTES).clamp(1, CLAIM_MAX_MINUTES);
+        let until = now + minutes * MICROS_PER_MINUTE;
+        let entries = self.board.entries();
+        let claims = open_claims(&entries, now, alive);
+        let mut held: Vec<String> = Vec::new();
+        for file in &files {
+            for claim in claims_of(&claims, file, Some(&name)) {
+                held.push(format!("{file} is claimed by {} too", claim.by));
+            }
+        }
+        let entry = Entry::claim(&name, files.clone(), why, now, until, self.pid)?;
+        self.board.append(&entry, &self.root)?;
+        let mut answer = format!(
+            "{}\nClaimed {} for {minutes} min; it ends sooner if you release it{}.",
+            you_are(&name),
+            files.join(", "),
+            match self.pid {
+                Some(_) => " or your session ends",
+                None => "",
+            }
+        );
+        if !held.is_empty() {
+            answer.push_str(&format!(
+                "\n{}. Agree with them before changing these, or wait.",
+                held.join("; ")
+            ));
+        }
+        Ok(answer)
+    }
+
+    /// Releases the seat's claims of `given`, of all of them when empty.
+    pub fn release(&self, given: &[String], now: u64) -> Result<String> {
+        let name = self.name();
+        let files = claimed(&self.root, given)?;
+        self.board
+            .append(&Entry::release(&name, files.clone(), now), &self.root)?;
+        let what = match files.is_empty() {
+            true => "all your claims".to_owned(),
+            false => files.join(", "),
+        };
+        Ok(format!("{}\nReleased {what}.", you_are(&name)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIN: u64 = MICROS_PER_MINUTE;
+
+    struct Repo {
+        dir: tempfile::TempDir,
+        root: PathBuf,
+    }
+
+    impl Repo {
+        fn new() -> Repo {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("repo");
+            std::fs::create_dir_all(&root).unwrap();
+            Repo { dir, root }
+        }
+        fn board(&self) -> Board {
+            Board::new(&self.dir.path().join("boards"), &self.root)
+        }
+        fn served(&self, pid: u32) -> Seat {
+            Seat::served(self.board(), self.root.clone(), pid)
+        }
+        fn named(&self, name: &str) -> Seat {
+            Seat::named(self.board(), self.root.clone(), name)
+        }
+    }
+
+    #[test]
+    fn a_served_seat_is_named_after_its_tool_and_process_and_is_seen_while_it_runs() {
+        let repo = Repo::new();
+        let own = std::process::id();
+        let seat = repo.served(own);
+        assert_eq!(seat.name(), format!("agent {own}"), "before the handshake");
+        seat.sit("gemini cli", 5).unwrap();
+        assert_eq!(seat.name(), format!("geminicli {own}"));
+        seat.sit("codex", 6).unwrap();
+        assert_eq!(seat.name(), format!("geminicli {own}"), "named once");
+        let other = repo.named("codex 1");
+        assert!(
+            other
+                .look(10 * MIN)
+                .contains(&format!("At the board now: geminicli {own}"))
+        );
+        assert!(
+            seat.look(10 * MIN)
+                .contains("Nobody else is at the board now."),
+            "not itself"
+        );
+        drop(seat);
+        assert!(other.look(11 * MIN).contains("Nobody else"), "it left");
+        let blank = repo.served(own);
+        blank.sit("  ", 1).unwrap();
+        assert_eq!(blank.name(), format!("agent {own}"));
+        let odd = repo.served(own);
+        odd.sit("a\"b\u{7}c", 1).unwrap();
+        assert_eq!(
+            odd.name(),
+            format!("abc {own}"),
+            "a name the hook can read back"
+        );
+        assert_eq!(
+            crate::board::reader_in(&you_are(&odd.name())),
+            Some(odd.name().as_str())
+        );
+        assert_eq!(
+            Seat::new(repo.board(), repo.root.clone(), None).name(),
+            "agent"
+        );
+        repo.named("x").sit("codex", 1).unwrap();
+    }
+
+    #[test]
+    fn a_look_shows_what_others_wrote_since_the_last_one_and_the_first_reaches_a_day_back() {
+        let repo = Repo::new();
+        let (me, them) = (repo.named("me"), repo.named("them"));
+        let day = 24 * 60 * MIN;
+        let now = 10 * day;
+        them.note("too old", now - day - MIN).unwrap();
+        them.note("yesterday evening", now - day + MIN).unwrap();
+        me.note("my own", now - MIN).unwrap();
+        let first = me.look(now);
+        assert!(first.contains("yesterday evening"), "{first}");
+        assert!(!first.contains("too old"));
+        assert!(!first.contains("my own"));
+        assert!(first.contains("Nothing new") || first.contains("New:"));
+        assert!(
+            me.look(now + 1).contains("Nothing new on the board."),
+            "seen"
+        );
+        them.note("a fresh one", now + 2).unwrap();
+        let next = me.look(now + 3);
+        assert!(
+            next.contains("a fresh one") && !next.contains("yesterday"),
+            "{next}"
+        );
+        for n in 0..NEWS_SHOWN + 3 {
+            them.note(&format!("burst {n:02}"), now + 10 + n as u64)
+                .unwrap();
+        }
+        let burst = me.look(now + 100);
+        assert!(
+            !burst.contains("burst 02")
+                && burst.contains("burst 03")
+                && burst.contains(&format!("burst {:02}", NEWS_SHOWN + 2)),
+            "{burst}"
+        );
+    }
+
+    #[test]
+    fn a_claim_holds_for_its_minutes_and_says_who_else_holds_the_same() {
+        let repo = Repo::new();
+        let (me, them) = (repo.named("me"), repo.named("them"));
+        let now = 100 * MIN;
+        let files = vec!["src/a.rs".to_owned()];
+        let answer = them.claim(&files, "refactor", None, now).unwrap();
+        assert!(
+            answer.contains(&format!("Claimed src/a.rs for {CLAIM_MINUTES} min")),
+            "{answer}"
+        );
+        assert!(!answer.contains("session ends"), "no process holds it");
+        let mine = me
+            .claim(
+                &[repo.root.join("src/a.rs").to_string_lossy().into_owned()],
+                "",
+                Some(10_000),
+                now,
+            )
+            .unwrap();
+        assert!(
+            mine.contains(&format!("for {CLAIM_MAX_MINUTES} min")),
+            "{mine}"
+        );
+        assert!(mine.contains("src/a.rs is claimed by them too"), "{mine}");
+        let short = me.claim(&["b.rs".to_owned()], "", Some(0), now).unwrap();
+        assert!(short.contains("for 1 min"), "{short}");
+        assert!(
+            me.claim(&["/elsewhere/x".to_owned()], "", None, now)
+                .is_err()
+        );
+        assert!(me.claim(&[], "", None, now).is_err());
+        let held = me.look(now + MIN / 2);
+        assert!(
+            held.contains("- src/a.rs · them · 2 h left · \"refactor\""),
+            "{held}"
+        );
+        assert!(
+            !me.look(now + (CLAIM_MINUTES + 1) * MIN)
+                .contains("Claimed:\n- src/a.rs · them"),
+            "it ran out"
+        );
+    }
+
+    #[test]
+    fn a_served_claim_ends_with_its_process_and_a_release_ends_it_sooner() {
+        let repo = Repo::new();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let seat = repo.served(child.id());
+        let answer = seat.claim(&["a.rs".to_owned()], "", None, MIN).unwrap();
+        assert!(answer.contains("or your session ends"), "{answer}");
+        let other = repo.named("other");
+        assert!(other.look(2 * MIN).contains("Claimed:"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(
+            !other.look(3 * MIN).contains("Claimed:"),
+            "its process ended"
+        );
+
+        let me = repo.named("me");
+        me.claim(&["x.rs".to_owned(), "y.rs".to_owned()], "", None, 4 * MIN)
+            .unwrap();
+        assert!(
+            me.release(&["x.rs".to_owned()], 5 * MIN)
+                .unwrap()
+                .contains("Released x.rs.")
+        );
+        let after = other.look(6 * MIN);
+        assert!(
+            after.contains("Claimed:\n- y.rs · me"),
+            "what was not released holds: {after}"
+        );
+        assert!(
+            me.release(&[], 7 * MIN)
+                .unwrap()
+                .contains("Released all your claims.")
+        );
+        assert!(!other.look(8 * MIN).contains("Claimed:"));
+        assert!(me.release(&["../x".to_owned()], 9 * MIN).is_err());
+    }
+}

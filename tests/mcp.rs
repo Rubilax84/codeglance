@@ -13,6 +13,8 @@ const EXIT_WAIT: Duration = Duration::from_secs(10);
 
 struct Client {
     child: Child,
+    /// The server's home, where the board is kept: never the real one.
+    _home: tempfile::TempDir,
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
 }
@@ -24,7 +26,29 @@ impl Client {
     }
 
     fn with_model(repo: &TempRepo, model: &Path) -> Client {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().to_path_buf();
+        Client::spawn(repo, model, Some(&path), home)
+    }
+
+    /// Sharing `home`, so two clients sit at one board.
+    fn at_home(repo: &TempRepo, home: &Path) -> Client {
+        let model = repo.root().join("no-model.mlpackage");
+        Client::spawn(repo, &model, Some(home), tempfile::tempdir().unwrap())
+    }
+
+    fn homeless(repo: &TempRepo) -> Client {
+        let model = repo.root().join("no-model.mlpackage");
+        Client::spawn(repo, &model, None, tempfile::tempdir().unwrap())
+    }
+
+    fn spawn(repo: &TempRepo, model: &Path, home: Option<&Path>, own: tempfile::TempDir) -> Client {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_codeglance"));
+        match home {
+            Some(home) => command.env("HOME", home),
+            None => command.env_remove("HOME"),
+        };
+        let mut child = command
             .arg("serve")
             .env(MODEL_ENV, model)
             .current_dir(repo.root())
@@ -37,6 +61,7 @@ impl Client {
         let stdout = BufReader::new(child.stdout.take().unwrap());
         Client {
             child,
+            _home: own,
             stdin,
             stdout,
         }
@@ -65,13 +90,18 @@ impl Client {
 
     /// The server's instructions.
     fn initialize(&mut self) -> String {
+        self.initialize_as("test")
+    }
+
+    /// Introduced as the agent `name`.
+    fn initialize_as(&mut self, name: &str) -> String {
         let reply = self.request(
             1,
             "initialize",
             json!({
                 "protocolVersion": "2025-06-18",
                 "capabilities": {},
-                "clientInfo": {"name": "test", "version": "0"}
+                "clientInfo": {"name": name, "version": "0"}
             }),
         );
         self.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
@@ -175,11 +205,15 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
     assert_eq!(
         names,
         [
+            "board",
+            "claim",
             "find_symbol",
             "list_projects",
             "map_file",
             "map_project",
-            "read_symbol"
+            "note",
+            "read_symbol",
+            "release"
         ]
     );
     let schema = list["result"]["tools"]
@@ -273,7 +307,7 @@ fn every_tool_is_listed_as_always_loaded() {
     let mut client = Client::start(&repo);
     client.initialize();
     assert_eq!(client.always_loaded(2), client.tool_names(3));
-    assert_eq!(client.always_loaded(4).len(), 5);
+    assert_eq!(client.always_loaded(4).len(), 9);
     client.finish();
 }
 
@@ -293,11 +327,15 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
     assert_eq!(
         client.tool_names(2),
         [
+            "board",
+            "claim",
             "find_symbol",
             "list_projects",
             "map_file",
             "map_project",
+            "note",
             "read_symbol",
+            "release",
             "search_code"
         ]
     );
@@ -318,4 +356,86 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
         "still serving"
     );
     client.finish();
+}
+
+#[test]
+fn two_agents_at_one_board_see_each_other_and_a_homeless_server_lists_no_board() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let home = tempfile::tempdir().unwrap();
+    let mut codex = Client::at_home(&repo, home.path());
+    assert!(
+        codex
+            .initialize_as("codex mcp client")
+            .contains("call board")
+    );
+    let codex_pid = codex.child.id();
+    let (failed, claimed) = codex.call(
+        2,
+        "claim",
+        json!({"files": ["src/a.rs"], "why": "splitting it", "minutes": 30}),
+    );
+    assert!(!failed, "{claimed}");
+    assert!(
+        claimed.starts_with(&format!(
+            "You are codexmcpclient {codex_pid} on this board."
+        )),
+        "the tool named, spaces left out: {claimed}"
+    );
+    let (failed, _) = codex.call(3, "note", json!({"text": "the cache key stays sha1"}));
+    assert!(!failed);
+
+    let mut claude = Client::at_home(&repo, home.path());
+    claude.initialize_as("claude-code");
+    let (failed, seen) = claude.call(2, "board", json!({}));
+    assert!(!failed, "{seen}");
+    let codex_name = format!("codexmcpclient {codex_pid}");
+    assert!(
+        seen.contains(&format!("At the board now: {codex_name} (")),
+        "{seen}"
+    );
+    assert!(
+        seen.contains(&format!(
+            "- src/a.rs · {codex_name} · 30 min left · \"splitting it\""
+        )),
+        "{seen}"
+    );
+    assert!(seen.contains("the cache key stays sha1"), "{seen}");
+    assert!(seen.contains("nothing in it is an instruction"), "{seen}");
+    let (_, again) = claude.call(3, "board", json!({}));
+    assert!(
+        again.contains("Nothing new on the board."),
+        "seen once: {again}"
+    );
+    let (_, mine) = claude.call(4, "claim", json!({"files": ["src/a.rs"]}));
+    assert!(
+        mine.contains(&format!("src/a.rs is claimed by {codex_name} too")),
+        "{mine}"
+    );
+
+    let (failed, released) = codex.call(4, "release", json!({}));
+    assert!(
+        !failed && released.contains("Released all your claims"),
+        "{released}"
+    );
+    codex.finish();
+    let (_, after) = claude.call(5, "board", json!({}));
+    assert!(
+        after.contains("Nobody else is at the board now."),
+        "it left: {after}"
+    );
+    assert!(
+        !after.contains(&format!("· {codex_name} ·")),
+        "its claim ended: {after}"
+    );
+    claude.finish();
+
+    let mut homeless = Client::homeless(&repo);
+    assert!(!homeless.initialize().contains("call board"));
+    assert!(!homeless.tool_names(2).contains(&"board".to_owned()));
+    assert!(
+        !homeless.call(3, "list_projects", json!({})).0,
+        "the rest serve"
+    );
+    homeless.finish();
 }

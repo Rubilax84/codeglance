@@ -1,0 +1,33 @@
+//! A board every agent working in one repository shares, whatever its tool
+//! or model: who is at it now, which files or tasks each claimed, and the
+//! notes they leave for each other. Local files under the home directory,
+//! one folder per repository; what agents wrote is all it keeps, and what
+//! one agent wrote reaches another for orientation only.
+//!
+//! `entry` is one line of it, `store` the files, `presence` who is there,
+//! `view` what a reader is shown, and `seat` one agent reading and writing
+//! under its name.
+
+mod entry;
+mod presence;
+mod seat;
+mod store;
+mod view;
+
+pub use entry::{CLAIMED_MAX, Entry, Kind, NOTE_CHARS, claimed};
+pub use presence::{Mark, MarkGuard, alive, parent};
+pub use seat::{CLAIM_MAX_MINUTES, CLAIM_MINUTES, NEWS_SHOWN, Seat};
+pub use store::{BOARDS_DIR, Board, KEPT};
+pub use view::{
+    ORIENTATION, claim_line, claims_of, entry_line, news, open_claims, present_line, reader_in,
+    render, you_are,
+};
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Now, in the board's microseconds since 1970.
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_micros() as u64)
+}

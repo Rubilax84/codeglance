@@ -278,3 +278,76 @@ fn review_maps_a_change_of_one_repository_and_leaves_documents_out() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn the_board_commands_write_under_a_name_and_refuse_a_bad_one_or_no_home() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(args)
+            .env("HOME", home.path())
+            .current_dir(repo.root())
+            .output()
+            .unwrap()
+    };
+    let claimed = run(&[
+        "claim",
+        "src/a.rs",
+        "--why",
+        "split",
+        "--minutes",
+        "5",
+        "--as",
+        "codex",
+    ]);
+    assert!(claimed.status.success());
+    assert!(
+        stdout(&claimed).starts_with("You are codex on this board.\nClaimed src/a.rs for 5 min"),
+        "{}",
+        stdout(&claimed)
+    );
+    assert!(
+        run(&["note", "keep the lock", "--as", "codex"])
+            .status
+            .success()
+    );
+    let seen = stdout(&run(&["board", "--as", "gemini"]));
+    assert!(
+        seen.contains("- src/a.rs · codex · 5 min left · \"split\""),
+        "{seen}"
+    );
+    assert!(seen.contains("· codex: keep the lock"), "{seen}");
+    let own = stdout(&run(&["board", "--as", "codex"]));
+    assert!(
+        own.contains("Nothing new on the board."),
+        "its own entries: {own}"
+    );
+    assert!(
+        run(&["release", "src/a.rs", "--as", "codex"])
+            .status
+            .success()
+    );
+    assert!(!stdout(&run(&["board"])).contains("Claimed:"), "released");
+    for bad in ["", "a\"b", &"x".repeat(41)] {
+        assert!(
+            !run(&["note", "n", "--as", bad]).status.success(),
+            "{bad:?}"
+        );
+    }
+    assert!(
+        run(&["note", "n", "--as", &"x".repeat(40)])
+            .status
+            .success()
+    );
+    assert!(!run(&["claim", "/elsewhere/a.rs"]).status.success());
+    let homeless = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["board"])
+        .env_remove("HOME")
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    assert!(!homeless.status.success());
+    assert!(String::from_utf8_lossy(&homeless.stderr).contains("set HOME"));
+}

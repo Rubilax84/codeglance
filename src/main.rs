@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use codeglance::board::{self, Board, Seat};
 use codeglance::cache::{FileCache, PRUNE_AGE};
 use codeglance::embed::Embedder;
 use codeglance::embed::{self, ModelLocation, SETUP};
@@ -106,6 +107,38 @@ enum Command {
         )]
         sessions: usize,
     },
+    /// The board the agents in this repository share: who is here, which
+    /// files are claimed, what was noted in the latest day.
+    Board {
+        /// Your name on the board, for agents without the MCP server.
+        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        name: String,
+    },
+    /// Leave a note on the board for the other agents.
+    Note {
+        text: String,
+        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        name: String,
+    },
+    /// Claim files (or a task by name) on the board while you change them.
+    Claim {
+        #[arg(required = true)]
+        files: Vec<String>,
+        /// Why, in a few words.
+        #[arg(long, default_value = "")]
+        why: String,
+        /// How long the claim holds (default 120, at most 480).
+        #[arg(long)]
+        minutes: Option<u64>,
+        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        name: String,
+    },
+    /// Release your claims of these files, of all of them when none is named.
+    Release {
+        files: Vec<String>,
+        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        name: String,
+    },
     /// Claude Code hooks (the event on stdin): PreToolUse refuses reading a
     /// long source file whole, pointing to its outline; SessionStart after
     /// a compaction puts back the entries the work in flight needs.
@@ -145,6 +178,9 @@ enum Command {
         limit: usize,
     },
 }
+
+/// The name the command line writes on the board under when none is given.
+const CLI_SEAT: &str = "cli";
 
 /// How long one recall from the command line may read sessions it never
 /// indexed; the rest wait for the next one.
@@ -269,7 +305,7 @@ fn run(cli: Cli) -> Result<()> {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            return runtime.block_on(server::serve(Tools::standard(&root), search()));
+            return runtime.block_on(server::serve(Tools::standard(&root), search(), root.dir()));
         }
         Command::Hook | Command::Recall { .. } | Command::Stats { .. } => {
             unreachable!("main runs these before looking for a repository")
@@ -291,6 +327,15 @@ fn run(cli: Cli) -> Result<()> {
             let repository = root.repository().context(ONE_REPOSITORY)?;
             Review::standard(repository.to_path_buf()).review(&diff)?
         }
+        Command::Board { name } => seat(&root, &name)?.look(board::now()),
+        Command::Note { text, name } => seat(&root, &name)?.note(&text, board::now())?,
+        Command::Claim {
+            files,
+            why,
+            minutes,
+            name,
+        } => seat(&root, &name)?.claim(&files, &why, minutes, board::now())?,
+        Command::Release { files, name } => seat(&root, &name)?.release(&files, board::now())?,
         Command::Similar { diff, paths } => {
             let changes = match diff {
                 Some(reference) => Changes::Since(reference),
@@ -304,6 +349,24 @@ fn run(cli: Cli) -> Result<()> {
     println!("{answer}");
     Ok(())
 }
+
+/// A seat at the board of `root` under `name`, held by no process.
+fn seat(root: &Root, name: &str) -> Result<Seat> {
+    let name = name.trim();
+    anyhow::ensure!(
+        !name.is_empty() && name.chars().count() <= SEAT_NAME_CHARS && !name.contains(['\n', '"']),
+        "a name on the board is one line of at most {SEAT_NAME_CHARS} characters, without quotes"
+    );
+    let boards = Board::boards_dir().context("no board without a home directory: set HOME")?;
+    Ok(Seat::named(
+        Board::new(&boards, root.dir()),
+        root.dir().to_path_buf(),
+        name,
+    ))
+}
+
+/// The longest name the command line takes for the board.
+const SEAT_NAME_CHARS: usize = 40;
 
 /// Progress on stderr, about a hundred updates whatever the size.
 fn index(search: &Search, target: Option<&str>) -> Result<String> {

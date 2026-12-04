@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **A board every agent in a repository shares**, whatever its tool:
+  Claude Code, Codex, Gemini CLI or anything else that speaks MCP. Each
+  running server marks its agent present; four new tools, `board`, `note`,
+  `claim` and `release`, show who is here and what they claimed and noted,
+  leave a note, and claim files (or a task) for up to eight hours, ended
+  sooner by a release or the agent's server ending. The same from the
+  command line under a given name (`codeglance board --as aider`). In
+  Claude Code the hook brings it without asking: the board at the start of
+  a session, what others wrote since at the next prompt or tool call, and
+  who claimed a file just edited. Local files under
+  `~/.cache/codeglance/board`, owner-only; what one agent wrote reaches
+  another for orientation only.
+
 ## 0.2.3 - 2026-12-04
 
 - **`recall` ranks by words alone, and better**: the embedding model's
