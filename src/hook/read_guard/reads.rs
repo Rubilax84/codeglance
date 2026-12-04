@@ -1,0 +1,350 @@
+//! What a tool call is about to read: each file, from which line and how
+//! many lines. The guard judges the reads; this only finds them, and finds
+//! nothing in what it cannot parse.
+
+use crate::hook::{BASH_TOOL, home};
+use crate::shell;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+const READ_TOOL: &str = "Read";
+const CAT: &str = "cat";
+const SED: &str = "sed";
+const SED_QUIET: &str = "-n";
+const SED_PRINT: char = 'p';
+
+/// A read of `path` from line `first` (1-based), taking `count` lines or,
+/// with none, the rest of the file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FileRead {
+    pub path: PathBuf,
+    pub first: usize,
+    pub count: Option<usize>,
+}
+
+impl FileRead {
+    fn whole(path: impl Into<PathBuf>) -> Self {
+        FileRead {
+            path: path.into(),
+            first: 1,
+            count: None,
+        }
+    }
+
+    /// The last line it takes of a file of `lines`.
+    pub fn last(&self, lines: usize) -> usize {
+        self.count
+            .map_or(lines, |count| (self.first + count).saturating_sub(1))
+            .min(lines)
+    }
+
+    /// How many lines it takes of a file of `lines`.
+    pub fn taken(&self, lines: usize) -> usize {
+        (self.last(lines) + 1).saturating_sub(self.first)
+    }
+
+    /// Whether it names a range rather than reading the whole file.
+    pub fn is_ranged(&self) -> bool {
+        self.first > 1 || self.count.is_some()
+    }
+}
+
+/// The reads of a Read call, or of every plain command of a Bash call that
+/// prints a file or a range of it, resolved against the event's cwd.
+pub fn file_reads(event: &Value) -> Vec<FileRead> {
+    let input = &event["tool_input"];
+    let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
+    match (
+        event["tool_name"].as_str(),
+        input["file_path"].as_str(),
+        input["command"].as_str(),
+    ) {
+        (Some(READ_TOOL), Some(file), _) => vec![FileRead {
+            path: cwd.join(file),
+            first: input["offset"]
+                .as_u64()
+                .map_or(1, |offset| offset.max(1) as usize),
+            count: input["limit"].as_u64().map(|limit| limit as usize),
+        }],
+        (Some(BASH_TOOL), _, Some(command)) => command_reads(command, home().as_deref())
+            .into_iter()
+            .map(|read| FileRead {
+                path: cwd.join(read.path),
+                ..read
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The reads one simple command's words make, or `None` when the words are
+/// not that command.
+type Reader = fn(&[String]) -> Option<Vec<FileRead>>;
+
+/// Every command that prints what it reads. A new one is a reader here.
+const READERS: &[Reader] = &[cat, sed_range];
+
+/// The reads of every plain command of `command` that prints what it reads,
+/// each under the directories its earlier plain `cd`s moved to (`~` from
+/// `home`). A command with a pipe that filters what it prints, a
+/// redirection or an expansion is not judged, nor is anything after a `cd`
+/// it cannot follow; a pipe into it is nothing, since these read files.
+fn command_reads(command: &str, home: Option<&Path>) -> Vec<FileRead> {
+    let segments = shell::segments(command);
+    let mut reads = Vec::new();
+    for (at, dir) in shell::located(&segments, home) {
+        let segment = &segments[at];
+        let piped_on = segments.get(at + 1).is_some_and(|next| next.piped);
+        if piped_on || !shell::is_plain(&segment.text) {
+            continue;
+        }
+        let words = shell::words(&segment.text);
+        if let Some(found) = READERS.iter().find_map(|reader| reader(&words)) {
+            reads.extend(found.into_iter().map(|read| FileRead {
+                path: dir.join(read.path),
+                ..read
+            }));
+        }
+    }
+    reads
+}
+
+/// `cat` and its files, each read whole; an option makes it another
+/// command.
+fn cat(words: &[String]) -> Option<Vec<FileRead>> {
+    let [cat, files @ ..] = words else {
+        return None;
+    };
+    (cat == CAT && files.iter().all(|file| !file.starts_with('-')))
+        .then(|| files.iter().map(FileRead::whole).collect())
+}
+
+/// `sed -n A,Bp file`: lines A to B of one file.
+fn sed_range(words: &[String]) -> Option<Vec<FileRead>> {
+    let [sed, quiet, script, file] = words else {
+        return None;
+    };
+    if sed != SED || quiet != SED_QUIET || file.starts_with('-') {
+        return None;
+    }
+    let (from, to) = script.strip_suffix(SED_PRINT)?.split_once(',')?;
+    let (first, last) = (from.parse::<usize>().ok()?, to.parse::<usize>().ok()?);
+    (first >= 1 && last >= first).then(|| {
+        vec![FileRead {
+            path: file.into(),
+            first,
+            count: Some(last - first + 1),
+        }]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn whole(path: &str) -> FileRead {
+        FileRead::whole(path)
+    }
+
+    fn range(path: &str, first: usize, count: usize) -> FileRead {
+        FileRead {
+            path: path.into(),
+            first,
+            count: Some(count),
+        }
+    }
+
+    fn reads(command: &str) -> Vec<FileRead> {
+        command_reads(command, Some(Path::new("/home/me")))
+    }
+
+    fn targets(command: &str) -> Vec<String> {
+        reads(command)
+            .iter()
+            .map(|read| read.path.to_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn every_plain_cat_of_a_compound_command_is_found() {
+        assert_eq!(reads("cat a.ts"), [whole("a.ts")]);
+        assert_eq!(targets("  cat   src/a.ts "), ["src/a.ts"]);
+        assert_eq!(targets("cat a.ts b.ts"), ["a.ts", "b.ts"]);
+        assert_eq!(
+            targets("cat REVIEW.md; grep -n x CLAUDE.md | head; cat a.ts"),
+            ["REVIEW.md", "a.ts"]
+        );
+        assert_eq!(targets("ls && cat a.ts\ncat b.ts"), ["a.ts", "b.ts"]);
+        assert_eq!(targets("false || cat a.ts"), ["a.ts"]);
+        assert_eq!(
+            targets("ls | cat a.ts"),
+            ["a.ts"],
+            "a cat of files reads no pipe"
+        );
+    }
+
+    #[test]
+    fn a_read_is_found_under_the_cds_before_it() {
+        assert_eq!(targets("cd /r && cat a.ts"), ["/r/a.ts"]);
+        assert_eq!(targets("cd /r; cat a.ts"), ["/r/a.ts"]);
+        assert_eq!(
+            targets("cd src && cat a.ts; cd lib && cat b.ts"),
+            ["src/a.ts", "src/lib/b.ts"]
+        );
+        assert_eq!(targets("cat a.ts; cd /x; cat b.ts"), ["a.ts", "/x/b.ts"]);
+        assert_eq!(targets("cd ~/r && cat a.ts"), ["/home/me/r/a.ts"]);
+        assert_eq!(targets("cd ~ && cat a.ts"), ["/home/me/a.ts"]);
+        assert_eq!(targets("x=$(cd r && pwd); cat a.ts"), ["a.ts"]);
+        assert_eq!(targets("(cat a.ts)"), ["a.ts"]);
+        assert_eq!(
+            reads("cd /r && sed -n 1,20p a.ts"),
+            [range("/r/a.ts", 1, 20)],
+            "a range keeps its lines under a cd"
+        );
+        for lost in [
+            "cd $(pwd) && cat a.ts",
+            "cd my dir && cat a.ts",
+            "cd - && cat a.ts",
+            "cd && cat a.ts",
+            "cd ~other && cat a.ts",
+            "ls | cd r && cat a.ts",
+            "cd r | ls; cat a.ts",
+            "(cd r && ls); cat a.ts",
+            "x=$(cat a.ts)",
+        ] {
+            assert!(targets(lost).is_empty(), "{lost}");
+        }
+        assert_eq!(
+            targets("cat a.ts; cd $X; cat b.ts"),
+            ["a.ts"],
+            "nothing after a lost cd"
+        );
+        assert_eq!(
+            targets("cd \"my dir\" && cat 'a b.ts' \"c.ts\" &"),
+            ["my dir/a b.ts", "my dir/c.ts"],
+            "quoted words are words, and a cat in the background still prints"
+        );
+    }
+
+    #[test]
+    fn a_sed_range_is_found_with_its_lines() {
+        assert_eq!(reads("sed -n 1,20p a.ts"), [range("a.ts", 1, 20)]);
+        assert_eq!(reads("sed -n '30,30p' a.ts"), [range("a.ts", 30, 1)]);
+        assert_eq!(
+            reads("sed -n \"5,9p\" a.ts; cat b.ts"),
+            [range("a.ts", 5, 5), whole("b.ts")]
+        );
+        for other in [
+            "sed -n 20,1p a.ts",
+            "sed -n 0,9p a.ts",
+            "sed -n 1,9 a.ts",
+            "sed -n 9p a.ts",
+            "sed -n 1,$p a.ts",
+            "sed -n /a/,/b/p a.ts",
+            "sed -n 1,x9p a.ts",
+            "sed 1,9p a.ts",
+            "sed -n 1,9p a.ts b.ts",
+            "sed -n 1,9p -",
+            "sed -i 1,9p a.ts",
+            "sed -n 1,9p a.ts | grep x",
+            "sed -n 1,9p",
+            "seed -n 1,9p a.ts",
+        ] {
+            assert!(reads(other).is_empty(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_piece_that_is_more_than_a_plain_read_is_not_judged() {
+        for other in [
+            "cat a.ts | head",
+            "cat -n a.ts",
+            "cat --version",
+            "cat a.ts -",
+            "cat $F",
+            "cat src/*.ts",
+            "cat src/a?.ts",
+            "cat ~/a.ts",
+            "cat [ab].ts",
+            "cat a.ts > b.ts",
+            "cat < a.ts",
+            "head -40 a.ts",
+            "echo \"x; cat a.ts\"",
+            "echo 'x && cat a.ts'",
+            "python3 - <<'EOF'\ncat a.ts\nEOF",
+            "cat",
+            "",
+        ] {
+            assert!(targets(other).is_empty(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_read_call_keeps_its_offset_and_limit() {
+        let event = |input: Value| json!({"tool_name": "Read", "cwd": "/r", "tool_input": input});
+        assert_eq!(
+            file_reads(&event(json!({"file_path": "/r/a.ts"}))),
+            [whole("/r/a.ts")]
+        );
+        assert_eq!(
+            file_reads(&event(json!({"file_path": "a.ts", "limit": 40}))),
+            [range("/r/a.ts", 1, 40)]
+        );
+        assert_eq!(
+            file_reads(&event(json!({"file_path": "a.ts", "offset": 30}))),
+            [FileRead {
+                path: "/r/a.ts".into(),
+                first: 30,
+                count: None
+            }]
+        );
+        assert_eq!(
+            file_reads(&event(
+                json!({"file_path": "a.ts", "offset": 0, "limit": 9})
+            )),
+            [range("/r/a.ts", 1, 9)],
+            "offset 0 is the first line"
+        );
+        assert!(file_reads(&event(json!({}))).is_empty());
+        let grep = json!({"tool_name": "Grep", "tool_input": {"path": "/r/a.ts"}});
+        assert!(file_reads(&grep).is_empty());
+    }
+
+    #[test]
+    fn a_bash_read_is_resolved_against_cwd() {
+        let bash = |command: &str| {
+            file_reads(
+                &json!({"tool_name": "Bash", "cwd": "/r", "tool_input": {"command": command}}),
+            )
+        };
+        assert_eq!(
+            bash("cd sub && cat a.ts; sed -n 2,3p /x/b.ts"),
+            [whole("/r/sub/a.ts"), range("/x/b.ts", 2, 2)]
+        );
+        assert!(bash("ls").is_empty());
+    }
+
+    #[test]
+    fn a_read_takes_the_lines_of_its_range_that_the_file_has() {
+        assert_eq!(whole("a").taken(200), 200);
+        assert_eq!(whole("a").last(200), 200);
+        assert!(!whole("a").is_ranged());
+        assert_eq!(range("a", 1, 200).taken(200), 200);
+        assert_eq!(range("a", 1, 500).taken(200), 200, "a limit past the end");
+        assert_eq!(range("a", 1, 500).last(200), 200);
+        assert_eq!(range("a", 41, 40).taken(200), 40);
+        assert_eq!(range("a", 41, 40).last(200), 80);
+        assert_eq!(range("a", 181, 40).taken(200), 20);
+        assert_eq!(range("a", 300, 40).taken(200), 0, "past the end");
+        assert_eq!(range("a", 1, 0).taken(200), 0);
+        let from_30 = FileRead {
+            path: "a".into(),
+            first: 30,
+            count: None,
+        };
+        assert_eq!(from_30.taken(200), 171);
+        assert!(from_30.is_ranged());
+        assert!(range("a", 1, 200).is_ranged());
+    }
+}

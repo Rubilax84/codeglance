@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A range over most of a long file is refused like a whole read**: an
+  agent refused once read the file anyway as Read with `offset: 1` and a
+  `limit` of its length, which ran since only a Read with no offset was
+  judged. A Read, or a plain `sed -n A,Bp FILE` in a Bash call, that takes
+  80% of a long file's lines or more is refused like `cat`, and the
+  reason names the lines it asked for. Replayed on 42,984 ranged reads
+  from real sessions, it refuses 152 more, and nothing it refused before
+  runs now.
 - **The hook answers a grep for a definition inside a chained command**:
   `cd ~/shop && sed -n 1,40p a.ts; grep -n -A20 "export function total"
   b.ts; git status` was run as asked, since only a command that was one

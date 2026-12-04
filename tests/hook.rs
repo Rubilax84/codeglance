@@ -1,6 +1,6 @@
 mod support;
 
-use codeglance::hook::{LONG_FILE_LINES, RESEND_LIMIT};
+use codeglance::hook::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, RESEND_LIMIT};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
@@ -75,7 +75,7 @@ fn a_long_source_file_read_whole_is_refused_with_its_outline_as_the_way_in() {
 }
 
 #[test]
-fn a_file_up_to_the_limit_or_a_ranged_read_runs() {
+fn a_file_up_to_the_limit_or_a_range_over_a_part_of_it_runs() {
     let repo = TempRepo::new();
     repo.write("short.ts", &source(LONG_FILE_LINES))
         .write("long.ts", &source(LONG_FILE_LINES + 50));
@@ -84,20 +84,57 @@ fn a_file_up_to_the_limit_or_a_ranged_read_runs() {
         refused(&read(&repo.root().join("short.ts"), json!({}))),
         None
     );
-    assert_eq!(refused(&read(&long, json!({"offset": 1}))), None);
     assert_eq!(
         refused(&read(&long, json!({"offset": 120, "limit": 40}))),
         None
     );
     assert_eq!(
-        refused(&read(&long, json!({"limit": 199}))),
+        refused(&read(&long, json!({"limit": 159}))),
         None,
-        "stops short"
+        "leaves more than a fifth unread"
     );
+    assert_eq!(
+        refused(&read(&long, json!({"offset": 42}))),
+        None,
+        "the rest from line 42 is 159 lines"
+    );
+    assert_eq!(refused(&bash(repo.root(), "sed -n 1,159p long.ts")), None);
+}
+
+/// An agent refused once reads the file through a range that covers it:
+/// that is the same read, so it is refused the same way.
+#[test]
+fn a_range_over_most_of_a_long_file_is_refused_like_a_whole_read() {
+    let repo = TempRepo::new();
+    repo.write("long.ts", &source(LONG_FILE_LINES + 50));
+    let long = repo.root().join("long.ts");
+    assert_eq!(MOST_OF_A_FILE_PERCENT, 80, "the cases below are its edge");
+    let reason = refused(&read(&long, json!({"offset": 1, "limit": 200}))).unwrap();
     assert!(
-        refused(&read(&long, json!({"limit": 200}))).is_some(),
-        "a limit past the end is the whole file"
+        reason.starts_with("lines 1-200 of long.ts are most of its 200 lines."),
+        "{reason}"
     );
+    assert!(reason.contains("`codeglance file long.ts`"), "{reason}");
+    let reason = refused(&read(&long, json!({"limit": 160}))).unwrap();
+    assert!(
+        reason.starts_with("lines 1-160 of long.ts are most of its 200 lines."),
+        "{reason}"
+    );
+    let reason = refused(&read(&long, json!({"offset": 41}))).unwrap();
+    assert!(
+        reason.starts_with("lines 41-200 of long.ts are most of its 200 lines."),
+        "{reason}"
+    );
+    let reason = refused(&read(&long, json!({"offset": 30, "limit": 999}))).unwrap();
+    assert!(reason.starts_with("lines 30-200 of long.ts"), "{reason}");
+    let reason = refused(&read(&long, json!({"limit": 200}))).unwrap();
+    assert!(reason.starts_with("lines 1-200 of long.ts"), "{reason}");
+    let reason = refused(&bash(repo.root(), "git status; sed -n 1,160p long.ts")).unwrap();
+    assert!(
+        reason.starts_with("lines 1-160 of long.ts are most of its 200 lines."),
+        "{reason}"
+    );
+    assert!(reason.contains("run the rest of the command"), "{reason}");
 }
 
 #[test]

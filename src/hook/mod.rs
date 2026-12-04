@@ -17,7 +17,7 @@ pub use after_compact::AfterCompact;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
 pub use keep_summary::KeepSummary;
 pub use put_back::PutBack;
-pub use read_guard::{LONG_FILE_LINES, ReadGuard, refusal_output};
+pub use read_guard::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, ReadGuard, refusal_output};
 
 use crate::embed::Embedder;
 use crate::recall::{Recall, sessions_dir};
