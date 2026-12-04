@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 - 2026-12-04
 
 - **A range over most of a long file is refused like a whole read**: an
   agent refused once read the file anyway as Read with `offset: 1` and a
