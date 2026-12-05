@@ -7,11 +7,11 @@
 
 use super::board_memory::Memory;
 use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
+use super::edits::edited_files;
 use crate::board::{
     Board, Entry, ORIENTATION, alive, claims_of, entry_line, latest, look_since, newest, news,
     open_claims, parent, reader_in, render, shown,
 };
-use crate::neighbours::edited_path;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -85,9 +85,10 @@ impl BoardNews {
             .read(SEEN_FILE)
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
-        let edited = edited_path(tool, &event["tool_input"]);
+        let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
+        let edited = edited_files(tool, &event["tool_input"], cwd);
         let stamp = board.stamp();
-        if edited.is_none() && (stamp.is_none() || stamp == memory.read(STAMP_FILE)) {
+        if edited.is_empty() && (stamp.is_none() || stamp == memory.read(STAMP_FILE)) {
             return None;
         }
         let entries = board.entries();
@@ -97,9 +98,7 @@ impl BoardNews {
             return None;
         }
         let mut texts = Vec::new();
-        if let Some(file) = edited {
-            texts.extend(claimed(&memory, &root, &entries, file, reader, now));
-        }
+        texts.extend(claimed(&memory, &root, &entries, &edited, reader, now));
         let fresh = news(&entries, look_since(seen, now), reader);
         if !fresh.is_empty() {
             let open = open_claims(&entries, now, alive);
@@ -127,27 +126,33 @@ impl BoardNews {
     }
 }
 
-/// The others' claims on `file` the session was not told of yet.
+/// The others' claims on the `files` just edited the session was not told
+/// of yet, one sentence for all of them.
 fn claimed(
     memory: &Memory,
     root: &str,
     entries: &[Entry],
-    file: &str,
+    files: &[PathBuf],
     reader: Option<&str>,
     now: u64,
 ) -> Option<String> {
-    let relative = Path::new(file)
-        .strip_prefix(root)
-        .ok()?
-        .to_string_lossy()
-        .into_owned();
     let claims = open_claims(entries, now, alive);
     let told = memory.read(TOLD_FILE).unwrap_or_default();
-    let fresh: Vec<(String, String)> = claims_of(&claims, &relative, reader)
-        .into_iter()
-        .map(|claim| (format!("{}\t{}\t{relative}", claim.by, claim.at), claim))
-        .filter(|(mark, _)| !told.lines().any(|line| line == mark))
-        .map(|(mark, claim)| {
+    let fresh: Vec<(String, String)> = files
+        .iter()
+        .filter_map(|file| file.strip_prefix(root).ok())
+        .map(|relative| relative.to_string_lossy().into_owned())
+        .flat_map(|relative| {
+            claims_of(&claims, &relative, reader)
+                .into_iter()
+                .map(move |claim| (relative.clone(), claim))
+        })
+        .map(|(relative, claim)| {
+            let mark = format!("{}\t{}\t{relative}", claim.by, claim.at);
+            (mark, relative, claim)
+        })
+        .filter(|(mark, _, _)| !told.lines().any(|line| line == mark))
+        .map(|(mark, relative, claim)| {
             let why = match claim.text.is_empty() {
                 true => String::new(),
                 false => format!(
@@ -525,6 +530,37 @@ mod tests {
             news.contains("claimed src/f.rs: \"long\"\n"),
             "one that holds is not marked: {news}"
         );
+    }
+
+    #[test]
+    fn a_codex_patch_is_told_of_the_claims_on_each_file_it_changes_in_one_sentence() {
+        let place = Place::new();
+        let now = 100_000 * MIN;
+        let other = place.seat("claude-code 4");
+        other
+            .claim(
+                &["src/a.rs".into(), "src/b.rs".into()],
+                "split",
+                Some(60),
+                now,
+            )
+            .unwrap();
+        let patch = |at: u64| {
+            let patch = "*** Begin Patch\n*** Update File: a.rs\n@@\n-x\n+y\n\
+                         *** Add File: b.rs\n+z\n*** Update File: c.rs\n@@\n-p\n+q\n\
+                         *** Delete File: /elsewhere/src/a.rs\n*** End Patch";
+            place.tool("apply_patch", json!({ "command": patch }), "", at)
+        };
+        let told = patch(now + MIN).unwrap();
+        assert!(
+            told.starts_with(
+                "You changed a file another agent claimed on the board: claude-code 4 claimed \
+                 src/a.rs: \"split\"; claude-code 4 claimed src/b.rs: \"split\". "
+            ),
+            "{told}"
+        );
+        assert_eq!(told.matches("You changed").count(), 1, "{told}");
+        assert_eq!(patch(now + 2 * MIN), None, "once");
     }
 
     #[test]

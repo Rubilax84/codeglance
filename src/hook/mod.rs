@@ -17,6 +17,7 @@ mod board_caller;
 mod board_memory;
 mod board_news;
 mod board_tool;
+mod edits;
 mod grep_guard;
 mod keep_summary;
 mod put_back;
