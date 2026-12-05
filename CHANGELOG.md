@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.4 - 2026-12-05
 
 - **`codeglance model` downloads the search model.** One command installs
   the ready Core ML model (252 MB) with its tokenizer and its licences into
