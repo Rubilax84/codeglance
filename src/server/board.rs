@@ -96,6 +96,9 @@ const NO_BOARD: &str = "no board: the server has no home directory to keep it in
 /// Where Claude Code puts the id of the tool call in an MCP call's `_meta`;
 /// the hook is given the same id.
 const TOOL_USE_ID_META: &str = "claudecode/toolUseId";
+/// Where a client on protocol 2026-07-28 or later says who it is, in every
+/// request, having no `initialize` to say it in.
+const CLIENT_INFO_META: &str = "io.modelcontextprotocol/clientInfo";
 
 impl Server {
     fn on_seat(
@@ -104,10 +107,30 @@ impl Server {
         act: impl FnOnce(&board::Seat) -> anyhow::Result<String>,
     ) -> CallToolResult {
         match &self.seats {
-            Some(seats) => reply(act(&seats.of(call_of(meta)))),
+            Some(seats) => {
+                self.sit(meta);
+                reply(act(&seats.of(call_of(meta))))
+            }
             None => reply(Err(anyhow::anyhow!(NO_BOARD))),
         }
     }
+
+    /// Takes the session's seat, named after the client the request says
+    /// it comes from (`agent` when it says nothing); once, so a seat named
+    /// at `initialize` keeps its name.
+    pub(super) fn sit(&self, meta: &RequestMetaObject) {
+        if let Some(seats) = &self.seats {
+            // A board that cannot be written leaves the other tools working.
+            let _ = seats
+                .main()
+                .sit(client_of(meta).unwrap_or_default(), board::now());
+        }
+    }
+}
+
+/// The client's name, when the request carries it.
+fn client_of(meta: &RequestMetaObject) -> Option<&str> {
+    meta.0.0.get(CLIENT_INFO_META)?.get("name")?.as_str()
 }
 
 /// The id of the tool call, when the client sends it.

@@ -120,6 +120,20 @@ impl Client {
         reply["result"]["instructions"].as_str().unwrap().to_owned()
     }
 
+    /// As Claude Code 2.1.337 starts, on protocol 2026-07-28: no
+    /// `initialize`, the client named in each request's `_meta` instead.
+    fn discover_as(&mut self, name: &str) {
+        let meta = json!({"_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": name, "version": "0"},
+            "io.modelcontextprotocol/clientCapabilities": {}
+        }});
+        let discovered = self.request(1, "server/discover", meta.clone());
+        assert!(discovered["error"].is_null(), "{discovered}");
+        let listed = self.request(2, "tools/list", meta);
+        assert!(listed["result"]["tools"].is_array(), "{listed}");
+    }
+
     fn tool_names(&mut self, id: u64) -> Vec<String> {
         let list = self.request(id, "tools/list", json!({}));
         let mut names: Vec<String> = list["result"]["tools"]
@@ -686,4 +700,89 @@ fn a_subagent_the_hook_names_sits_apart_from_its_session() {
     }
     assert!(note_as("aider").status.success());
     server.finish();
+}
+
+#[test]
+fn a_client_without_initialize_sits_under_its_name_at_its_first_listing() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let home = tempfile::tempdir().unwrap();
+    let mut claude = Client::at_home(&repo, home.path());
+    claude.discover_as("claude-code");
+    let claude_pid = claude.child.id();
+
+    let mut codex = Client::at_home(&repo, home.path());
+    codex.initialize_as("codex");
+    codex.tool_names(2);
+    let (failed, seen) = codex.call(3, "board", json!({}));
+    assert!(!failed, "{seen}");
+    assert!(
+        seen.starts_with(&format!(
+            "You are codex {} on this board.",
+            codex.child.id()
+        )),
+        "a listing after initialize keeps the name initialize gave: {seen}"
+    );
+    assert!(
+        seen.contains(&format!("At the board now: claude-code {claude_pid} (")),
+        "seen before its first board call: {seen}"
+    );
+    codex.finish();
+    claude.finish();
+}
+
+/// A 2026-07-28 request's `_meta`, naming the client when `name` is given.
+fn stateless_meta(name: Option<&str>) -> Value {
+    let mut meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    if let Some(name) = name {
+        meta["io.modelcontextprotocol/clientInfo"] = json!({"name": name, "version": "0"});
+    }
+    meta
+}
+
+#[test]
+fn a_client_without_initialize_whose_first_call_is_the_board_sits_at_that_call() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let home = tempfile::tempdir().unwrap();
+    let mut gemini = Client::at_home(&repo, home.path());
+    let reply = gemini.request(
+        1,
+        "tools/call",
+        json!({"name": "board", "arguments": {}, "_meta": stateless_meta(Some("gemini cli"))}),
+    );
+    let text = reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        text.starts_with(&format!(
+            "You are geminicli {} on this board.",
+            gemini.child.id()
+        )),
+        "{reply}"
+    );
+    gemini.finish();
+}
+
+#[test]
+fn a_client_that_names_nothing_sits_as_an_agent_at_its_listing() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let home = tempfile::tempdir().unwrap();
+    let mut nameless = Client::at_home(&repo, home.path());
+    let listed = nameless.request(1, "tools/list", json!({"_meta": stateless_meta(None)}));
+    let pid = nameless.child.id();
+
+    let mut codex = Client::at_home(&repo, home.path());
+    codex.initialize_as("codex");
+    let (_, seen) = codex.call(2, "board", json!({}));
+    assert!(
+        seen.contains(&format!("At the board now: agent {pid} (")),
+        "listing: {listed}\nboard: {seen}"
+    );
+    codex.finish();
+    nameless.finish();
 }

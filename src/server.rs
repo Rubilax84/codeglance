@@ -12,11 +12,13 @@ use crate::tools::Tools;
 use anyhow::{Result, anyhow};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::{
-    CallToolResult, ContentBlock, Implementation, MetaObject, ServerCapabilities, ServerConfig,
-    Tool,
+    CacheScope, CallToolResult, ContentBlock, Implementation, ListToolsResult, MetaObject,
+    PaginatedRequestParams, ProtocolVersion, ResultType, ServerCapabilities, ServerConfig, Tool,
 };
+use rmcp::service::RequestContext;
 use rmcp::{
-    ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router, transport::stdio,
+    ErrorData, RoleServer, ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router,
+    transport::stdio,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -185,6 +187,28 @@ impl ServerHandler for Server {
                 }
             ))
     }
+
+    /// The tool router's own listing, after the session's seat is taken:
+    /// from protocol 2026-07-28 on there is no `initialize`, and this is the
+    /// first request a client makes that says who it is.
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        self.sit(&context.meta);
+        let cache_hints = context
+            .protocol_version()
+            .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
+        Ok(ListToolsResult {
+            result_type: Some(ResultType::COMPLETE),
+            tools: self.tool_router.list_all(),
+            meta: None,
+            next_cursor: None,
+            ttl_ms: cache_hints.then_some(0),
+            cache_scope: cache_hints.then_some(CacheScope::Public),
+        })
+    }
 }
 
 /// Every tool but review_diff is small and meant to be called before Read and Grep, so none of
@@ -222,14 +246,13 @@ pub async fn serve(
     let server = Server::new(tools, search, seats, review);
     let seats = server.seats.clone();
     let service = server.serve(stdio()).await?;
-    if let Some(seats) = seats {
-        let agent = service
-            .peer()
-            .peer_info()
-            .map(|info| info.client_info.name.clone())
-            .unwrap_or_default();
+    // A client that said who it is in `initialize` sits now; one on a later
+    // protocol at its first request (`Server::sit`).
+    if let (Some(seats), Some(info)) = (seats, service.peer().peer_info()) {
         // A board that cannot be written leaves the other tools working.
-        let _ = seats.main().sit(&agent, crate::board::now());
+        let _ = seats
+            .main()
+            .sit(&info.client_info.name, crate::board::now());
     }
     service.waiting().await?;
     Ok(())

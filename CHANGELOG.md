@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **A Claude Code session is named on the board again.** Claude Code
+  2.1.337 speaks MCP 2026-07-28, which has no `initialize`: the client
+  names itself in every request's `_meta` instead, and the board called
+  every Claude session `agent <pid>`. The seat now takes the name from the
+  first request that carries it (the tool listing a client makes as it
+  starts), so a session is `claude-code <pid>` and its subagents
+  `claude-code <pid> / <id>`. A client that says who it is in
+  `initialize` keeps that name.
+
 ## 0.3.0 - 2026-12-05
 
 - **`review_diff`, the review as an MCP tool.** The same text as
