@@ -1,6 +1,8 @@
 //! How the agents of a project looked things up: over its latest sessions
 //! and their subagents, how many lookups went to codeglance, to grep and
-//! to a language server, and how files were read, whole or by range.
+//! to a language server, and how files were read, whole or by range; and
+//! how much text each kind of call answered with, the part of the context
+//! it took.
 //! Measured on the work that was done, not on a test run, so a rule added
 //! to CLAUDE.md can be judged by the sessions after it. Only the counts
 //! are printed, never what a session said.
@@ -13,16 +15,20 @@ pub use call::{Call, classify};
 
 use crate::transcript;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 const SUBAGENTS_DIR: &str = "subagents";
 /// A line holds a call only if it holds this; the rest are not parsed.
 const TOOL_USE_MARK: &str = "\"tool_use\"";
+/// A line answers a call only if it holds this.
+const RESULT_MARK: &str = "\"tool_result\"";
 const DATE_CHARS: usize = 10;
 /// The calls an agent made; a request log (`api-request-blob`) repeats them.
 const ASSISTANT: &str = "assistant";
+/// The answers come back in the next user turn.
+const USER: &str = "user";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Counts {
@@ -33,6 +39,8 @@ pub struct Counts {
     pub lsp: usize,
     pub read_whole: usize,
     pub read_range: usize,
+    /// Bytes of text the calls of each [`Call::kind`] answered with.
+    pub output: BTreeMap<&'static str, u64>,
 }
 
 impl Counts {
@@ -48,6 +56,10 @@ impl Counts {
         }
     }
 
+    pub fn add_output(&mut self, kind: &'static str, bytes: u64) {
+        *self.output.entry(kind).or_default() += bytes;
+    }
+
     pub fn merge(&mut self, other: &Counts) {
         for (tool, count) in &other.codeglance {
             *self.codeglance.entry(tool.clone()).or_default() += count;
@@ -57,6 +69,9 @@ impl Counts {
         self.lsp += other.lsp;
         self.read_whole += other.read_whole;
         self.read_range += other.read_range;
+        for (kind, bytes) in &other.output {
+            self.add_output(kind, *bytes);
+        }
     }
 
     pub fn codeglance_total(&self) -> usize {
@@ -115,33 +130,40 @@ pub fn session(path: &Path) -> Option<Session> {
     })
 }
 
-/// Adds the calls of one transcript; `date` ends as the latest one seen.
+/// Adds the calls of one transcript and the size of their answers; `date`
+/// ends as the latest call seen.
 fn count(path: &Path, counts: &mut Counts, date: &mut String) {
     let Ok(file) = std::fs::File::open(path) else {
         return;
     };
+    let mut asked: HashMap<String, &'static str> = HashMap::new();
     for line in BufReader::new(file).lines().map_while(Result::ok) {
-        if !line.contains(TOOL_USE_MARK) {
+        if !line.contains(TOOL_USE_MARK) && !line.contains(RESULT_MARK) {
             continue;
         }
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if event["type"] != ASSISTANT {
-            continue;
-        }
         let Some(blocks) = event["message"]["content"].as_array() else {
             continue;
         };
+        if event["type"] == USER {
+            answered(blocks, &mut asked, counts);
+            continue;
+        }
+        if event["type"] != ASSISTANT {
+            continue;
+        }
         let calls: Vec<&Value> = blocks
             .iter()
             .filter(|block| block["type"] == "tool_use")
             .collect();
         for block in &calls {
-            counts.add(classify(
-                block["name"].as_str().unwrap_or_default(),
-                &block["input"],
-            ));
+            let call = classify(block["name"].as_str().unwrap_or_default(), &block["input"]);
+            if let Some(id) = block["id"].as_str() {
+                asked.insert(id.to_owned(), call.kind());
+            }
+            counts.add(call);
         }
         let at: String = event["timestamp"]
             .as_str()
@@ -153,6 +175,31 @@ fn count(path: &Path, counts: &mut Counts, date: &mut String) {
             *date = at;
         }
     }
+}
+
+/// Each answer counts once, under the kind of the call it answers; one to
+/// a call this transcript never made counts nowhere.
+fn answered(blocks: &[Value], asked: &mut HashMap<String, &'static str>, counts: &mut Counts) {
+    for block in blocks.iter().filter(|block| block["type"] == "tool_result") {
+        let id = block["tool_use_id"].as_str().unwrap_or_default();
+        if let Some(kind) = asked.remove(id) {
+            counts.add_output(kind, text_bytes(&block["content"]));
+        }
+    }
+}
+
+/// The text of an answer: a string, or the text of its parts (a picture
+/// has none).
+fn text_bytes(content: &Value) -> u64 {
+    let bytes = match content {
+        Value::String(text) => text.len(),
+        Value::Array(parts) => parts
+            .iter()
+            .map(|part| part["text"].as_str().map_or(0, str::len))
+            .sum(),
+        _ => 0,
+    };
+    bytes as u64
 }
 
 /// The transcripts of a session's subagents, `<session>/subagents/*.jsonl`:

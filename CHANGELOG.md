@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **`stats` measures the answers.** Beside how often each kind of call was
+  made, `codeglance stats` adds up how much text each kind sent back into
+  the context: an `answers` line in the report and `output_bytes` in
+  `--json`. A count of calls says who was asked; the bytes say what it
+  cost.
+
 ## 0.3.4 - 2026-12-05
 
 - **`codeglance model` downloads the search model.** One command installs

@@ -778,12 +778,19 @@ for the map at all, before and after a change to their instructions.
   5d0e84c3  2026-12-02  codeglance 0  grep 458 (bash 458)  lsp 0  read 54 whole, 6 by range
 all: codeglance 77  grep 851 (bash 851)  lsp 0  read 62 whole, 41 by range
 codeglance: cli find 6, cli read 1, find_symbol 40, map_file 30
+answers: codeglance 212.4 KB  grep 3.1 MB (bash 3.1 MB)  lsp 0 B  read 640.2 KB whole, 188.0 KB by range  everything else 4.6 MB
 codeglance took 8% of the 928 lookups (codeglance, grep, lsp)
 ```
 
+The `answers` line is how much text each kind of call sent back into the
+context, the part of the tokens it cost (about four bytes a token): the
+text of each answer once, pictures left out, under the kind of the call it
+answers. A shell command counts whole under grep when a lookup starts one
+of its parts, so `grep -rn X src && cat a.ts` adds the `cat` to grep too.
+
 `--sessions N` sets how many (10 by default). Only counts are printed: no
-command, path or text from a transcript. Half a gigabyte of transcripts
-takes about half a second.
+command, path or text from a transcript. A gigabyte of transcripts
+takes about a second.
 
 `--config-dir <DIR>` counts every project's sessions in one Claude Code
 configuration directory instead (the one `CLAUDE_CONFIG_DIR` names),
@@ -792,11 +799,13 @@ included. `--json` prints all the sessions together
 as one object, for a program to read, with or without `--config-dir`:
 
 ```
-{"codeglance_by_tool":{"find_symbol":40,"map_file":30},"codeglance_calls":70,"grep_calls":120,"grep_in_bash_calls":95,"lsp_calls":0,"ranged_reads":41,"sessions":12,"subagents":5,"whole_file_reads":8}
+{"codeglance_by_tool":{"find_symbol":40,"map_file":30},"codeglance_calls":70,"grep_calls":120,"grep_in_bash_calls":95,"lsp_calls":0,"output_bytes":{"codeglance":217498,"grep":1210340,"grep_in_bash":2040112,"other":4823450,"read_range":192512,"read_whole":655564},"ranged_reads":41,"sessions":12,"subagents":5,"whole_file_reads":8}
 ```
 
 `grep_calls` holds the Grep tool and greps in a shell, `grep_in_bash_calls`
-the second of them. Only the transcripts written in the window are opened;
+the second of them. `output_bytes` gives the answers' bytes by kind, the
+Grep tool's under `grep` and the shell's under `grep_in_bash`, a kind with
+no answer left out. Only the transcripts written in the window are opened;
 the rest cost a stat each.
 
 ## The cache
