@@ -1,8 +1,11 @@
-//! The counts as text: one line a session, then all of them together.
+//! The counts as text: one line a session, then all of them together, and
+//! how much each kind of call answered with.
 
 use super::{Counts, Session};
 
 const PERCENT: usize = 100;
+const KB: u64 = 1024;
+const MB: u64 = KB * KB;
 
 pub fn report(sessions: &[Session]) -> String {
     if sessions.is_empty() {
@@ -33,6 +36,9 @@ pub fn report(sessions: &[Session]) -> String {
             .collect();
         lines.push(format!("codeglance: {}", tools.join(", ")));
     }
+    if !all.output.is_empty() {
+        lines.push(format!("answers: {}", answers(&all)));
+    }
     lines.push(match all.lookups() {
         0 => "no lookups to compare".to_owned(),
         lookups => format!(
@@ -56,10 +62,70 @@ fn line(counts: &Counts) -> String {
     )
 }
 
+/// How much text each kind of call answered with: the part of the
+/// context it took.
+fn answers(counts: &Counts) -> String {
+    let of = |kind: &str| size(counts.output.get(kind).copied().unwrap_or_default());
+    let grep = counts.output.get("grep").copied().unwrap_or_default()
+        + counts
+            .output
+            .get("grep_in_bash")
+            .copied()
+            .unwrap_or_default();
+    format!(
+        "codeglance {}  grep {} (bash {})  lsp {}  read {} whole, {} by range  everything else {}",
+        of("codeglance"),
+        size(grep),
+        of("grep_in_bash"),
+        of("lsp"),
+        of("read_whole"),
+        of("read_range"),
+        of("other")
+    )
+}
+
+/// `512 B`, `3.4 KB`, `12.0 MB`.
+fn size(bytes: u64) -> String {
+    match bytes {
+        bytes if bytes < KB => format!("{bytes} B"),
+        bytes if bytes < MB => format!("{:.1} KB", bytes as f64 / KB as f64),
+        bytes => format!("{:.1} MB", bytes as f64 / MB as f64),
+    }
+}
+
 /// `1 session`, `2 sessions`.
 fn counted(count: usize, word: &str) -> String {
     match count {
         1 => format!("1 {word}"),
         n => format!("{n} {word}s"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_is_in_bytes_below_a_kilobyte_then_in_kilobytes_then_in_megabytes() {
+        assert_eq!(size(0), "0 B");
+        assert_eq!(size(KB - 1), "1023 B");
+        assert_eq!(size(KB), "1.0 KB");
+        assert_eq!(size(MB - KB), "1023.0 KB");
+        assert_eq!(size(MB), "1.0 MB");
+        assert_eq!(size(MB * 3 / 2), "1.5 MB");
+    }
+
+    #[test]
+    fn a_report_whose_calls_got_no_answers_has_no_answers_line() {
+        let session = Session {
+            name: "5e551on".to_owned(),
+            date: "2026-12-01".to_owned(),
+            subagents: 0,
+            counts: Counts {
+                grep: 1,
+                ..Counts::default()
+            },
+        };
+        assert!(!report(&[session]).contains("answers:"));
     }
 }

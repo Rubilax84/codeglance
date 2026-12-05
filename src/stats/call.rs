@@ -28,6 +28,22 @@ pub enum Call {
     Other,
 }
 
+impl Call {
+    /// The name its answers are added up under, the same for every tool of
+    /// a kind.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Call::Codeglance(_) => "codeglance",
+            Call::Grep => "grep",
+            Call::GrepInBash => "grep_in_bash",
+            Call::Lsp => "lsp",
+            Call::ReadWhole => "read_whole",
+            Call::ReadRange => "read_range",
+            Call::Other => "other",
+        }
+    }
+}
+
 pub fn classify(name: &str, input: &Value) -> Call {
     if let Some(tool) = name.strip_prefix(MCP_PREFIX) {
         return Call::Codeglance(tool.to_owned());

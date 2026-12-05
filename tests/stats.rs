@@ -16,6 +16,15 @@ fn calls(at: &str, tools: &[(&str, Value)]) -> String {
     json!({"type": "assistant", "timestamp": at, "message": {"content": blocks}}).to_string()
 }
 
+/// A line of a transcript: the user turn holding these answers.
+fn answers(results: &[(&str, Value)]) -> String {
+    let blocks: Vec<Value> = results
+        .iter()
+        .map(|(id, content)| json!({"type": "tool_result", "tool_use_id": id, "content": content}))
+        .collect();
+    json!({"type": "user", "message": {"content": blocks}}).to_string()
+}
+
 struct Config {
     home: tempfile::TempDir,
     project: PathBuf,
@@ -63,6 +72,19 @@ fn shop() -> (Config, PathBuf) {
                     ("Read", json!({"file_path": "a.ts"})),
                 ],
             ),
+            answers(&[
+                ("2026-12-01T10:00:00Z-0", json!("abcd")),
+                (
+                    "2026-12-01T10:00:00Z-1",
+                    json!([{"type": "text", "text": "12345"}, {"type": "text", "text": 7},
+                        {"type": "image", "source": {"data": "aGVsbG8gd29ybGQ="}}]),
+                ),
+                ("2026-12-01T10:00:00Z-2", json!("0123456789")),
+            ]),
+            answers(&[
+                ("2026-12-01T10:00:00Z-0", json!("answered twice")),
+                ("never-asked", json!("no call of this transcript")),
+            ]),
             "not json".to_owned(),
             json!({"type": "api-request-blob", "message": {"content": [
                 {"type": "tool_use", "id": "x", "name": "Grep", "input": {}}
@@ -80,15 +102,20 @@ fn shop() -> (Config, PathBuf) {
                     ("Read", json!({"file_path": "a.ts", "offset": 10})),
                 ],
             ),
+            answers(&[("2026-12-03T09:00:00Z-1", json!("ok"))]),
             calls("2026-12-02T09:00:00Z", &[("LSP", json!({}))]),
+            answers(&[("2026-12-02T09:00:00Z-0", Value::Null)]),
         ],
     );
     config.write(
         "aaaa1111/subagents/agent-1.jsonl",
-        &[calls(
-            "2026-12-04T08:00:00Z",
-            &[("Bash", json!({"command": "rg -l Cart"}))],
-        )],
+        &[
+            calls(
+                "2026-12-04T08:00:00Z",
+                &[("Bash", json!({"command": "rg -l Cart"}))],
+            ),
+            answers(&[("2026-12-04T08:00:00Z-0", json!("a.ts\n"))]),
+        ],
     );
     config.write("aaaa1111/subagents/notes.txt", &["x".to_owned()]);
     let elsewhere = config.write(
@@ -125,8 +152,18 @@ fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
             lsp: 1,
             read_whole: 1,
             read_range: 1,
+            output: [
+                ("codeglance", 4),
+                ("grep", 5),
+                ("grep_in_bash", 5),
+                ("lsp", 0),
+                ("other", 2),
+                ("read_whole", 10),
+            ]
+            .into(),
         },
-        "the request log's Grep, the user's words and the piped grep are none"
+        "the request log's Grep, the user's words and the piped grep are none; \
+         an answer counts once, by its text, under its own call's kind"
     );
 }
 
@@ -166,6 +203,8 @@ fn the_report_has_a_line_a_session_and_the_share_of_codeglance() {
            bbbb2222  no calls    codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
          all: codeglance 2  grep 2 (bash 1)  lsp 1  read 1 whole, 1 by range\n\
          codeglance: cli review 1, find_symbol 1\n\
+         answers: codeglance 4 B  grep 10 B (bash 5 B)  lsp 0 B  read 10 B whole, 0 B by range  \
+         everything else 2 B\n\
          codeglance took 40% of the 5 lookups (codeglance, grep, lsp)"
     );
     assert_eq!(
@@ -294,6 +333,7 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
             "lsp_calls": 1,
             "whole_file_reads": 1,
             "ranged_reads": 2,
+            "output_bytes": {"codeglance": 4, "grep": 5, "grep_in_bash": 5, "lsp": 0, "other": 2, "read_whole": 10},
         }),
         "the default window is 7 days"
     );
