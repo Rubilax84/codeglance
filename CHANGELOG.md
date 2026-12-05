@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.6 - 2026-12-05
 
 - **`review --diff` measures each type the change grows, whole.** A
   struct is counted with every `impl` of it across files, a class with its

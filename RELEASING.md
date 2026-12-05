@@ -51,8 +51,8 @@ git ls-remote --tags https://github.com/Rubilax84/codeglance.git vX.Y.Z
 ## 5. The MCP Registry
 
 The registry finds the crate through the `mcp-name:` line in `README.md`
-and the `server.json` here. Its login token lasts less than a day, so it is
-almost always expired by the next release:
+and the `server.json` here. Its login token lasts five minutes, so log in
+only once the crate is on crates.io, and publish right after:
 
 ```bash
 mcp-publisher login github
