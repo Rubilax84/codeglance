@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 - 2026-12-05
 
 - **A claim that ended says so in the news.** A claim no longer holding
   (its minutes ran out, its session ended or its writer released it) was
