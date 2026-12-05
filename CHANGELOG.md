@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-05
 
 - **`review_diff`, the review as an MCP tool.** The same text as
   `codeglance review --diff <ref>`, cut at the same limits, the ref checked
