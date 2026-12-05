@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3 - 2026-12-05
 
 - **Codex gets the hook.** Codex runs hooks the way Claude Code does, and
   the same `codeglance hook` answers there: the board at the start and at
