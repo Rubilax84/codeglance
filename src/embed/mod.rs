@@ -3,10 +3,11 @@
 
 #[cfg(target_os = "macos")]
 mod coreml;
+pub mod fetch;
 mod location;
 pub mod shape;
 
-pub use location::{MODEL_ENV, ModelLocation, SETUP};
+pub use location::{MODEL_ENV, ModelLocation, SETUP, default_dir};
 
 use anyhow::Result;
 

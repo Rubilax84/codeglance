@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- **The search model is a download, not a conversion.** The README's
-  Semantic search section installs the ready Core ML model with one
-  command (252 MB, checked by its SHA-256), with its tokenizer and its
-  licences; no Python needed. The hint without a model points there.
+- **`codeglance model` downloads the search model.** One command installs
+  the ready Core ML model (252 MB) with its tokenizer and its licences into
+  `~/.cache/codeglance/coreml`: checked against its pinned SHA-256 before
+  anything is unpacked, nothing left behind when a step fails, and nothing
+  downloaded when the model is already there. No Python needed; the hint
+  without a model names the command.
 
 ## 0.3.3 - 2026-12-05
 

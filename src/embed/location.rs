@@ -1,5 +1,5 @@
 //! Where the model and its tokenizer are: an explicit path, the
-//! environment, or the place `scripts/coreml` puts them.
+//! environment, or the place `codeglance model` and `scripts/coreml` put them.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -7,13 +7,16 @@ use std::path::{Path, PathBuf};
 pub const MODEL_ENV: &str = "CODEGLANCE_MODEL";
 const HOME_ENV: &str = "HOME";
 const TOKENIZER_FILE: &str = "tokenizer.json";
-/// Under the home directory, where `scripts/coreml/README.md` writes them.
-const DEFAULT_MODEL: &str = ".cache/codeglance/coreml/CodeRankEmbed-3c4b608.mlpackage";
+/// Under the home directory, where `codeglance model` unpacks the model
+/// and its tokenizer and `scripts/coreml/README.md` writes the model.
+const DEFAULT_DIR: &str = ".cache/codeglance/coreml";
+const MODEL_PACKAGE: &str = "CodeRankEmbed-3c4b608.mlpackage";
+/// Where `scripts/coreml/README.md` leaves the tokenizer.
 const DEFAULT_TOKENIZER: &str = ".cache/codeglance/models/CodeRankEmbed-3c4b608/tokenizer.json";
 pub const SETUP: &str = "semantic search needs the CodeRankEmbed Core ML model (macOS): \
-download it as the README's Semantic search section says (one command, into \
-~/.cache/codeglance/coreml), or make it with scripts/coreml/README.md and pass --model \
-<path to .mlpackage> or set CODEGLANCE_MODEL (tokenizer.json beside it, or --tokenizer)";
+run `codeglance model` once (252 MB, into ~/.cache/codeglance/coreml), or make it with \
+scripts/coreml/README.md and pass --model <path to .mlpackage> or set CODEGLANCE_MODEL \
+(tokenizer.json beside it, or --tokenizer)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelLocation {
@@ -38,9 +41,10 @@ impl ModelLocation {
         env: Option<OsString>,
         home: Option<PathBuf>,
     ) -> Option<ModelLocation> {
-        let model = model
-            .or(env.map(PathBuf::from))
-            .or_else(|| home.as_ref().map(|home| home.join(DEFAULT_MODEL)))?;
+        let model = model.or(env.map(PathBuf::from)).or_else(|| {
+            home.as_deref()
+                .map(|home| default_dir(home).join(MODEL_PACKAGE))
+        })?;
         let tokenizer = tokenizer.or_else(|| {
             let beside = model.parent().map(|dir| dir.join(TOKENIZER_FILE));
             beside
@@ -49,6 +53,11 @@ impl ModelLocation {
         })?;
         (is_package(&model) && tokenizer.is_file()).then_some(ModelLocation { model, tokenizer })
     }
+}
+
+/// The folder under `home` where the model is looked for when none is named.
+pub fn default_dir(home: &Path) -> PathBuf {
+    home.join(DEFAULT_DIR)
 }
 
 /// An `.mlpackage` is a directory.

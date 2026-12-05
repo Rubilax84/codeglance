@@ -31,7 +31,9 @@ class Codeglance < Formula
     <<~EOS
       Add it to Claude Code, from inside a repository:
         claude mcp add codeglance -- codeglance serve
-      The hooks and the semantic search model are set up as the README says:
+      Semantic search (Apple Neural Engine) needs its model once, 252 MB:
+        codeglance model
+      The hooks, for Claude Code and Codex, are set up as the README says:
         https://gitlab.com/dryaglin.andrei/codeglance#add-it-to-claude-code
     EOS
   end

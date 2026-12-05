@@ -17,7 +17,7 @@ fn without_a_model_index_and_search_say_how_to_set_one_up() {
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success());
-        assert!(stderr.contains("scripts/coreml/README.md"), "{stderr}");
+        assert!(stderr.contains("codeglance model"), "{stderr}");
     }
 }
 
