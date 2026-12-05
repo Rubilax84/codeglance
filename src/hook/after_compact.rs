@@ -5,7 +5,7 @@
 //! summary, and writes that summary to the transcript after both, so the
 //! only summary here would be the one of the compaction before.
 
-use crate::recall::{SESSIONS_KEPT, drop_older_formats, prune};
+use crate::recall::tidy;
 use crate::transcript;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -28,8 +28,7 @@ impl AfterCompact {
             return None;
         }
         let path = transcript::allowed(Path::new(event["transcript_path"].as_str()?)).ok()?;
-        prune(&self.sessions, SESSIONS_KEPT);
-        drop_older_formats(&self.sessions);
+        tidy(&self.sessions);
         Some(note(&path))
     }
 }

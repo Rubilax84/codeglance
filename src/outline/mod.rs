@@ -179,15 +179,29 @@ impl Outliners {
 
 /// Extensions of source in languages codeglance does not outline: a
 /// definition there is one a grep finds and the tools never will.
-const OTHER_CODE: [&str; 36] = [
+const OTHER_CODE: [&str; 35] = [
     "astro", "c", "cc", "clj", "cpp", "cs", "cxx", "dart", "erl", "ex", "exs", "fs", "go",
     "groovy", "h", "hh", "hpp", "hs", "java", "kt", "kts", "lua", "m", "ml", "mm", "nim", "php",
-    "pl", "py", "rb", "scala", "svelte", "swift", "vue", "zig", "sql",
+    "pl", "py", "rb", "scala", "svelte", "swift", "vue", "zig",
 ];
 
-/// Whether `path` is source in a language codeglance does not outline.
-pub fn is_other_code(path: &str) -> bool {
-    OTHER_CODE.contains(&extension(path).as_str())
+/// Languages codeglance does not outline that define only some kinds: SQL
+/// creates functions and types, never a class, an interface or a constant,
+/// so a repository's migrations do not stop a grep for a class.
+const NARROW_OTHER_CODE: [(&str, &[SymbolKind]); 1] =
+    [("sql", &[SymbolKind::Function, SymbolKind::Type])];
+
+/// Whether `path` is source in a language codeglance does not outline that
+/// may define one of `kinds`.
+pub fn other_code_may_define(path: &str, kinds: &[SymbolKind]) -> bool {
+    let extension = extension(path);
+    match NARROW_OTHER_CODE
+        .iter()
+        .find(|(narrow, _)| *narrow == extension)
+    {
+        Some((_, defines)) => kinds.iter().any(|kind| defines.contains(kind)),
+        None => OTHER_CODE.contains(&extension.as_str()),
+    }
 }
 
 /// The extension of `path`, lowercased, without the dot.

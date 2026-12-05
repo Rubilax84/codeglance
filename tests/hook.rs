@@ -756,6 +756,37 @@ fn a_grep_where_another_language_lives_runs() {
     );
 }
 
+/// SQL creates functions and types, never classes: migrations beside the
+/// code stop a grep for a function or a type, not one for a class.
+#[test]
+fn sql_stops_only_a_grep_for_what_sql_defines() {
+    let repo = shop();
+    repo.write(
+        "db/migrations/1.sql",
+        "CREATE FUNCTION total() RETURNS int AS 'SELECT 1' LANGUAGE sql;\n",
+    )
+    .write(
+        "libs/cart/src/money.ts",
+        "export type Money = number;\nexport function total() {\n  return 1;\n}\n",
+    )
+    .commit();
+    let reason =
+        refused(&bash(repo.root(), "grep -rn 'class Cart' .")).expect("SQL defines no class");
+    assert!(
+        reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
+        "{reason}"
+    );
+    for wanted in ["function total", "type Money", "fn total"] {
+        let out = bash(repo.root(), &format!("grep -rn '{wanted}' ."));
+        assert_eq!(refused(&out), None, "{wanted}");
+        let out = bash(repo.root(), &format!("grep -rn '{wanted}' libs"));
+        assert!(
+            refused(&out).is_some(),
+            "{wanted} under libs, where no SQL is"
+        );
+    }
+}
+
 /// In a folder of repositories the tools name a file from the folder, so
 /// the refusal does too, and the command it gives finds the file.
 #[test]

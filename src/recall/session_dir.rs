@@ -56,6 +56,52 @@ pub fn prune(sessions: &Path, age: Duration) -> usize {
         .count()
 }
 
+/// The most the sessions' folders may hold together: past it the folders
+/// written longest ago go first, however young. A session's words are a
+/// few hundred kilobytes, so this is thousands of sessions.
+pub const SESSIONS_CAP: u64 = 1 << 30;
+
+/// What the sessions' folders are kept to, when a server starts and after
+/// a compaction: none older than `SESSIONS_KEPT`, nothing older versions
+/// left, and all of them within `SESSIONS_CAP`.
+pub fn tidy(sessions: &Path) {
+    prune(sessions, super::SESSIONS_KEPT);
+    drop_older_formats(sessions);
+    trim(sessions, SESSIONS_CAP);
+}
+
+/// Removes the folders written longest ago until all of them together
+/// hold at most `cap` bytes; returns how many went.
+pub fn trim(sessions: &Path, cap: u64) -> usize {
+    let mut found: Vec<(Option<SystemTime>, u64, PathBuf)> = folders(sessions)
+        .map(|dir| (last_written(&dir), size(&dir), dir))
+        .collect();
+    let mut total: u64 = found.iter().map(|(_, size, _)| size).sum();
+    found.sort_by_key(|(written, _, _)| *written);
+    let mut removed = 0;
+    for (_, size, dir) in found {
+        if total <= cap {
+            break;
+        }
+        if fs::remove_dir_all(&dir).is_ok() {
+            total = total.saturating_sub(size);
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// The bytes of a session folder's files.
+fn size(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .into_iter()
+        .flat_map(|files| files.flatten())
+        .filter_map(|file| file.metadata().ok())
+        .filter(|meta| meta.is_file())
+        .map(|meta| meta.len())
+        .sum()
+}
+
 /// Removes the files older versions kept in each session's folder;
 /// returns how many went.
 pub fn drop_older_formats(sessions: &Path) -> usize {

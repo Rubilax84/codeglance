@@ -25,13 +25,6 @@ pub enum Change {
     Untracked(String),
 }
 
-pub fn toplevel(start: &Path) -> Result<PathBuf> {
-    let out = run(start, &["rev-parse", "--show-toplevel"])
-        .with_context(|| format!("`{}` is not inside a git repository", start.display()))?;
-    let text = String::from_utf8(out).context("the repository path is not UTF-8")?;
-    Ok(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
-}
-
 /// The `.git` directory a repository and all its worktrees share.
 pub fn common_dir(dir: &Path) -> Result<PathBuf> {
     let out = run(

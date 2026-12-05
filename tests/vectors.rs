@@ -1,6 +1,6 @@
 mod support;
 
-use codeglance::cache::{CACHE_DIR, PRUNE_AGE, TOOL_DIR};
+use codeglance::cache::{CACHE_DIR, PRUNE_AGE, PRUNE_DAYS, TOOL_DIR};
 use codeglance::chunk::Span;
 use codeglance::vectors::{DiskVectors, FileVectors, MemoryVectors, VectorCache};
 use std::fs::{self, File};
@@ -155,4 +155,44 @@ fn old_vectors_are_pruned_and_fresh_ones_kept() {
     assert_eq!(cache.prune(PRUNE_AGE), 1);
     assert_eq!(cache.get(SPACE, SHA), None);
     assert_eq!(cache.get(SPACE, OTHER_SHA), Some(vectors()));
+}
+
+/// Vectors a model made for an unchanged file are read for months: a read
+/// keeps them, so the prune takes only what nobody read for its age.
+#[test]
+fn vectors_that_are_read_are_kept_by_the_prune() {
+    let repo = TempRepo::new();
+    let cache = DiskVectors::new(repo.root());
+    cache.put(SPACE, SHA, &vectors());
+    cache.put(SPACE, OTHER_SHA, &vectors());
+    let age = |sha: &str| {
+        let modified = fs::metadata(entry(&repo, sha, SPACE))
+            .unwrap()
+            .modified()
+            .unwrap();
+        SystemTime::now()
+            .duration_since(modified)
+            .unwrap_or_default()
+    };
+    let set = |sha: &str, ago: Duration| {
+        File::options()
+            .write(true)
+            .open(entry(&repo, sha, SPACE))
+            .unwrap()
+            .set_modified(SystemTime::now() - ago)
+            .unwrap();
+    };
+    let days = |n: u64| Duration::from_secs(n * 24 * 60 * 60);
+    set(SHA, days(PRUNE_DAYS - 1));
+    set(OTHER_SHA, days(PRUNE_DAYS - 1));
+    assert_eq!(cache.get(SPACE, SHA), Some(vectors()));
+    assert!(age(SHA) < Duration::from_secs(60), "the read moved it on");
+    assert_eq!(cache.prune(days(PRUNE_DAYS - 2)), 1);
+    assert_eq!(cache.get(SPACE, SHA), Some(vectors()));
+    assert_eq!(cache.get(SPACE, OTHER_SHA), None, "the unread one went");
+
+    let hours = |n: u64| Duration::from_secs(n * 60 * 60);
+    set(SHA, hours(3));
+    assert_eq!(cache.get(SPACE, SHA), Some(vectors()));
+    assert!(age(SHA) >= hours(3), "a read within a day writes nothing");
 }

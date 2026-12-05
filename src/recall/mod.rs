@@ -21,7 +21,7 @@ use crate::lexical::{Bag, query_terms, scores};
 use crate::transcript::{self, Entry};
 use anyhow::{Result, bail};
 pub use session::Session;
-pub use session_dir::{drop_older_formats, prune};
+pub use session_dir::{SESSIONS_CAP, drop_older_formats, prune, tidy, trim};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

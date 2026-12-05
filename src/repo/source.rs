@@ -3,7 +3,7 @@
 //! outline cache are the same for both, since the cache is keyed by a
 //! blob's content, not its path.
 
-use super::{Folder, Repo, git};
+use super::{Folder, Repo};
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -45,7 +45,7 @@ impl Root {
     /// The repository `start` is in; outside one, the folder of
     /// repositories `start` is.
     pub fn find(start: &Path) -> Result<Root> {
-        if let Ok(top) = git::toplevel(start) {
+        if let Ok(top) = Repo::toplevel(start) {
             return Ok(Root::Repository(top));
         }
         match Folder::at(start) {

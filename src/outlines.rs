@@ -6,12 +6,20 @@ use crate::hash::blob_sha1;
 use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT};
 use crate::repo::{Blob, Repo};
 use anyhow::{Result, bail};
+use std::num::NonZeroUsize;
+use std::panic::resume_unwind;
+use std::thread;
 
 /// Source past this is shown by its length only: parsing a generated
 /// bundle costs time and its outline helps nobody.
 pub const MAX_PARSE_BYTES: usize = 1024 * 1024;
 /// How far into a file a NUL byte marks it as binary, as git looks.
 const BINARY_SNIFF_BYTES: usize = 8000;
+/// The most threads outlines are read on: past it the disk, not the
+/// parsing, is the wait.
+const MAX_READERS: usize = 8;
+/// Fewer files than this a thread are read on the calling one alone.
+const FILES_PER_READER: usize = 64;
 
 pub struct Outlines {
     cache: Box<dyn OutlineCache>,
@@ -62,6 +70,42 @@ impl Outlines {
             self.cache.put(&sha, &outline);
         }
         Ok(outline)
+    }
+
+    /// What `answer` makes of the outline of each of `paths`, in their
+    /// order, the outlines read side by side: a find over a large repository
+    /// reads thousands of cache entries. Only the answers are kept.
+    pub fn each<R: Send>(
+        &self,
+        repo: &Repo,
+        paths: &[String],
+        answer: impl Fn(&str, Outline) -> R + Sync,
+    ) -> Result<Vec<R>> {
+        let readers = thread::available_parallelism()
+            .map_or(1, NonZeroUsize::get)
+            .min(MAX_READERS)
+            .min(paths.len().div_ceil(FILES_PER_READER))
+            .max(1);
+        let read = |part: &[String]| -> Result<Vec<R>> {
+            part.iter()
+                .map(|path| Ok(answer(path, self.of(repo, path)?)))
+                .collect()
+        };
+        if readers == 1 {
+            return read(paths);
+        }
+        let part = paths.len().div_ceil(readers);
+        thread::scope(|scope| {
+            let running: Vec<_> = paths
+                .chunks(part)
+                .map(|part| scope.spawn(move || read(part)))
+                .collect();
+            let mut answers = Vec::with_capacity(paths.len());
+            for reader in running {
+                answers.extend(reader.join().unwrap_or_else(|panic| resume_unwind(panic))?);
+            }
+            Ok(answers)
+        })
     }
 
     /// The outline of `bytes` as the file `path` would be read, cached nowhere.

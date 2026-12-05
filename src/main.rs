@@ -370,6 +370,11 @@ fn run(cli: Cli) -> Result<()> {
         Some(dir) => dir,
         None => std::env::current_dir()?,
     };
+    // A server lives as long as its session, and a session that never
+    // compacts would otherwise never tidy the sessions' folders.
+    if let (Command::Serve, Some(sessions)) = (&cli.command, recall::sessions_dir()) {
+        recall::tidy(&sessions);
+    }
     let root = match (Root::find(&start), &cli.command) {
         (Ok(root), _) => root,
         // An agent started outside every repository still gets its tools,
