@@ -85,6 +85,14 @@ pub struct Symbol {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name_line: Option<usize>,
     pub children: Vec<Symbol>,
+    /// The named fields of a struct or a class: the state it keeps, which
+    /// a review weighs beside its methods.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fields: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// The attributes that make an item a test, or a module of tests.

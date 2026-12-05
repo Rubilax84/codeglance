@@ -213,3 +213,30 @@ fn a_file_with_a_syntax_error_gives_what_parsed() {
     );
     assert!(Rust.outline("}}}{{{ <<< ::: @@@").is_ok());
 }
+
+/// The named fields of each struct; a tuple or unit struct names none,
+/// and nothing else has fields.
+#[test]
+fn a_struct_counts_its_named_fields() {
+    let source = "pub struct Cart {\n    #[serde(default)]\n    items: Vec<u32>,\n    // a note\n    pub owner: String,\n}\n\
+                  struct Pair(u32, u32);\n\
+                  struct Unit;\n\
+                  enum Size { Small, Large }\n\
+                  impl Cart { fn total(&self) -> u32 { 0 } }\n";
+    let fields: Vec<(String, usize)> = Rust
+        .outline(source)
+        .unwrap()
+        .iter()
+        .map(|s| (s.name.clone(), s.fields))
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            ("Cart".to_owned(), 2),
+            ("Pair".to_owned(), 0),
+            ("Unit".to_owned(), 0),
+            ("Size".to_owned(), 0),
+            ("Cart".to_owned(), 0),
+        ]
+    );
+}

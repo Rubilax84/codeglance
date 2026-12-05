@@ -220,3 +220,30 @@ fn the_line_of_a_name_below_its_decorators_is_lost() {
         ]
     );
 }
+
+/// A class's fields: those it declares, and the constructor's parameter
+/// properties; a plain constructor parameter is not one.
+#[test]
+fn a_class_counts_its_fields_and_parameter_properties() {
+    let source = "export class Cart {\n  items = [];\n  private readonly store = inject(Store);\n  static count: number;\n  \
+                  constructor(private api: Api, readonly log: Log, plain: string, public override x = 1) {}\n  \
+                  total() { return 0; }\n}\n\
+                  class Bare {\n  run() {}\n}\n\
+                  export default class {\n  one = 1;\n}\n\
+                  interface Shape { a: number; b: number }\n";
+    let fields: Vec<(String, usize)> = TypeScript
+        .outline(source)
+        .unwrap()
+        .iter()
+        .map(|s| (s.name.clone(), s.fields))
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            ("Cart".to_owned(), 6),
+            ("Bare".to_owned(), 0),
+            ("default".to_owned(), 1),
+            ("Shape".to_owned(), 0),
+        ]
+    );
+}

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`review --diff` measures each type the change grows, whole.** A
+  struct is counted with every `impl` of it across files, a class with its
+  members: fields, own methods, trait impls, lines and files, with each
+  part's lines listed. Past 15 methods or 10 fields it asks whether the
+  type still does one job. A change can be clean as a diff and still add
+  the n-th method to a type that already does several; this shows it.
+  Outlines now count a struct's or class's fields (cache format `v4`).
 - **Each subagent sits at the board under a seat of its own.** Claude Code
   sends a session's subagents through the session's one server, so they
   all wrote as the session and read its news. The hook now leaves word of
@@ -20,7 +27,7 @@
 - A file git was told not to watch (`assume-unchanged`, `skip-worktree`)
   is outlined from the disk, not from the blob it had when told.
 - A cached outline is the release's own: an entry another release wrote is
-  outlined again (cache format `v3`). A cache folder a repository commits
+  outlined again (cache format `v3`, now `v4`). A cache folder a repository commits
   is neither read nor written.
 - The server keeps up to 10 000 outlines in memory in front of the disk
   cache.

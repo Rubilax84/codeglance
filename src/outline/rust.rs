@@ -113,6 +113,10 @@ impl Walker<'_> {
             end_line: node.end_position().row + 1,
             name_line: (name_line != start_line).then_some(name_line),
             children: children.unwrap_or_default(),
+            fields: match kind {
+                SymbolKind::Struct => body.map_or(0, fields),
+                _ => 0,
+            },
         })
     }
 
@@ -159,4 +163,11 @@ impl Walker<'_> {
     fn text(&self, node: Node) -> &str {
         node.utf8_text(self.source).unwrap_or("")
     }
+}
+
+/// The named fields of a struct's body; a tuple struct's are not named.
+fn fields(body: Node) -> usize {
+    named_children(body)
+        .filter(|n| n.kind() == "field_declaration")
+        .count()
 }

@@ -3,12 +3,15 @@
 //! whole identifiers, so a name inside a longer one or on a comment line
 //! is no use. A method shares its name with every method of that name in
 //! other classes, which the reviewer judges: a language server's
-//! references are exact but take a project load to start.
+//! references are exact but take a project load to start. Each type the
+//! change grows is measured whole beside them, every `impl` of it counted.
 
 mod changed;
+mod grown;
 mod render;
 mod uses;
 
+pub use grown::{MANY_FIELDS, MANY_METHODS, Part, Shape};
 pub use render::{FILES_SHOWN, LINES_SHOWN, ROWS_MAX};
 pub use uses::Place;
 
@@ -49,21 +52,38 @@ impl Review {
     }
 
     pub fn review(&self, reference: &str) -> Result<String> {
-        Ok(render::rows(&self.rows(reference)?, reference))
+        let (rows, shapes) = self.measure(reference)?;
+        Ok(render::review(&rows, &shapes, reference))
     }
 
     /// One row per definition the change since `reference` touched, in
     /// the order of the files and lines.
     pub fn rows(&self, reference: &str) -> Result<Vec<Row>> {
+        Ok(self.measure(reference)?.0)
+    }
+
+    /// Each type the change since `reference` grew, whole.
+    pub fn shapes(&self, reference: &str) -> Result<Vec<Shape>> {
+        Ok(self.measure(reference)?.1)
+    }
+
+    fn measure(&self, reference: &str) -> Result<(Vec<Row>, Vec<Shape>)> {
         let repo = self.source.scan()?;
         let hunks = diff::since(repo.root(), reference)?;
         let changed = changed::definitions(&repo, &self.outlines, &hunks)?;
-        let names: BTreeSet<&str> = changed.iter().map(|d| d.name.as_str()).collect();
+        let grown = grown::grown(&changed);
+        let names: BTreeSet<&str> = changed
+            .iter()
+            .map(|d| d.name.as_str())
+            .chain(grown.iter().map(|(name, _)| name.as_str()))
+            .collect();
         let found = uses::find(&repo, &self.outlines, &names)?;
-        Ok(changed
+        let rows = changed
             .iter()
             .map(|definition| row(definition, found.get(&definition.name)))
-            .collect())
+            .collect();
+        let shapes = grown::shapes(&repo, &self.outlines, &grown, &found)?;
+        Ok((rows, shapes))
     }
 }
 

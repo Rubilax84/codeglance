@@ -92,6 +92,7 @@ fn a_class_whose_name_is_on_no_header_line_takes_its_first_line_as_context() {
         end_line: 3,
         name_line: None,
         children: Vec::new(),
+        fields: 0,
     };
     let class = Symbol {
         kind: SymbolKind::Class,

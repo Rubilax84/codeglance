@@ -135,6 +135,7 @@ mod tests {
             end_line,
             name_line: None,
             children,
+            fields: 0,
         }
     }
 

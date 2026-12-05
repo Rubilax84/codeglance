@@ -113,6 +113,7 @@ fn symbol(kind: SymbolKind, name: String, line: usize) -> Symbol {
         end_line: line,
         name_line: None,
         children: Vec::new(),
+        fields: 0,
     }
 }
 

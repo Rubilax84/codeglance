@@ -408,6 +408,26 @@ once, about a second for 7,000 files and 37 MB, and needs no model; for a
 second implementation of what the change adds, run `codeglance similar`
 beside it.
 
+Each type the change grows is then measured whole, because a change that
+is clean as a diff can still add the twentieth method to a type that
+already does several jobs. A struct is counted with every `impl` of it,
+in whichever files they are (a trait's `impl` apart), a class with its
+members; fields are the named fields of a struct, or a class's fields and
+its constructor's parameter properties. Past 15 methods of its own or 10
+fields it is asked whether it still does one job, and every part is
+listed for a SOLID verdict that reads all of it:
+
+```
+Types it grows, whole: read every part before a SOLID verdict
+  Dashboard  struct  5 fields, 47 methods, 1015 lines in 11 files  past 15 methods: one job still?
+    src/ui/dashboard/absent.rs:19-84; src/ui/dashboard/board.rs:42-83; src/ui/dashboard/details.rs:21-165; … 8 more files
+```
+
+Of two types of one name, the change grows the one whose file shares the
+most folders with the changed file, and each `impl` goes to the one
+nearest it. The files are those the uses pass already found naming the
+type, so the measure costs one outline lookup each.
+
 ## Recall: nothing lost after a compaction
 
 When a session's context fills up, Claude Code replaces the conversation
@@ -742,10 +762,13 @@ so every path goes through one guard:
   lines each, `review` 100 definitions and 5 files of uses for each.
 - `review` sees what a change adds or rewrites, not what it removes: the
   callers of a deleted function are for the build to find.
+- `review` measures a type's `impl` blocks at the top of a file, not
+  inside an inline `mod`, and a tuple struct's fields are not counted.
 - A source file over 1 MiB is shown by its line count only.
 - Class fields, nested functions and CommonJS `module.exports` are not
-  outlined; nor are Markdown's underlined (setext) headings or a numbered
-  item that fits on one line, nor Rust's struct fields, enum variants,
+  outlined (fields are only counted); nor are Markdown's underlined
+  (setext) headings or a numbered item that fits on one line, nor Rust's
+  struct fields (counted too), enum variants,
   items a macro expands to or the items of an `extern` block.
 - Search and `similar` tell a test by its path: a Rust `mod tests` inside a
   file is ranked as code.

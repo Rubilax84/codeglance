@@ -344,3 +344,241 @@ fn of_one_file_at_most_a_few_lines_are_listed_and_a_symbol_is_named_once_a_run()
         "{text}"
     );
 }
+
+/// `Board struct 2 fields 3 methods 1 traits: path:line-end(methods) …`.
+fn shapes(repo: &TempRepo) -> Vec<String> {
+    review(repo)
+        .shapes("HEAD")
+        .unwrap()
+        .iter()
+        .map(|shape| {
+            let parts: Vec<String> = shape
+                .parts
+                .iter()
+                .map(|p| {
+                    let of = p
+                        .of_trait
+                        .as_deref()
+                        .map_or(String::new(), |t| format!(" {t}"));
+                    format!("{}:{}-{}({}){of}", p.path, p.line, p.end_line, p.methods)
+                })
+                .collect();
+            format!(
+                "{} {} {} fields {} methods {} traits {} files: {}",
+                shape.name,
+                shape.kind.label(),
+                shape.fields,
+                shape.methods(),
+                shape.traits(),
+                shape.files(),
+                parts.join(" ")
+            )
+        })
+        .collect()
+}
+
+fn boards() -> TempRepo {
+    let repo = TempRepo::new();
+    repo.write(
+        "src/ui/board.rs",
+        "pub struct Board {\n    a: u32,\n    b: u32,\n}\n\nimpl Board {\n    const SIDE: u32 = 2;\n    pub fn new() -> Board {\n        Board { a: 0, b: 0 }\n    }\n}\n",
+    )
+    .write(
+        "src/ui/draw.rs",
+        "use super::board::Board;\n\nimpl Board {\n    fn draw(&self) {}\n    fn size(&self) -> u32 {\n        1\n    }\n}\n\n\
+         impl std::fmt::Display for Board {\n    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {\n        Ok(())\n    }\n}\n\nstruct Pen;\n\nimpl Pen {\n    fn ink(&self) {}\n}\n",
+    )
+    .write(
+        "src/other/board.rs",
+        "pub struct Board;\n\nimpl Board {\n    fn elsewhere(&self) {}\n}\n",
+    )
+    .write(
+        "src/lib.rs",
+        "pub trait Sized2 {\n    fn size(&self) -> u32;\n}\n\npub fn free() -> u32 {\n    1\n}\n",
+    )
+    .commit();
+    repo
+}
+
+/// A struct is measured with every `impl` of it, in whichever files: its
+/// own methods summed, a trait's counted apart, a struct of the same name
+/// in another folder with its own `impl`s kept out, each type once.
+#[test]
+fn a_grown_struct_is_measured_whole_across_its_files() {
+    let repo = boards();
+    repo.write(
+        "src/ui/board.rs",
+        "pub struct Board {\n    a: u32,\n    b: u32,\n}\n\nimpl Board {\n    const SIDE: u32 = 2;\n    pub fn new() -> Board {\n        Board { b: 0, a: 0 }\n    }\n}\n",
+    );
+    repo.write(
+        "src/ui/draw.rs",
+        "use super::board::Board;\n\nimpl Board {\n    fn draw(&self) { let _ = 1; }\n    fn size(&self) -> u32 {\n        2\n    }\n}\n\n\
+         impl std::fmt::Display for Board {\n    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {\n        Ok(())\n    }\n}\n\nstruct Pen;\n\nimpl Pen {\n    fn ink(&self) {}\n}\n",
+    );
+    assert_eq!(
+        shapes(&repo),
+        ["Board struct 2 fields 3 methods 1 traits 2 files: \
+          src/ui/board.rs:1-4(0) src/ui/board.rs:6-11(1) src/ui/draw.rs:3-8(2) \
+          src/ui/draw.rs:10-14(1) std::fmt::Display"]
+    );
+}
+
+/// Of two types of one name, the change grows the one nearest its file.
+#[test]
+fn of_two_types_of_one_name_the_nearest_is_the_one_grown() {
+    let repo = boards();
+    repo.write(
+        "src/other/board.rs",
+        "pub struct Board;\n\nimpl Board {\n    fn elsewhere(&self) { let _ = 2; }\n}\n",
+    );
+    assert_eq!(
+        shapes(&repo),
+        ["Board struct 0 fields 1 methods 0 traits 1 files: \
+          src/other/board.rs:1-1(0) src/other/board.rs:3-5(1)"]
+    );
+}
+
+/// A field added grows the struct; a trait's method or a free function
+/// grows no type.
+#[test]
+fn a_changed_definition_grows_its_type_and_a_trait_or_a_function_none() {
+    let repo = boards();
+    repo.write(
+        "src/lib.rs",
+        "pub trait Sized2 {\n    fn size(&self) -> u64;\n}\n\npub fn free() -> u32 {\n    2\n}\n",
+    );
+    assert_eq!(shapes(&repo), Vec::<String>::new());
+    repo.write(
+        "src/ui/board.rs",
+        "pub struct Board {\n    a: u32,\n    b: u32,\n    c: u32,\n}\n\nimpl Board {\n    const SIDE: u32 = 2;\n    pub fn new() -> Board {\n        Board { a: 0, b: 0 }\n    }\n}\n",
+    );
+    let grown = shapes(&repo);
+    assert_eq!(grown.len(), 1, "{grown:?}");
+    assert!(
+        grown[0].starts_with("Board struct 3 fields 3 methods 1 traits 2 files"),
+        "{grown:?}"
+    );
+}
+
+/// A class's members are its methods; its fields are counted by the outline.
+#[test]
+fn a_grown_class_is_measured_by_its_members_and_fields() {
+    let repo = base();
+    repo.write(
+        "src/cart.ts",
+        "import { saveOrder } from './orders';\n\
+         export class Cart {\n  \
+           checkout() {\n    \
+             return saveOrder(this.items);\n  \
+           }\n\
+         }\n\
+         saveOrder(null);\n",
+    );
+    assert_eq!(
+        shapes(&repo),
+        ["Cart class 0 fields 1 methods 0 traits 1 files: src/cart.ts:2-6(1)"]
+    );
+    let text = review(&repo).review("HEAD").unwrap();
+    assert!(
+        text.contains(
+            "\n  Cart  class  0 fields, 1 methods, 5 lines in 1 file\n    src/cart.ts:2-6\n"
+        ),
+        "{text}"
+    );
+}
+
+/// Of two types of one name as near, the first by path is the one.
+#[test]
+fn of_two_types_as_near_the_first_by_path_is_grown() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "pub struct Twin {\n    a: u32,\n}\n")
+        .write("src/b.rs", "pub struct Twin;\n")
+        .write("src/c.rs", "impl Twin {\n    fn one(&self) {}\n}\n")
+        .commit();
+    repo.write(
+        "src/c.rs",
+        "impl Twin {\n    fn one(&self) { let _ = 1; }\n}\n",
+    );
+    assert_eq!(
+        shapes(&repo),
+        ["Twin struct 1 fields 1 methods 0 traits 2 files: src/a.rs:1-3(0) src/c.rs:1-3(1)"]
+    );
+}
+
+fn crowded(methods: usize, fields: usize) -> String {
+    let repo = TempRepo::new();
+    let fields: String = (0..fields).map(|n| format!("    f{n}: u32,\n")).collect();
+    let methods: String = (0..methods)
+        .map(|n| format!("    fn m{n}(&self) {{}}\n"))
+        .collect();
+    repo.write("big.rs", &format!("pub struct Big {{\n{fields}}}\n"))
+        .write("big_impl.rs", &format!("impl Big {{\n{methods}}}\n"))
+        .commit();
+    repo.write(
+        "big_impl.rs",
+        &format!("impl Big {{\n{methods}    fn added(&self) {{}}\n}}\n"),
+    );
+    let text = review(&repo).review("HEAD").unwrap();
+    text.lines()
+        .find(|line| line.starts_with("  Big  struct"))
+        .unwrap_or_else(|| panic!("{text}"))
+        .to_owned()
+}
+
+/// Past `MANY_METHODS` or `MANY_FIELDS` the type is asked whether it
+/// still does one job; at them, not.
+#[test]
+fn a_type_past_the_limits_is_asked_whether_it_does_one_job() {
+    use codeglance::review::{MANY_FIELDS, MANY_METHODS};
+    assert_eq!(
+        crowded(MANY_METHODS - 1, MANY_FIELDS),
+        format!(
+            "  Big  struct  {MANY_FIELDS} fields, {MANY_METHODS} methods, {} lines in 2 files",
+            MANY_FIELDS + 2 + MANY_METHODS + 2
+        )
+    );
+    assert!(crowded(MANY_METHODS, MANY_FIELDS).ends_with(&format!(
+        "files  past {MANY_METHODS} methods: one job still?"
+    )));
+    assert!(
+        crowded(0, MANY_FIELDS + 1)
+            .ends_with(&format!("files  past {MANY_FIELDS} fields: one job still?"))
+    );
+    assert!(crowded(MANY_METHODS, MANY_FIELDS + 1).ends_with(&format!(
+        "past {MANY_METHODS} methods and {MANY_FIELDS} fields: one job still?"
+    )));
+}
+
+/// The parts are listed by file, each file once, at most `FILES_SHOWN`;
+/// a trait's `impl` is counted beside the methods.
+#[test]
+fn the_parts_of_a_grown_type_are_listed_by_file_and_the_rest_counted() {
+    use codeglance::review::FILES_SHOWN;
+    let repo = TempRepo::new();
+    repo.write("a.rs", "pub struct Wide {\n    x: u32,\n}\nimpl Clone for Wide {\n    fn clone(&self) -> Wide {\n        todo!()\n    }\n}\n");
+    for n in 0..FILES_SHOWN + 1 {
+        repo.write(
+            &format!("p{n}.rs"),
+            &format!("impl Wide {{\n    fn w{n}(&self) {{}}\n}}\n"),
+        );
+    }
+    repo.commit();
+    repo.write("p0.rs", "impl Wide {\n    fn w0(&self) { let _ = 0; }\n}\n");
+    let text = review(&repo).review("HEAD").unwrap();
+    let at = text
+        .find("Types it grows")
+        .unwrap_or_else(|| panic!("{text}"));
+    assert_eq!(
+        text[at..].lines().take(3).collect::<Vec<_>>(),
+        [
+            "Types it grows, whole: read every part before a SOLID verdict",
+            &format!(
+                "  Wide  struct  1 fields, {} methods, 1 trait impls, {} lines in {} files",
+                FILES_SHOWN + 1,
+                8 + 3 * (FILES_SHOWN + 1),
+                FILES_SHOWN + 2
+            ),
+            "    a.rs:1-3, 4-8; p0.rs:1-3; p1.rs:1-3; p2.rs:1-3; p3.rs:1-3; … 2 more files",
+        ]
+    );
+}

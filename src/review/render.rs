@@ -2,7 +2,8 @@
 //! file once, each changed definition under it, then where it is used and
 //! tested, each file of those once with its lines.
 
-use super::{Place, Row};
+use super::grown::{MANY_FIELDS, MANY_METHODS};
+use super::{Place, Row, Shape};
 use std::collections::BTreeMap;
 
 /// At most this many definitions are listed: a change past it is better
@@ -13,10 +14,11 @@ pub const FILES_SHOWN: usize = 5;
 /// Of the lines of one such file, at most this many.
 pub const LINES_SHOWN: usize = 5;
 const INDENT: &str = "  ";
+const GROWN: &str = "Types it grows, whole: read every part before a SOLID verdict";
 const NOTE: &str = "Uses are found by name: a method shares it with the methods of that name \
 in other classes. Second implementations: codeglance similar --diff";
 
-pub fn rows(rows: &[Row], reference: &str) -> String {
+pub fn review(rows: &[Row], shapes: &[Shape], reference: &str) -> String {
     if rows.is_empty() {
         return format!("no definition in code (tests left out) changed since {reference}");
     }
@@ -47,8 +49,79 @@ pub fn rows(rows: &[Row], reference: &str) -> String {
             rows.len() - ROWS_MAX
         ));
     }
+    lines.extend(grown(shapes));
     lines.push(format!("{NOTE} {reference}"));
     lines.join("\n")
+}
+
+/// Each grown type whole, its size and where each part of it is, so that
+/// a SOLID verdict reads all of it and not the diff.
+fn grown(shapes: &[Shape]) -> Vec<String> {
+    if shapes.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![GROWN.to_owned()];
+    for shape in shapes {
+        let traits = match shape.traits() {
+            0 => String::new(),
+            n => format!(", {n} trait impls"),
+        };
+        lines.push(format!(
+            "{INDENT}{}  {}  {} fields, {} methods{traits}, {} lines in {}{}",
+            shape.name,
+            shape.kind.label(),
+            shape.fields,
+            shape.methods(),
+            shape.lines(),
+            files(shape.files()),
+            crowded(shape)
+        ));
+        lines.push(format!("{INDENT}{INDENT}{}", parts(shape)));
+    }
+    lines
+}
+
+fn files(n: usize) -> String {
+    match n {
+        1 => "1 file".to_owned(),
+        n => format!("{n} files"),
+    }
+}
+
+/// `  past 15 methods: one job still?`, or nothing.
+fn crowded(shape: &Shape) -> String {
+    let mut past = Vec::new();
+    if shape.methods() > MANY_METHODS {
+        past.push(format!("{MANY_METHODS} methods"));
+    }
+    if shape.fields > MANY_FIELDS {
+        past.push(format!("{MANY_FIELDS} fields"));
+    }
+    match past.is_empty() {
+        true => String::new(),
+        false => format!("  past {}: one job still?", past.join(" and ")),
+    }
+}
+
+/// `a.rs:3-9, 11-40; b.rs:1-20`: each file once, at most `FILES_SHOWN`.
+fn parts(shape: &Shape) -> String {
+    let mut by_file: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for part in &shape.parts {
+        by_file
+            .entry(&part.path)
+            .or_default()
+            .push(format!("{}-{}", part.line, part.end_line));
+    }
+    let files = by_file.len();
+    let mut shown: Vec<String> = by_file
+        .into_iter()
+        .take(FILES_SHOWN)
+        .map(|(path, ranges)| format!("{path}:{}", ranges.join(", ")))
+        .collect();
+    if files > FILES_SHOWN {
+        shown.push(format!("… {} more files", files - FILES_SHOWN));
+    }
+    shown.join("; ")
 }
 
 /// `used  3 in 2 files: a.ts:4 Cart.add, 9; b.ts:2`, or what none means.
