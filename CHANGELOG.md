@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Codex gets the hook.** Codex runs hooks the way Claude Code does, and
+  the same `codeglance hook` answers there: the board at the start and at
+  each prompt and tool call, a long file read whole with `cat` sent to the
+  outline, and word when `apply_patch` changes a file another agent
+  claimed, for every file of the patch. Codex runs a hook once you trust it
+  with `/hooks`. The README has the entries for both clients.
+- **One hook block for Claude Code.** The README gives the whole hook at
+  once, beside the server, instead of two blocks in two sections.
+
 ## 0.3.2 - 2026-12-05
 
 - **A claim that ended says so in the news.** A claim no longer holding

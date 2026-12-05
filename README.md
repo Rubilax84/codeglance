@@ -72,6 +72,41 @@ project, add it with user scope:
 Any other MCP client starts it the same way: the command `codeglance serve`
 over stdio.
 
+Then the hook, one command for every event it answers, in
+`~/.claude/settings.json` (or a project's `.claude/settings.json`):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Bash|mcp__.*codeglance.*",
+        "hooks": [{ "type": "command", "command": "codeglance hook" }]
+      }
+    ],
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 60 }] }
+    ],
+    "PostCompact": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 30 }] }
+    ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 30 }] }
+    ]
+  }
+}
+```
+
+It sends subagents to the outline before they read a long file
+([the hook](#make-subagents-use-it-the-hook)), puts back what a compaction
+dropped ([put it back](#put-it-back-without-being-asked-the-hook)) and
+brings the board to the session ([a board for every
+agent](#a-board-for-every-agent)). [envai](https://gitlab.com/dryaglin.andrei/envai)
+writes both, the server and the hook, with `envai codeglance on <profile>`.
+
 Claude Code defers MCP tools behind tool search by default: the prompt holds
 only their names, and the agent has to search for a tool before it can call
 it. Agents tend to skip that step and go straight to Read and Grep, so every
@@ -86,22 +121,7 @@ A tool in the prompt is still only offered. Subagents (a code review that
 fans out, an explorer) read with Read, `cat` and `sed` all the same, and a
 line in CLAUDE.md asking for the outline first does not reach them. A hook
 does: Claude Code runs it before every tool call of the session and of
-every subagent.
-
-```json
-{
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Read|Bash|mcp__.*codeglance.*",
-        "hooks": [{ "type": "command", "command": "codeglance hook" }]
-      }
-    ]
-  }
-}
-```
-
-Put it in `~/.claude/settings.json` (or a project's `.claude/settings.json`).
+every subagent. This is the `PreToolUse` entry of the hook above.
 The codeglance part of the matcher is for the board: before a subagent's
 board call the hook tells the server which subagent makes it (see "A board
 for every agent"); without it the hook guards reads as before.
@@ -164,6 +184,47 @@ every other Bash call only has its command line read.
 It always exits 0, so a hook that breaks never blocks an agent. It reads
 only the file the call names, to count its lines, or for a grep the
 outlines find_symbol reads, and writes only what find_symbol caches.
+
+## Add it to Codex
+
+```sh
+codex mcp add codeglance -- codeglance serve
+```
+
+Codex runs hooks the way Claude Code does, with the same events and
+fields, so the same command answers there. In `~/.codex/hooks.json` (or a
+project's `.codex/hooks.json`):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Bash|mcp__.*codeglance.*",
+        "hooks": [{ "type": "command", "command": "codeglance hook" }]
+      }
+    ],
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 60 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 30 }] }
+    ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 30 }] }
+    ]
+  }
+}
+```
+
+Codex runs a hook only once you trust it: `/hooks` in Codex, once, and
+again after the entry changes. Then a long file read whole with `cat` or
+`sed` is sent to the outline, the board comes to the session at its start
+and at each prompt and tool call, and when `apply_patch` changes a file
+another agent claimed, Codex is told who holds it, for every file of the
+patch. Recall after a compaction reads Claude Code's transcripts only, so
+it has no `PostCompact` entry here. `envai codeglance on <profile>` writes
+both for a Codex profile too.
 
 ## The tools
 
@@ -536,24 +597,8 @@ almost any question.
 
 ### Put it back without being asked: the hook
 
-```json
-{
-  "hooks": {
-    "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 60 }] }
-    ],
-    "PostCompact": [
-      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
-    ],
-    "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 30 }] }
-    ],
-    "PostToolUse": [
-      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 30 }] }
-    ]
-  }
-}
-```
+The `SessionStart`, `PostCompact`, `UserPromptSubmit` and `PostToolUse`
+entries of [the hook](#add-it-to-claude-code).
 
 The same `codeglance hook` answers all four, in the order Claude Code runs
 them after a compaction:

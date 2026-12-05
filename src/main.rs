@@ -161,9 +161,10 @@ enum Command {
         #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
         name: String,
     },
-    /// Claude Code hooks (the event on stdin): PreToolUse refuses reading a
-    /// long source file whole, pointing to its outline; SessionStart after
-    /// a compaction puts back the entries the work in flight needs.
+    /// Claude Code and Codex hooks (the event on stdin): PreToolUse refuses
+    /// reading a long source file whole, pointing to its outline; the board
+    /// comes to the session, with word of others' claims on a file it
+    /// changed; after a compaction the entries the work in flight needs.
     Hook,
     /// Search Claude Code session transcripts for what a compaction left
     /// out of the context, or an earlier session did: a command, a path, a
