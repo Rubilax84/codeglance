@@ -363,8 +363,21 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
 ...
 ```
 
-- **Set-up (macOS only):** make the Core ML model once with
-  [scripts/coreml/README.md](scripts/coreml/README.md). It lands in
+- **Set-up (macOS only):** download the ready Core ML model once (252 MB),
+  check it and unpack it where codeglance looks by default:
+
+  ```sh
+  mkdir -p ~/.cache/codeglance/coreml && cd ~/.cache/codeglance/coreml &&
+  curl -fsSLO https://gitlab.com/api/v4/projects/dryaglin.andrei%2Fcodeglance/packages/generic/codeglance-model/3c4b608/codeglance-model-coderankembed-3c4b608.zip &&
+  echo "5ee4436041cd51f720f557428006fa996d03369b309a79d9bad275514227ae41  codeglance-model-coderankembed-3c4b608.zip" | shasum -a 256 -c &&
+  unzip -q codeglance-model-coderankembed-3c4b608.zip && rm codeglance-model-coderankembed-3c4b608.zip
+  ```
+
+  It is [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed)
+  (MIT) as [scripts/coreml](scripts/coreml/README.md) converts it, with its
+  tokenizer and `LICENSE.txt` (its MIT licence, and the Apache 2.0 licence
+  of Snowflake's Arctic-Embed-M-Long it was trained from). To make it
+  yourself instead, follow that README. It lands in
   `~/.cache/codeglance/`, where codeglance looks by default; elsewhere,
   pass `--model <path to .mlpackage>` (or set `CODEGLANCE_MODEL`), with
   `tokenizer.json` beside it or `--tokenizer <file>`. Without a model the

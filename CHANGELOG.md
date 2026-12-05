@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The search model is a download, not a conversion.** The README's
+  Semantic search section installs the ready Core ML model with one
+  command (252 MB, checked by its SHA-256), with its tokenizer and its
+  licences; no Python needed. The hint without a model points there.
+
 ## 0.3.3 - 2026-12-05
 
 - **Codex gets the hook.** Codex runs hooks the way Claude Code does, and

@@ -11,8 +11,9 @@ const TOKENIZER_FILE: &str = "tokenizer.json";
 const DEFAULT_MODEL: &str = ".cache/codeglance/coreml/CodeRankEmbed-3c4b608.mlpackage";
 const DEFAULT_TOKENIZER: &str = ".cache/codeglance/models/CodeRankEmbed-3c4b608/tokenizer.json";
 pub const SETUP: &str = "semantic search needs the CodeRankEmbed Core ML model (macOS): \
-make it with scripts/coreml/README.md, then pass --model <path to .mlpackage> or set \
-CODEGLANCE_MODEL (tokenizer.json beside it, or --tokenizer)";
+download it as the README's Semantic search section says (one command, into \
+~/.cache/codeglance/coreml), or make it with scripts/coreml/README.md and pass --model \
+<path to .mlpackage> or set CODEGLANCE_MODEL (tokenizer.json beside it, or --tokenizer)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelLocation {
