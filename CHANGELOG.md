@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.5 - 2026-12-05
 
 - **`stats` measures the answers.** Beside how often each kind of call was
   made, `codeglance stats` adds up how much text each kind sent back into
