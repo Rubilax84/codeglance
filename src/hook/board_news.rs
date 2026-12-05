@@ -102,9 +102,10 @@ impl BoardNews {
         }
         let fresh = news(&entries, look_since(seen, now), reader);
         if !fresh.is_empty() {
+            let open = open_claims(&entries, now, alive);
             let lines: Vec<String> = latest(&fresh, NEWS_AT_ONCE)
                 .iter()
-                .map(|entry| entry_line(entry, now, NEWS_CHARS))
+                .map(|entry| entry_line(entry, &open, now, NEWS_CHARS))
                 .collect();
             texts.push(format!(
                 "New on this repository's board:\n{}\n{ORIENTATION}",
@@ -507,6 +508,23 @@ mod tests {
         let odd = edit("src/d.rs", now + 7 * MIN).unwrap();
         assert!(odd.contains("claimed src/d.rs: \"x\u{FFFD}[2Jy\""), "{odd}");
         assert!(!odd.contains('\u{1b}'), "{odd}");
+
+        codex
+            .claim(&["src/e.rs".into()], "brief", Some(60), now + 8 * MIN)
+            .unwrap();
+        codex
+            .claim(&["src/f.rs".into()], "long", Some(60), now + 8 * MIN + 1)
+            .unwrap();
+        codex.release(&["src/e.rs".into()], now + 9 * MIN).unwrap();
+        let news = place.prompt(now + 10 * MIN).unwrap();
+        assert!(
+            news.contains("claimed src/e.rs: \"brief\" (ended)\n"),
+            "a claim released since is news that says so: {news}"
+        );
+        assert!(
+            news.contains("claimed src/f.rs: \"long\"\n"),
+            "one that holds is not marked: {news}"
+        );
     }
 
     #[test]

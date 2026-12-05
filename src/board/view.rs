@@ -14,6 +14,9 @@ const NOTE_SHOWN_CHARS: usize = 300;
 pub(crate) const MICROS_PER_MINUTE: u64 = 60_000_000;
 /// How far back the first look of a reader reaches: the latest day.
 const FIRST_LOOK: u64 = 24 * 60 * MICROS_PER_MINUTE;
+/// After a claim in the news that no longer holds: its time ran out, its
+/// process ended or its writer released it.
+const ENDED: &str = " (ended)";
 /// What stands for a character that would act on the terminal.
 const REPLACEMENT: char = '\u{FFFD}';
 
@@ -112,17 +115,22 @@ pub fn claim_line(claim: &Entry, now: u64) -> String {
     format!("- {files} · {}{left}{why}", shown(&claim.by))
 }
 
-/// `- 12 min ago · codex 5120: the note`, a claim as what it claims.
-pub fn entry_line(entry: &Entry, now: u64, chars: usize) -> String {
+/// `- 12 min ago · codex 5120: the note`, a claim as what it claims,
+/// marked when none of it is among the `open` claims any more.
+pub fn entry_line(entry: &Entry, open: &[Entry], now: u64, chars: usize) -> String {
     let when = format!("{} ago", since(entry.at, now));
     match entry.kind {
         Kind::Claim => format!(
-            "- {when} · {} claimed {}{}",
+            "- {when} · {} claimed {}{}{}",
             shown(&entry.by),
             shown(&entry.files.join(", ")),
             match entry.text.is_empty() {
                 true => String::new(),
                 false => format!(": \"{}\"", shown(&short(&entry.text, chars))),
+            },
+            match holds(entry, open) {
+                true => "",
+                false => ENDED,
             }
         ),
         _ => format!(
@@ -159,7 +167,7 @@ pub fn render(
         false => {
             let lines: Vec<String> = news
                 .iter()
-                .map(|entry| entry_line(entry, now, NOTE_SHOWN_CHARS))
+                .map(|entry| entry_line(entry, claims, now, NOTE_SHOWN_CHARS))
                 .collect();
             parts.push(format!("New:\n{}", lines.join("\n")));
         }
@@ -193,6 +201,13 @@ pub fn shown(text: &str) -> String {
             false => c,
         })
         .collect()
+}
+
+/// Whether some of `claim` is among the `open` claims: `open_claims` keeps
+/// each claim's writer and time.
+fn holds(claim: &Entry, open: &[Entry]) -> bool {
+    open.iter()
+        .any(|held| held.by == claim.by && held.at == claim.at)
 }
 
 /// How long since `at`: `12 min`, `3 h`, `2 d`.
@@ -348,8 +363,26 @@ mod tests {
         let bare = Entry::claim("a 1", vec!["x".into()], "", 0, now + 3 * 60 * MIN, None).unwrap();
         assert_eq!(claim_line(&bare, now), "- x · a 1 · 3 h left");
         assert_eq!(
-            entry_line(&held, now, 50),
+            entry_line(&held, std::slice::from_ref(&held), now, 50),
             "- 16 h ago · codex 5 claimed src/a.rs, src/b.rs: \"why\""
+        );
+        assert_eq!(
+            entry_line(&held, &[], now, 50),
+            "- 16 h ago · codex 5 claimed src/a.rs, src/b.rs: \"why\" (ended)",
+            "a claim that no longer holds says so"
+        );
+        let another = Entry {
+            by: "codex 6".into(),
+            ..held.clone()
+        };
+        assert!(
+            entry_line(&held, &[another], now, 50).ends_with(" (ended)"),
+            "another writer's claim of the same moment holds nothing of it"
+        );
+        let both = render(None, &[], std::slice::from_ref(&held), &[&held], now);
+        assert!(
+            both.contains("claimed src/a.rs, src/b.rs: \"why\"\n"),
+            "the board's news reads its claims against those that hold: {both}"
         );
         assert_eq!(span(119 * MIN + MIN / 2), "119 min");
         assert_eq!(span(120 * MIN), "2 h");
@@ -384,7 +417,7 @@ mod tests {
         }];
         assert_eq!(present_line(&marks, now), format!("{shown_odd} (0 min)"));
         assert_eq!(
-            entry_line(&note, now, 50),
+            entry_line(&note, &[], now, 50),
             format!("- 0 min ago · {shown_odd}: {shown_odd}")
         );
         assert_eq!(
@@ -392,7 +425,7 @@ mod tests {
             format!("- {shown_odd} · {shown_odd} · 1 min left · \"{shown_odd}\"")
         );
         assert_eq!(
-            entry_line(&held, now, 50),
+            entry_line(&held, std::slice::from_ref(&held), now, 50),
             format!("- 100 min ago · {shown_odd} claimed {shown_odd}: \"{shown_odd}\"")
         );
         assert_eq!(shown("plain, ünïcode — fine"), "plain, ünïcode — fine");

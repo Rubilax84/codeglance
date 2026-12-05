@@ -8,11 +8,16 @@
 #   1. session A claims a file, notes, waits; a command-line agent notes;
 #      session B looks, claims the same file, notes and edits it;
 #   2. a lead session starts two subagents: one claims and notes, the other
-#      looks and claims the same file.
+#      looks and claims the same file;
+#   3. other clients: Codex claims a file a command-line agent holds and
+#      notes; once it is gone, Antigravity looks and notes.
 # Then it checks what reached each of them, from the tool results and the
 # hook output in their stream-json, not from what the model wrote.
 #
 # Needs: claude (signed in), python3, cargo. Costs a few haiku sessions.
+# Codex and Antigravity, where installed and signed in, cost one run each;
+# a missing one is skipped and said so. Antigravity starts the codeglance its
+# own MCP list names: unless that is this tree's build, it is skipped too.
 # Usage: scripts/live-check.sh [--keep]
 set -euo pipefail
 
@@ -95,7 +100,7 @@ You are lead C in a test of a board coding agents share. In order:
 3. Call the codeglance board tool.
 EOF
 
-echo "1/2: two sessions and a command-line agent"
+echo "1/3: two sessions and a command-line agent"
 session a &
 for _ in $(seq 1 60); do
   grep -q 'Claimed src/cart.rs' "$sandbox/a.jsonl" 2>/dev/null && break
@@ -106,8 +111,44 @@ sleep 8
 (cd "$repo" && PATH="$bin:$PATH" codeglance note "cli: the VAT rate stays" --as cli-agent >/dev/null)
 session b
 wait
-echo "2/2: a lead and two subagents"
+echo "2/3: a lead and two subagents"
 session c
+
+echo "3/3: Codex and Antigravity"
+cat >"$sandbox/x.txt" <<'EOF'
+Use the codeglance MCP tools, one call per step, and nothing else:
+1. Call the claim tool with files ["src/lib.rs"] and why "codex: modules".
+2. Call the note tool with text "codex: lib.rs lists the modules".
+EOF
+cat >"$sandbox/g.txt" <<'EOF'
+Use the codeglance MCP tools, one call per step, and nothing else:
+1. Call the board tool.
+2. Call the note tool with text "antigravity: read the board".
+Print each tool answer verbatim.
+EOF
+(cd "$repo" && PATH="$bin:$PATH" codeglance claim src/lib.rs --why "cli: holds lib" --minutes 30 --as cli-holder >/dev/null)
+if command -v codex >/dev/null; then
+  (cd "$repo" && env -i HOME="$HOME" PATH="$bin:$PATH" USER="${USER:-}" TERM=xterm-256color LANG=en_US.UTF-8 \
+    codex exec --skip-git-repo-check -s read-only \
+    -c 'mcp_servers.codeglance.command="codeglance"' -c 'mcp_servers.codeglance.args=["serve"]' \
+    -c 'mcp_servers.codeglance.default_tools_approval_mode="approve"' \
+    --json "$(cat "$sandbox/x.txt")" </dev/null >"$sandbox/x.jsonl" 2>"$sandbox/x.err") || echo "codex exited $?"
+  (cd "$repo" && PATH="$bin:$PATH" codeglance board --as after-codex >"$sandbox/after-codex.txt")
+else
+  echo "skipped: codex is not installed"
+fi
+agy_server=$(agy mcp list 2>/dev/null | awk '$1 == "codeglance" { print $4 }' || true)
+if [ -z "$agy_server" ]; then
+  echo "skipped: Antigravity (agy) is not installed or lists no codeglance server"
+elif ! cmp -s "$agy_server" "$bin/codeglance"; then
+  echo "skipped: Antigravity starts $agy_server, not this tree's build"
+else
+  # Settings for this run only: the board's tools and the sandbox trusted.
+  printf '{"permissions":{"allow":["mcp(codeglance/board)","mcp(codeglance/note)"]},"trustedWorkspaces":["%s","%s"]}\n' \
+    "$repo" "$(cd "$repo" && pwd -P)" >"$sandbox/agy-settings.json"
+  (cd "$repo" && agy -p "$(cat "$sandbox/g.txt")" --settings "$sandbox/agy-settings.json" \
+    --output-format stream-json --print-timeout 280s </dev/null >"$sandbox/g.jsonl" 2>"$sandbox/g.err") || echo "agy exited $?"
+fi
 
 python3 - "$sandbox" <<'EOF'
 import json, re, sys
@@ -156,6 +197,34 @@ checks += [
     ("each subagent has a seat of its own", len(seats) >= 2),
     ("a subagent hears of another subagent's claim", told),
 ]
+
+def codex_results():
+    for e in events("x"):
+        item = e.get("item") or {}
+        if item.get("type") == "mcp_tool_call" and item.get("status") != "in_progress":
+            result = item.get("result") or {}
+            yield " ".join(c.get("text", "") for c in result.get("content") or [] if isinstance(c, dict))
+
+def agy_text():
+    return (box / "g.jsonl").read_text() if (box / "g.jsonl").exists() else ""
+
+if (box / "x.jsonl").exists():
+    after = (box / "after-codex.txt").read_text()
+    checks += [
+        ("Codex sits under its client's name",
+         any(re.search(r"You are codex-mcp-client \d+ on this board", r) for r in codex_results())),
+        ("Codex is told of a command-line agent's claim on the same file",
+         any("src/lib.rs is claimed by cli-holder" in r for r in codex_results())),
+        ("a claim whose session ended is marked so in the news",
+         re.search(r"codex-mcp-client \d+ claimed src/lib.rs: \"codex: modules\" \(ended\)", after) is not None),
+    ]
+if agy_text():
+    checks += [
+        ("Antigravity sits under its client's name",
+         re.search(r"You are antigravity-client \d+ on this board", agy_text()) is not None),
+        ("Antigravity reads what Codex wrote",
+         "codex: lib.rs lists the modules" in agy_text()),
+    ]
 failed = 0
 for name, ok in checks:
     print(("PASS  " if ok else "FAIL  ") + name)

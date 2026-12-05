@@ -36,7 +36,9 @@ scripts/live-check.sh
 
 It builds this tree and runs real headless Claude Code sessions on haiku
 in a sandbox repository: two sessions and a command-line agent at one
-board, then a session with two subagents. Every line must say PASS. A
+board, then a session with two subagents, then Codex and Antigravity
+where they are installed (a skipped one is named, and a release that
+changes what only it does waits for it). Every line must say PASS. A
 FAIL is a release that waits: `--keep` leaves the sessions' stream-json
 to look at. Whatever the release changes that the script does not reach
 (a new tool, a hook event, a command) is tried by hand in a real session

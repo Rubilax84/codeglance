@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **A claim that ended says so in the news.** A claim no longer holding
+  (its minutes ran out, its session ended or its writer released it) was
+  shown in "New" as if it still held. Its line now ends with `(ended)`, on
+  the board and in the notes the hook brings.
+- **The live check speaks to Codex and Antigravity too.** Where they are
+  installed, `scripts/live-check.sh` has Codex claim a file a command-line
+  agent holds and Antigravity read what Codex wrote; a missing one is
+  skipped and said so.
+
 ## 0.3.1 - 2026-12-05
 
 - **A Claude Code session is named on the board again.** Claude Code
