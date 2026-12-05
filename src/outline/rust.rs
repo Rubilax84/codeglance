@@ -117,6 +117,7 @@ impl Walker<'_> {
                 SymbolKind::Struct => body.map_or(0, fields),
                 _ => 0,
             },
+            deps: 0,
         })
     }
 

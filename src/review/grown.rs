@@ -12,11 +12,6 @@ use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Past this many methods of its own a type is asked whether it still
-/// does one job.
-pub const MANY_METHODS: usize = 15;
-/// Past this many fields, the same.
-pub const MANY_FIELDS: usize = 10;
 /// The kinds a type is defined as; an `impl` only adds to one.
 const TYPE_KINDS: &[SymbolKind] = &[SymbolKind::Struct, SymbolKind::Class, SymbolKind::Enum];
 const METHOD_KINDS: &[SymbolKind] = &[
@@ -44,6 +39,8 @@ pub struct Shape {
     pub name: String,
     pub kind: SymbolKind,
     pub fields: usize,
+    /// Its injected dependencies, apart from its fields.
+    pub deps: usize,
     pub parts: Vec<Part>,
 }
 
@@ -121,6 +118,7 @@ struct Home {
     part: Part,
     kind: SymbolKind,
     fields: usize,
+    deps: usize,
 }
 
 /// Where a name is defined as a type, and its `impl` blocks.
@@ -161,6 +159,7 @@ impl Pieces {
                         part: part(None),
                         kind: symbol.kind,
                         fields: symbol.fields,
+                        deps: symbol.deps,
                     });
                 }
             }
@@ -178,6 +177,7 @@ impl Pieces {
             name: name.to_owned(),
             kind: home.kind,
             fields: home.fields,
+            deps: home.deps,
             parts,
         }
     }

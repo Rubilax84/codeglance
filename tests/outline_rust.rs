@@ -215,7 +215,7 @@ fn a_file_with_a_syntax_error_gives_what_parsed() {
 }
 
 /// The named fields of each struct; a tuple or unit struct names none,
-/// and nothing else has fields.
+/// and nothing else has fields. Rust injects nothing: no deps.
 #[test]
 fn a_struct_counts_its_named_fields() {
     let source = "pub struct Cart {\n    #[serde(default)]\n    items: Vec<u32>,\n    // a note\n    pub owner: String,\n}\n\
@@ -239,4 +239,6 @@ fn a_struct_counts_its_named_fields() {
             ("Cart".to_owned(), 0),
         ]
     );
+    let outline = Rust.outline(source).unwrap();
+    assert!(outline.iter().all(|s| s.deps == 0));
 }

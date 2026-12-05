@@ -222,7 +222,8 @@ fn the_line_of_a_name_below_its_decorators_is_lost() {
 }
 
 /// A class's fields: those it declares, and the constructor's parameter
-/// properties; a plain constructor parameter is not one.
+/// properties; a plain constructor parameter is not one, and an injected
+/// dependency is counted as a dep instead.
 #[test]
 fn a_class_counts_its_fields_and_parameter_properties() {
     let source = "export class Cart {\n  items = [];\n  private readonly store = inject(Store);\n  static count: number;\n  \
@@ -231,19 +232,52 @@ fn a_class_counts_its_fields_and_parameter_properties() {
                   class Bare {\n  run() {}\n}\n\
                   export default class {\n  one = 1;\n}\n\
                   interface Shape { a: number; b: number }\n";
-    let fields: Vec<(String, usize)> = TypeScript
+    assert_eq!(
+        kept(source),
+        [
+            ("Cart".to_owned(), 3, 3),
+            ("Bare".to_owned(), 0, 0),
+            ("default".to_owned(), 1, 0),
+            ("Shape".to_owned(), 0, 0),
+        ]
+    );
+}
+
+/// `(name, fields, deps)` of each top-level symbol.
+fn kept(source: &str) -> Vec<(String, usize, usize)> {
+    TypeScript
         .outline(source)
         .unwrap()
         .iter()
-        .map(|s| (s.name.clone(), s.fields))
-        .collect();
+        .map(|s| (s.name.clone(), s.fields, s.deps))
+        .collect()
+}
+
+/// A dependency is a field set by `inject(...)` or a constructor parameter
+/// typed with a class, a property or not; each member is counted once.
+#[test]
+fn a_class_counts_its_injected_dependencies_apart_from_its_fields() {
+    let injected = "class A {\n  store = inject(Store);\n  api = inject<Api>(API);\n  \
+                    called = make(Store);\n  method = this.inject(Store);\n}\n";
+    assert_eq!(kept(injected), [("A".to_owned(), 2, 2)], "inject() only");
+    let properties = "class B {\n  constructor(private readonly repo: Repository<User>, \
+                      public cfg: config.Options, private name: string, readonly n?: number) {}\n}\n";
     assert_eq!(
-        fields,
-        [
-            ("Cart".to_owned(), 6),
-            ("Bare".to_owned(), 0),
-            ("default".to_owned(), 1),
-            ("Shape".to_owned(), 0),
-        ]
+        kept(properties),
+        [("B".to_owned(), 2, 2)],
+        "a property typed with a class is a dep, with a primitive a field"
+    );
+    let plain = "class C {\n  constructor(http: HttpClient, opt?: Options, size: number, \
+                 either: A | null, untyped, lower: lowercase) {}\n}\n";
+    assert_eq!(
+        kept(plain),
+        [("C".to_owned(), 0, 2)],
+        "a plain parameter is a dep only when typed with a class"
+    );
+    let none = "class D {\n  total = 0;\n  run(api: Api) {}\n}\nclass E {}\n";
+    assert_eq!(
+        kept(none),
+        [("D".to_owned(), 1, 0), ("E".to_owned(), 0, 0)],
+        "a method's parameters are not the constructor's"
     );
 }

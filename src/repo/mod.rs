@@ -7,7 +7,7 @@ mod source;
 
 pub use folder::Folder;
 pub use guard::Target;
-pub use source::{NoRepository, RepoSource, Root, SingleRoot};
+pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 
 use crate::hash::blob_sha1;
 use anyhow::{Context, Result, bail};

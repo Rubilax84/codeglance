@@ -1,12 +1,12 @@
 //! Walks a tree-sitter tree of JavaScript or TypeScript (the TypeScript
 //! grammar extends the JavaScript one, so one walker reads both).
 
-use super::{Symbol, SymbolKind};
+use super::{Symbol, SymbolKind, state};
 use anyhow::{Context as _, Result};
 use tree_sitter::{Language, Node, Parser};
 
 const DEFAULT_EXPORT_NAME: &str = "default";
-const CONSTRUCTOR: &str = "constructor";
+pub(super) const CONSTRUCTOR: &str = "constructor";
 
 pub fn symbols(language: &Language, source: &str) -> Result<Vec<Symbol>> {
     let mut parser = Parser::new();
@@ -74,7 +74,7 @@ impl Walker<'_> {
         symbol.decorator = joined([context.decorators.clone(), self.decorators(node)].concat());
         symbol.children = children;
         if kind == SymbolKind::Class {
-            symbol.fields = self.fields(node);
+            state::count(&mut symbol, node, self.source);
         }
         self.symbols.push(symbol);
     }
@@ -117,7 +117,7 @@ impl Walker<'_> {
         let mut symbol = self.symbol(kind, name, statement, context);
         if kind == SymbolKind::Class {
             symbol.children = self.members(value);
-            symbol.fields = self.fields(value);
+            state::count(&mut symbol, value, self.source);
         }
         self.symbols.push(symbol);
     }
@@ -180,31 +180,6 @@ impl Walker<'_> {
         members
     }
 
-    /// The fields of a class body, the constructor's parameter properties
-    /// (`private readonly cart: Cart`) among them.
-    fn fields(&self, class: Node) -> usize {
-        let Some(body) = class.child_by_field_name("body") else {
-            return 0;
-        };
-        let declared = named_children(body)
-            .filter(|member| member.kind() == "public_field_definition")
-            .count();
-        let constructor = named_children(body).find(|member| {
-            member.kind() == "method_definition"
-                && member
-                    .child_by_field_name("name")
-                    .is_some_and(|name| self.text(name) == CONSTRUCTOR)
-        });
-        let properties = constructor
-            .and_then(|c| c.child_by_field_name("parameters"))
-            .map_or(0, |parameters| {
-                named_children(parameters)
-                    .filter(|parameter| is_property(*parameter))
-                    .count()
-            });
-        declared + properties
-    }
-
     fn symbol(&self, kind: SymbolKind, name: String, node: Node, context: &Enclosing) -> Symbol {
         let start_line = context.start_row.unwrap_or(node.start_position().row) + 1;
         let name_line = node
@@ -221,6 +196,7 @@ impl Walker<'_> {
             name_line,
             children: Vec::new(),
             fields: 0,
+            deps: 0,
         }
     }
 
@@ -247,7 +223,7 @@ impl Walker<'_> {
     }
 
     fn text(&self, node: Node) -> &str {
-        node.utf8_text(self.source).unwrap_or("")
+        text(node, self.source)
     }
 }
 
@@ -265,20 +241,15 @@ fn method_kind(member: Node, name: &str) -> SymbolKind {
     }
 }
 
-/// A constructor parameter that is a field too: `private cart: Cart`,
-/// `readonly cart: Cart`.
-fn is_property(parameter: Node) -> bool {
-    let mut cursor = parameter.walk();
-    parameter
-        .children(&mut cursor)
-        .any(|child| matches!(child.kind(), "accessibility_modifier" | "readonly"))
-}
-
 fn joined(decorators: Vec<String>) -> Option<String> {
     match decorators.is_empty() {
         true => None,
         false => Some(decorators.join(" ")),
     }
+}
+
+pub(super) fn text<'s>(node: Node, source: &'s [u8]) -> &'s str {
+    node.utf8_text(source).unwrap_or("")
 }
 
 pub(super) fn named_children(node: Node) -> impl Iterator<Item = Node> {

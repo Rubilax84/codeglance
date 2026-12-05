@@ -3,6 +3,7 @@
 mod languages;
 mod markdown;
 mod rust;
+mod state;
 mod syntax;
 
 pub use languages::{JavaScript, Tsx, TypeScript};
@@ -86,9 +87,14 @@ pub struct Symbol {
     pub name_line: Option<usize>,
     pub children: Vec<Symbol>,
     /// The named fields of a struct or a class: the state it keeps, which
-    /// a review weighs beside its methods.
+    /// a review weighs beside its methods. A class's injected dependencies
+    /// are counted apart, in `deps`, never here as well.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fields: usize,
+    /// The dependencies a class has injected: a field set by `inject(...)`,
+    /// a constructor parameter typed with a class. Always 0 in Rust.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub deps: usize,
 }
 
 fn is_zero(n: &usize) -> bool {

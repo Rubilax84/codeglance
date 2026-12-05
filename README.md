@@ -77,7 +77,8 @@ only their names, and the agent has to search for a tool before it can call
 it. Agents tend to skip that step and go straight to Read and Grep, so every
 codeglance tool is listed with `_meta: {"anthropic/alwaysLoad": true}` and
 comes in the prompt from the first turn, with no configuration. Other clients
-ignore the key.
+ignore the key. `review_diff` is the one left deferred: it is called once a
+review, not before every Read.
 
 ### Make subagents use it: the hook
 
@@ -240,6 +241,12 @@ apps/shop/src/cart.ts:40-44  method  orderAll  (in Cart)
 
 **search_code** `query`, optional `target` - code found by what it does,
 when the agent does not know a name (see [Semantic search](#semantic-search)).
+
+**review_diff** `ref` - the text of `codeglance review --diff <ref>`:
+each definition the change adds or rewrites with its uses and tests, and
+each type it grows measured whole (see [Review map](#review-map)). The ref
+is checked as `--diff`'s is; in a folder of repositories it refuses, as the
+command does.
 
 **board**, **note** `text`, **claim** `files`, optional `why` and
 `minutes`, **release** optional `files` - the board the agents in the
@@ -413,9 +420,14 @@ is clean as a diff can still add the twentieth method to a type that
 already does several jobs. A struct is counted with every `impl` of it,
 in whichever files they are (a trait's `impl` apart), a class with its
 members; fields are the named fields of a struct, or a class's fields and
-its constructor's parameter properties. Past 15 methods of its own or 10
-fields it is asked whether it still does one job, and every part is
-listed for a SOLID verdict that reads all of it:
+its constructor's parameter properties. A TypeScript class's injected
+dependencies are counted apart, as deps, each member once: a field set by
+`inject(...)`, and a constructor parameter, a property or not, typed with
+a class (a named type starting with an uppercase letter, `Api`,
+`Repository<User>`); they are shown after the fields when there are any
+(`2 fields, 7 deps`). Past 15 methods of its own, 10 fields or 6 deps it is
+asked whether it still does one job, and every part is listed for a SOLID
+verdict that reads all of it:
 
 ```
 Types it grows, whole: read every part before a SOLID verdict
@@ -427,6 +439,18 @@ Of two types of one name, the change grows the one whose file shares the
 most folders with the changed file, and each `impl` goes to the one
 nearest it. The files are those the uses pass already found naming the
 type, so the measure costs one outline lookup each.
+
+`--strict` makes the measure a gate for CI: stdout is the same, and when a
+type the change grows is past a limit the command exits with status 2 (1
+stays an error, such as a bad ref) and names each limit on a line of
+stderr:
+
+```
+src/ui/dashboard.rs: Dashboard has 47 methods, past 15
+```
+
+The same review is the MCP tool `review_diff`, so an agent gets it
+without thinking of the command.
 
 ## Recall: nothing lost after a compaction
 
@@ -696,6 +720,20 @@ codeglance took 8% of the 928 lookups (codeglance, grep, lsp)
 command, path or text from a transcript. Half a gigabyte of transcripts
 takes about half a second.
 
+`--config-dir <DIR>` counts every project's sessions in one Claude Code
+configuration directory instead (the one `CLAUDE_CONFIG_DIR` names),
+those written in the latest `--days N` (7 by default), subagents
+included. `--json` prints all the sessions together
+as one object, for a program to read, with or without `--config-dir`:
+
+```
+{"codeglance_by_tool":{"find_symbol":40,"map_file":30},"codeglance_calls":70,"grep_calls":120,"grep_in_bash_calls":95,"lsp_calls":0,"ranged_reads":41,"sessions":12,"subagents":5,"whole_file_reads":8}
+```
+
+`grep_calls` holds the Grep tool and greps in a shell, `grep_in_bash_calls`
+the second of them. Only the transcripts written in the window are opened;
+the rest cost a stat each.
+
 ## The cache
 
 An outline is kept under the git blob id of the content it was read from,
@@ -735,7 +773,9 @@ so every path goes through one guard:
   `.claude` (Claude Code's own, `~/.claude*`), judged after
   links are resolved. Without `--transcript`, `recall` and `stats` list
   only the folder of the project they run in, and in it only files, not
-  links. They keep a session's words in
+  links. `stats --config-dir` lists the project folders of that one
+  directory, which must be such a folder, and follows no link to a
+  project folder or a transcript. They keep a session's words in
   `~/.cache/codeglance/sessions/<session>/terms.cgs`, created 0700: the
   hashes of each entry's words with their counts, no text. A session's
   folder is removed 200 days after it was last written, past the half year
@@ -764,6 +804,16 @@ so every path goes through one guard:
   callers of a deleted function are for the build to find.
 - `review` measures a type's `impl` blocks at the top of a file, not
   inside an inline `mod`, and a tuple struct's fields are not counted.
+- `review` tells a TypeScript dependency by its type's name: a parameter
+  typed with an interface (`Options`) is counted as a dep, one typed with
+  a union (`Api | null`), a primitive or nothing is not, and a field set
+  in the constructor's body (`this.api = inject(Api)`) is not counted at
+  all. A JavaScript class's fields are not counted.
+- `review --strict` and `review_diff` use the built-in limits (15 methods,
+  10 fields, 6 deps); a repository cannot set its own yet.
+- `stats --config-dir` takes a session by when its transcript was last
+  written; a subagent's transcript is counted with its session, whenever
+  it was written.
 - A source file over 1 MiB is shown by its line count only.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined (fields are only counted); nor are Markdown's underlined

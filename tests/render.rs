@@ -16,6 +16,7 @@ fn function(name: &str, line: usize) -> Symbol {
         name_line: None,
         children: Vec::new(),
         fields: 0,
+        deps: 0,
     }
 }
 

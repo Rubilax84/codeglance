@@ -5,7 +5,8 @@
 //! them, so a new session finds what an earlier one did without being told
 //! which file that was.
 
-use anyhow::{Result, bail};
+use crate::transcript;
+use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -48,6 +49,34 @@ pub fn latest_transcripts(config: &Path, dir: &Path, limit: usize) -> Result<Vec
         dir.display(),
         projects.display()
     )
+}
+
+/// The transcripts of every project in `config` written since `since`,
+/// newest first. Neither a project folder nor a transcript that is a link
+/// is followed, so nothing outside `config` is read. The cost is one
+/// listing per project folder and one stat per transcript; none is opened
+/// here, and the caller opens only those in the window.
+pub fn transcripts_since(config: &Path, since: SystemTime) -> Result<Vec<PathBuf>> {
+    let config = std::fs::canonicalize(config)
+        .ok()
+        .filter(|dir| dir.is_dir())
+        .with_context(|| format!("{} is not a directory", config.display()))?;
+    ensure!(
+        transcript::is_config_dir(&config),
+        "{} is not a Claude Code configuration: its name starts with .claude",
+        config.display()
+    );
+    let Ok(projects) = std::fs::read_dir(config.join(PROJECTS_DIR)) else {
+        return Ok(Vec::new());
+    };
+    let mut found: Vec<(SystemTime, PathBuf)> = projects
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .flat_map(|entry| transcripts(&entry.path()))
+        .filter(|(written, _)| *written >= since)
+        .collect();
+    found.sort_by_key(|(written, _)| std::cmp::Reverse(*written));
+    Ok(found.into_iter().map(|(_, path)| path).collect())
 }
 
 /// `/Users/me/work/api` as `-Users-me-work-api`.

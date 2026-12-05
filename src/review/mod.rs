@@ -8,10 +8,12 @@
 
 mod changed;
 mod grown;
+mod limits;
 mod render;
 mod uses;
 
-pub use grown::{MANY_FIELDS, MANY_METHODS, Part, Shape};
+pub use grown::{Part, Shape};
+pub use limits::{Breach, MANY_DEPS, MANY_FIELDS, MANY_METHODS};
 pub use render::{FILES_SHOWN, LINES_SHOWN, ROWS_MAX};
 pub use uses::Place;
 
@@ -35,6 +37,13 @@ pub struct Row {
     pub tests: Vec<Place>,
 }
 
+/// A review as text, and each limit a type it grows is past.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    pub text: String,
+    pub breaches: Vec<Breach>,
+}
+
 pub struct Review {
     source: Box<dyn RepoSource>,
     outlines: Outlines,
@@ -52,8 +61,17 @@ impl Review {
     }
 
     pub fn review(&self, reference: &str) -> Result<String> {
+        Ok(self.verdict(reference)?.text)
+    }
+
+    /// The review, and the limits its grown types are past, from one
+    /// pass over the repository.
+    pub fn verdict(&self, reference: &str) -> Result<Verdict> {
         let (rows, shapes) = self.measure(reference)?;
-        Ok(render::review(&rows, &shapes, reference))
+        Ok(Verdict {
+            text: render::review(&rows, &shapes, reference),
+            breaches: shapes.iter().flat_map(limits::breaches).collect(),
+        })
     }
 
     /// One row per definition the change since `reference` touched, in

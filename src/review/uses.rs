@@ -136,6 +136,7 @@ mod tests {
             name_line: None,
             children,
             fields: 0,
+            deps: 0,
         }
     }
 

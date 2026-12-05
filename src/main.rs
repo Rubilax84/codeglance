@@ -7,7 +7,7 @@ use codeglance::embed::{self, ModelLocation, SETUP};
 use codeglance::hook;
 use codeglance::lexical::DiskTerms;
 use codeglance::recall::{self, Recall};
-use codeglance::repo::Root;
+use codeglance::repo::{ONE_REPOSITORY, Root};
 use codeglance::review::Review;
 use codeglance::search::Search;
 use codeglance::similar::{Changes, Similar};
@@ -16,7 +16,7 @@ use codeglance::{server, tools::Tools};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The shape of a repository for an AI coding agent: projects, file maps,
 /// outlines and definitions, read through git; and code found by what it does.
@@ -93,19 +93,41 @@ enum Command {
         /// The git ref the change is measured from: a branch, a tag, a commit.
         #[arg(long, value_name = "REF")]
         diff: String,
+        /// Exit with status 2 when a type the change grows is past a limit
+        /// (methods, fields, deps), each named on stderr: a gate for CI.
+        #[arg(long)]
+        strict: bool,
     },
     /// How the latest sessions of the project in the current directory (and
     /// their subagents) looked things up: codeglance, grep, a language
-    /// server, files read whole or by range. Only counts are printed.
+    /// server, files read whole or by range; with --config-dir, the sessions
+    /// of the latest days in that configuration. Only counts are printed.
     Stats {
         /// How many of the project's latest sessions to count.
         #[arg(
             long,
             value_name = "COUNT",
             default_value_t = recall::LATEST_SESSIONS,
+            conflicts_with = "config_dir",
             value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
         )]
         sessions: usize,
+        /// Count every project's sessions in this Claude Code configuration
+        /// directory (what CLAUDE_CONFIG_DIR names) instead.
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+        /// With --config-dir: the sessions written in this many latest days.
+        #[arg(
+            long,
+            value_name = "N",
+            default_value_t = STATS_DAYS,
+            requires = "config_dir",
+            value_parser = clap::builder::RangedU64ValueParser::<u64>::new().range(1..)
+        )]
+        days: u64,
+        /// All the sessions together as one JSON object.
+        #[arg(long)]
+        json: bool,
     },
     /// The board the agents in this repository share: who is here, which
     /// files are claimed, what was noted in the latest day.
@@ -179,6 +201,10 @@ enum Command {
     },
 }
 
+/// How many latest days `stats --config-dir` counts when not told.
+const STATS_DAYS: u64 = 7;
+const SECONDS_A_DAY: u64 = 24 * 60 * 60;
+
 /// The name the command line writes on the board under when none is given.
 const CLI_SEAT: &str = "cli";
 
@@ -207,7 +233,12 @@ fn main() {
             *sessions,
             *limit,
         ),
-        Command::Stats { sessions } => stats(&cli, *sessions),
+        Command::Stats {
+            sessions,
+            config_dir,
+            days,
+            json,
+        } => stats(&cli, *sessions, config_dir.as_deref(), *days, *json),
         _ => run(cli),
     };
     if let Err(error) = result {
@@ -268,11 +299,30 @@ fn recall(
     Ok(())
 }
 
-fn stats(cli: &Cli, sessions: usize) -> Result<()> {
-    println!(
-        "{}",
-        codeglance::stats::report(&latest_sessions(cli, sessions)?)
-    );
+/// The latest `sessions` of the project, or with `config_dir` every
+/// session written there in the latest `days`; as text, or as JSON.
+fn stats(
+    cli: &Cli,
+    sessions: usize,
+    config_dir: Option<&std::path::Path>,
+    days: u64,
+    json: bool,
+) -> Result<()> {
+    let paths = match config_dir {
+        Some(config) => {
+            let window = Duration::from_secs(days.saturating_mul(SECONDS_A_DAY));
+            let since = SystemTime::now()
+                .checked_sub(window)
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            recall::project::transcripts_since(config, since)?
+        }
+        None => latest_sessions(cli, sessions)?,
+    };
+    let report = match json {
+        true => codeglance::stats::report_json(&paths),
+        false => codeglance::stats::report(&paths),
+    };
+    println!("{report}");
     Ok(())
 }
 
@@ -291,10 +341,6 @@ fn latest_sessions(cli: &Cli, sessions: usize) -> Result<Vec<PathBuf>> {
 const NO_CONFIG: &str =
     "no Claude Code configuration: set CLAUDE_CONFIG_DIR or HOME, or pass --transcript";
 
-/// `similar` and `review` read one repository's changes, and a folder has several.
-const ONE_REPOSITORY: &str =
-    "this reads the changes of one repository: run it inside the repository";
-
 fn run(cli: Cli) -> Result<()> {
     let start = match cli.repo {
         Some(dir) => dir,
@@ -305,7 +351,7 @@ fn run(cli: Cli) -> Result<()> {
         // An agent started outside every repository still gets its tools,
         // and each of them says why it has nothing to answer.
         (Err(_), Command::Serve) => {
-            return block_on(server::serve(Tools::nowhere(start), None, None));
+            return block_on(server::serve(Tools::nowhere(start), None, None, None));
         }
         (Err(error), _) => return Err(error),
     };
@@ -317,10 +363,14 @@ fn run(cli: Cli) -> Result<()> {
             FileCache::new(root.dir()).prune(PRUNE_AGE);
             DiskVectors::new(root.dir()).prune(PRUNE_AGE);
             DiskTerms::new(root.dir()).prune(PRUNE_AGE);
+            let review = root
+                .repository()
+                .map(|repository| Review::standard(repository.to_path_buf()));
             return block_on(server::serve(
                 Tools::standard(&root),
                 search(),
                 Some(root.dir()),
+                review,
             ));
         }
         Command::Hook | Command::Recall { .. } | Command::Stats { .. } => {
@@ -339,10 +389,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Search { query, target } => {
             search().context(SETUP)?.search(&query, target.as_deref())?
         }
-        Command::Review { diff } => {
-            let repository = root.repository().context(ONE_REPOSITORY)?;
-            Review::standard(repository.to_path_buf()).review(&diff)?
-        }
+        Command::Review { diff, strict } => return review(&root, &diff, strict),
         Command::Board { name } => seat(&root, &name)?.look(board::now()),
         Command::Note { text, name } => seat(&root, &name)?.note(&text, board::now())?,
         Command::Claim {
@@ -363,6 +410,26 @@ fn run(cli: Cli) -> Result<()> {
         }
     };
     println!("{answer}");
+    Ok(())
+}
+
+/// `review --strict` exits with this when a type the change grows is past
+/// a limit; 1 stays an error, so a gate tells the two apart.
+const PAST_A_LIMIT: i32 = 2;
+
+/// The review on stdout; with `strict`, each limit a grown type is past on
+/// stderr, and the exit status says so.
+fn review(root: &Root, reference: &str, strict: bool) -> Result<()> {
+    let repository = root.repository().context(ONE_REPOSITORY)?;
+    let verdict = Review::standard(repository.to_path_buf()).verdict(reference)?;
+    println!("{}", verdict.text);
+    if strict && !verdict.breaches.is_empty() {
+        for breach in &verdict.breaches {
+            eprintln!("{breach}");
+        }
+        std::io::stdout().flush()?;
+        std::process::exit(PAST_A_LIMIT);
+    }
     Ok(())
 }
 

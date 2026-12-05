@@ -582,3 +582,99 @@ fn the_parts_of_a_grown_type_are_listed_by_file_and_the_rest_counted() {
         ]
     );
 }
+
+/// A TypeScript class with `deps` constructor dependencies, one of its
+/// methods changed: its line of "Types it grows".
+fn injected(deps: usize) -> String {
+    let repo = TempRepo::new();
+    let parameters: Vec<String> = (0..deps).map(|n| format!("d{n}: D{n}")).collect();
+    let class = |body: &str| {
+        format!(
+            "export class Svc {{\n  constructor({}) {{}}\n  run() {{ {body} }}\n}}\n",
+            parameters.join(", ")
+        )
+    };
+    repo.write("svc.ts", &class("")).commit();
+    repo.write("svc.ts", &class("return 1;"));
+    let text = review(&repo).review("HEAD").unwrap();
+    text.lines()
+        .find(|line| line.starts_with("  Svc  class"))
+        .unwrap_or_else(|| panic!("{text}"))
+        .to_owned()
+}
+
+/// A class's injected dependencies are shown after its fields, only when
+/// it has some, and past `MANY_DEPS` it is asked whether it does one job.
+#[test]
+fn a_grown_class_shows_its_deps_and_is_asked_past_the_limit() {
+    use codeglance::review::MANY_DEPS;
+    assert_eq!(
+        injected(0),
+        "  Svc  class  0 fields, 2 methods, 4 lines in 1 file"
+    );
+    assert_eq!(
+        injected(MANY_DEPS),
+        format!("  Svc  class  0 fields, {MANY_DEPS} deps, 2 methods, 4 lines in 1 file")
+    );
+    assert_eq!(
+        injected(MANY_DEPS + 1),
+        format!(
+            "  Svc  class  0 fields, {} deps, 2 methods, 4 lines in 1 file  \
+             past {MANY_DEPS} deps: one job still?",
+            MANY_DEPS + 1
+        )
+    );
+}
+
+/// `review --strict`'s verdict: each limit a grown type is past, none at
+/// the limits, the text the same as the review's.
+#[test]
+fn the_verdict_names_each_limit_a_grown_type_is_past() {
+    use codeglance::review::{Breach, MANY_FIELDS, MANY_METHODS};
+    let verdict = |methods: usize, fields: usize| {
+        let repo = TempRepo::new();
+        let fields: String = (0..fields).map(|n| format!("    f{n}: u32,\n")).collect();
+        let methods: String = (0..methods)
+            .map(|n| format!("    fn m{n}(&self) {{}}\n"))
+            .collect();
+        repo.write("big.rs", &format!("pub struct Big {{\n{fields}}}\n"))
+            .write("big_impl.rs", &format!("impl Big {{\n{methods}}}\n"))
+            .commit();
+        repo.write(
+            "big_impl.rs",
+            &format!("impl Big {{\n{methods}    fn added(&self) {{}}\n}}\n"),
+        );
+        let review = review(&repo);
+        let verdict = review.verdict("HEAD").unwrap();
+        assert_eq!(verdict.text, review.review("HEAD").unwrap());
+        verdict.breaches
+    };
+    assert_eq!(verdict(MANY_METHODS - 1, MANY_FIELDS), []);
+    let past = verdict(MANY_METHODS, MANY_FIELDS + 1);
+    assert_eq!(
+        past,
+        [
+            Breach {
+                name: "Big".into(),
+                path: "big.rs".into(),
+                what: "methods",
+                has: MANY_METHODS + 1,
+                most: MANY_METHODS,
+            },
+            Breach {
+                name: "Big".into(),
+                path: "big.rs".into(),
+                what: "fields",
+                has: MANY_FIELDS + 1,
+                most: MANY_FIELDS,
+            },
+        ]
+    );
+    assert_eq!(
+        past[0].to_string(),
+        format!(
+            "big.rs: Big has {} methods, past {MANY_METHODS}",
+            MANY_METHODS + 1
+        )
+    );
+}

@@ -279,6 +279,74 @@ fn review_maps_a_change_of_one_repository_and_leaves_documents_out() {
     );
 }
 
+/// `review --strict` in a repository where `class.ts` grew from the given
+/// methods and deps: its exit code, stdout and stderr; and stdout without
+/// `--strict`, whose exit code is always 0.
+fn strict(methods: usize, deps: usize, fields: usize) -> (Option<i32>, String, String, String) {
+    let repo = TempRepo::new();
+    let parameters: Vec<String> = (0..deps).map(|n| format!("d{n}: D{n}")).collect();
+    let fields: String = (0..fields).map(|n| format!("  f{n} = {n};\n")).collect();
+    let methods: String = (0..methods).map(|n| format!("  m{n}() {{}}\n")).collect();
+    let class = |body: &str| {
+        format!(
+            "export class Big {{\n{fields}  constructor({}) {{ {body} }}\n{methods}}}\n",
+            parameters.join(", ")
+        )
+    };
+    repo.write("class.ts", &class("")).commit();
+    repo.write("class.ts", &class("return;"));
+    let review = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(["review", "--diff", "HEAD"])
+            .args(args)
+            .current_dir(repo.root())
+            .output()
+            .unwrap()
+    };
+    let plain = review(&[]);
+    assert!(plain.status.success(), "without --strict, always 0");
+    let out = review(&["--strict"]);
+    (
+        out.status.code(),
+        stdout(&out),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        stdout(&plain),
+    )
+}
+
+/// At the limits `--strict` exits 0 and says nothing on stderr; past one
+/// it exits 2 and names each limit on a line of its own; stdout is the
+/// review either way.
+#[test]
+fn review_strict_exits_non_zero_past_a_limit_and_names_it() {
+    use codeglance::review::{MANY_DEPS, MANY_FIELDS, MANY_METHODS};
+    // The constructor is a method too.
+    let (code, out, err, plain) = strict(MANY_METHODS - 1, MANY_DEPS, MANY_FIELDS);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
+    assert_eq!(out, plain);
+    let (code, out, err, plain) = strict(MANY_METHODS, MANY_DEPS, MANY_FIELDS);
+    assert_eq!(code, Some(2));
+    assert_eq!(
+        err,
+        format!(
+            "class.ts: Big has {} methods, past {MANY_METHODS}\n",
+            MANY_METHODS + 1
+        )
+    );
+    assert_eq!(out, plain, "stdout unchanged");
+    let (code, _, err, _) = strict(0, MANY_DEPS + 1, MANY_FIELDS + 1);
+    assert_eq!(code, Some(2));
+    assert_eq!(
+        err,
+        format!(
+            "class.ts: Big has {} fields, past {MANY_FIELDS}\n\
+             class.ts: Big has {} deps, past {MANY_DEPS}\n",
+            MANY_FIELDS + 1,
+            MANY_DEPS + 1
+        )
+    );
+}
+
 #[test]
 fn the_board_commands_write_under_a_name_and_refuse_a_bad_one_or_no_home() {
     let repo = TempRepo::new();

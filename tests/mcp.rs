@@ -236,7 +236,8 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
             "map_project",
             "note",
             "read_symbol",
-            "release"
+            "release",
+            "review_diff"
         ]
     );
     let schema = list["result"]["tools"]
@@ -322,15 +323,62 @@ fn without_a_model_search_code_is_not_listed() {
     client.finish();
 }
 
-/// A deferred tool waits behind tool search, a step agents skip.
+/// A deferred tool waits behind tool search, a step agents skip; only
+/// review_diff, called once a review and not before every Read, waits.
 #[test]
-fn every_tool_is_listed_as_always_loaded() {
+fn every_tool_but_review_diff_is_listed_as_always_loaded() {
     let repo = TempRepo::new();
     repo.write("a.ts", "export function a() {}\n").commit();
     let mut client = Client::start(&repo);
     client.initialize();
-    assert_eq!(client.always_loaded(2), client.tool_names(3));
+    let mut deferred = client.tool_names(3);
+    deferred.retain(|tool| !client.always_loaded(2).contains(tool));
+    assert_eq!(deferred, ["review_diff"]);
     assert_eq!(client.always_loaded(4).len(), 9);
+    client.finish();
+}
+
+/// review_diff answers what `review --diff` prints, refuses a ref git
+/// would read as an option, and a folder of repositories.
+#[test]
+fn review_diff_answers_a_change_as_the_command_does() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n")
+        .write("b.ts", "a();\n")
+        .commit();
+    repo.write("a.ts", "export function a() { return 1; }\n");
+    let command = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["review", "--diff", "HEAD"])
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&command.stdout);
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let (failed, text) = client.call(2, "review_diff", json!({"ref": "HEAD"}));
+    assert!(!failed, "{text}");
+    assert!(text.starts_with("a.ts\n  1-1  function  a\n"), "{text}");
+    assert_eq!(text, printed.trim_end());
+    for (id, bad) in (3..).zip(["--output=x", "", "no-such-ref"]) {
+        let (failed, said) = client.call(id, "review_diff", json!({"ref": bad}));
+        assert!(failed, "{bad}: {said}");
+        assert!(said.contains("is not a"), "{bad}: {said}");
+    }
+    assert!(!repo.root().join("x").exists(), "no option reached git");
+    client.finish();
+
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::rename(repo.root(), folder.path().join("a")).unwrap();
+    let mut client = Client::outside(folder.path());
+    client.initialize();
+    assert!(client.tool_names(2).contains(&"review_diff".to_owned()));
+    assert_eq!(
+        client.call(3, "review_diff", json!({"ref": "HEAD"})),
+        (
+            true,
+            "this reads the changes of one repository: run it inside the repository".into()
+        )
+    );
     client.finish();
 }
 
@@ -359,12 +407,12 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
             "note",
             "read_symbol",
             "release",
+            "review_diff",
             "search_code"
         ]
     );
-    assert_eq!(
-        client.always_loaded(6),
-        client.tool_names(7),
+    assert!(
+        client.always_loaded(6).contains(&"search_code".to_owned()),
         "search_code too"
     );
     let (failed, text) = client.call(3, "search_code", json!({"query": "a"}));
@@ -480,7 +528,8 @@ fn outside_every_repository_the_tools_say_where_they_stand() {
             "list_projects",
             "map_file",
             "map_project",
-            "read_symbol"
+            "read_symbol",
+            "review_diff"
         ],
         "no search and no board without a repository"
     );
@@ -504,6 +553,11 @@ fn outside_every_repository_the_tools_say_where_they_stand() {
             "{tool}"
         );
     }
+    let (failed, said) = client.call(8, "review_diff", json!({"ref": "HEAD"}));
+    assert!(
+        failed && said.contains("run it inside the repository"),
+        "{said}"
+    );
     client.finish();
     let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
     assert!(leftovers.is_empty(), "nothing kept there: {leftovers:?}");

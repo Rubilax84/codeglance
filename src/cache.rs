@@ -10,9 +10,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// Raised whenever what an entry holds changes shape or meaning.
-pub const FORMAT_VERSION: &str = "v4";
+pub const FORMAT_VERSION: &str = "v5";
 /// The folders of the formats before it: never read again, removed whole.
-pub const OLDER_FORMATS: &[&str] = &["v1", "v2", "v3"];
+pub const OLDER_FORMATS: &[&str] = &["v1", "v2", "v3", "v4"];
 /// The release that outlined an entry: another release's outliners may read
 /// the same source otherwise, so its entries are outlined again.
 const OUTLINED_BY: &str = env!("CARGO_PKG_VERSION");

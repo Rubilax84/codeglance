@@ -1,0 +1,27 @@
+//! The counts as one JSON object, for a program to read: every session
+//! together, under field names that stay as they are.
+
+use super::{Counts, Session};
+use serde_json::json;
+
+/// `codeglance_by_tool` is by MCP tool or `cli <subcommand>`;
+/// `grep_calls` holds the Grep tool and greps in a shell together, and
+/// `grep_in_bash_calls` those in a shell of them.
+pub fn report(sessions: &[Session]) -> String {
+    let mut all = Counts::default();
+    for session in sessions {
+        all.merge(&session.counts);
+    }
+    json!({
+        "sessions": sessions.len(),
+        "subagents": sessions.iter().map(|s| s.subagents).sum::<usize>(),
+        "codeglance_calls": all.codeglance_total(),
+        "codeglance_by_tool": all.codeglance,
+        "grep_calls": all.greps(),
+        "grep_in_bash_calls": all.grep_in_bash,
+        "lsp_calls": all.lsp,
+        "whole_file_reads": all.read_whole,
+        "ranged_reads": all.read_range,
+    })
+    .to_string()
+}

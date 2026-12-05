@@ -3,8 +3,10 @@
 //! model reads, never a crash of the server.
 
 mod board;
+mod review;
 
 use crate::board::{Board, Callers, Seat, Seats};
+use crate::review::Review;
 use crate::search::Search;
 use crate::tools::Tools;
 use anyhow::{Result, anyhow};
@@ -80,14 +82,23 @@ pub struct Server {
     /// The seats at the repository's board of the session and of its
     /// subagents; none without a home.
     seats: Option<Arc<Seats>>,
+    /// The review of the repository served; none for a folder of them, or
+    /// outside every repository.
+    review: Option<Arc<Review>>,
     tool_router: ToolRouter<Self>,
 }
 
 #[tool_router]
 impl Server {
     /// Without `search` the search_code tool is not listed at all, nor
-    /// the board's tools without `seats`.
-    pub fn new(tools: Tools, search: Option<Search>, seats: Option<Seats>) -> Self {
+    /// the board's tools without `seats`. review_diff is always listed,
+    /// and refuses without `review`.
+    pub fn new(
+        tools: Tools,
+        search: Option<Search>,
+        seats: Option<Seats>,
+        review: Option<Review>,
+    ) -> Self {
         let mut tool_router = Self::tool_router();
         if search.is_none() {
             tool_router.remove_route(SEARCH_TOOL);
@@ -98,10 +109,12 @@ impl Server {
         for route in tool_router.map.values_mut() {
             mark_always_loaded(&mut route.attr);
         }
+        tool_router.merge(Self::review_router());
         Server {
             tools: Arc::new(tools),
             search: search.map(Arc::new),
             seats: seats.map(Arc::new),
+            review: review.map(Arc::new),
             tool_router,
         }
     }
@@ -174,7 +187,8 @@ impl ServerHandler for Server {
     }
 }
 
-/// Every tool is small and meant to be called before Read and Grep, so none is worth deferring.
+/// Every tool but review_diff is small and meant to be called before Read and Grep, so none of
+/// them is worth deferring.
 fn mark_always_loaded(tool: &mut Tool) {
     tool.meta
         .get_or_insert_with(MetaObject::new)
@@ -191,7 +205,12 @@ fn reply(answer: Result<String>) -> CallToolResult {
 /// Serves until the client closes stdin. The seat at the board of `root`
 /// is named after the client once it has said who it is, and leaves the
 /// board when the server ends; without a root there is no board to sit at.
-pub async fn serve(tools: Tools, search: Option<Search>, root: Option<&Path>) -> Result<()> {
+pub async fn serve(
+    tools: Tools,
+    search: Option<Search>,
+    root: Option<&Path>,
+    review: Option<Review>,
+) -> Result<()> {
     let seats = root.zip(Board::boards_dir()).map(|(root, boards)| {
         let board = Board::new(&boards, root);
         let callers = Callers::of(&board);
@@ -200,7 +219,7 @@ pub async fn serve(tools: Tools, search: Option<Search>, root: Option<&Path>) ->
             callers,
         )
     });
-    let server = Server::new(tools, search, seats);
+    let server = Server::new(tools, search, seats, review);
     let seats = server.seats.clone();
     let service = server.serve(stdio()).await?;
     if let Some(seats) = seats {

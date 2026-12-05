@@ -7,6 +7,11 @@ use super::{Folder, Repo, git};
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
+/// Why a command or tool that reads one repository's changes refuses a
+/// folder of them.
+pub const ONE_REPOSITORY: &str =
+    "this reads the changes of one repository: run it inside the repository";
+
 pub trait RepoSource: Send + Sync {
     /// A fresh snapshot, so an edit made a second ago is seen.
     fn scan(&self) -> Result<Repo>;

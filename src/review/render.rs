@@ -2,7 +2,7 @@
 //! file once, each changed definition under it, then where it is used and
 //! tested, each file of those once with its lines.
 
-use super::grown::{MANY_FIELDS, MANY_METHODS};
+use super::limits::breaches;
 use super::{Place, Row, Shape};
 use std::collections::BTreeMap;
 
@@ -66,8 +66,12 @@ fn grown(shapes: &[Shape]) -> Vec<String> {
             0 => String::new(),
             n => format!(", {n} trait impls"),
         };
+        let deps = match shape.deps {
+            0 => String::new(),
+            n => format!(", {n} deps"),
+        };
         lines.push(format!(
-            "{INDENT}{}  {}  {} fields, {} methods{traits}, {} lines in {}{}",
+            "{INDENT}{}  {}  {} fields{deps}, {} methods{traits}, {} lines in {}{}",
             shape.name,
             shape.kind.label(),
             shape.fields,
@@ -88,15 +92,12 @@ fn files(n: usize) -> String {
     }
 }
 
-/// `  past 15 methods: one job still?`, or nothing.
+/// `  past 15 methods and 6 deps: one job still?`, or nothing.
 fn crowded(shape: &Shape) -> String {
-    let mut past = Vec::new();
-    if shape.methods() > MANY_METHODS {
-        past.push(format!("{MANY_METHODS} methods"));
-    }
-    if shape.fields > MANY_FIELDS {
-        past.push(format!("{MANY_FIELDS} fields"));
-    }
+    let past: Vec<String> = breaches(shape)
+        .iter()
+        .map(|breach| format!("{} {}", breach.most, breach.what))
+        .collect();
     match past.is_empty() {
         true => String::new(),
         false => format!("  past {}: one job still?", past.join(" and ")),

@@ -6,6 +6,7 @@
 //! are printed, never what a session said.
 
 mod call;
+mod json;
 mod render;
 
 pub use call::{Call, classify};
@@ -84,8 +85,16 @@ pub struct Session {
 
 /// The counts of `paths`, newest first as given, and all of them.
 pub fn report(paths: &[PathBuf]) -> String {
-    let sessions: Vec<Session> = paths.iter().filter_map(|path| session(path)).collect();
-    render::report(&sessions)
+    render::report(&sessions(paths))
+}
+
+/// The counts of `paths` all together, as one JSON object.
+pub fn report_json(paths: &[PathBuf]) -> String {
+    json::report(&sessions(paths))
+}
+
+fn sessions(paths: &[PathBuf]) -> Vec<Session> {
+    paths.iter().filter_map(|path| session(path)).collect()
 }
 
 /// A file that is no transcript is no session.

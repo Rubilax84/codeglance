@@ -175,10 +175,13 @@ pub fn allowed(path: &Path) -> Result<PathBuf> {
 }
 
 fn in_config_dir(projects: &Path) -> bool {
-    match projects
-        .parent()
-        .and_then(|dir| dir.components().next_back())
-    {
+    projects.parent().is_some_and(is_config_dir)
+}
+
+/// A Claude Code configuration directory, by its name: `.claude`,
+/// `.claude-work`.
+pub fn is_config_dir(dir: &Path) -> bool {
+    match dir.components().next_back() {
         Some(Component::Normal(name)) => name.to_string_lossy().starts_with(CONFIG_DIR_PREFIX),
         _ => false,
     }

@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- **`review_diff`, the review as an MCP tool.** The same text as
+  `codeglance review --diff <ref>`, cut at the same limits, the ref checked
+  the same way; in a folder of repositories it refuses, as the command
+  does. An agent reaches it without going through Bash, so "Types it
+  grows" comes with every review it asks for. It is the one tool not
+  marked always-loaded: it is called once a review, not before every Read.
+- **`review --diff <ref> --strict` is a gate.** When a type the change
+  grows is past a limit it exits with status 2 and names each type and
+  limit on a line of stderr; stdout is unchanged, and without `--strict`
+  the exit status stays 0.
+- **A TypeScript class's injected dependencies are counted apart from its
+  fields.** A field set by `inject(...)` and a constructor parameter typed
+  with a class are deps; the review shows them after the fields
+  (`2 fields, 7 deps`) and asks past 6, and `--strict` counts them too.
+  Each member is counted once, so fields go down by as many (cache format
+  `v5`).
+- **`stats --config-dir <DIR> --days <N> --json`.** Counts every
+  project's sessions in one Claude Code configuration directory written in
+  the latest N days (7 by default), subagents included, and prints them
+  together as one JSON object with fixed field names. `--json` works for a
+  project's latest sessions too; without the new flags `stats` is as it
+  was.
+
 ## 0.2.6 - 2026-12-05
 
 - **`review --diff` measures each type the change grows, whole.** A
