@@ -1,5 +1,7 @@
 use codeglance::recall::render::SHOW_CHARS;
-use codeglance::recall::{Recall, SESSIONS_DIR, Session as Transcript, drop_older_formats, prune};
+use codeglance::recall::{
+    Recall, SESSIONS_DIR, Session as Transcript, drop_older_formats, prune, trim,
+};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -523,4 +525,52 @@ fn a_russian_word_is_found_in_another_of_its_forms() {
         .search(&session.file, "сколько хранить транскриптов", 10)
         .unwrap();
     assert_eq!(numbers(&answer), ["#1"], "{answer}");
+}
+
+/// Past the cap the folders written longest ago go, however young, until
+/// the rest fit; under it nothing goes.
+#[test]
+fn the_sessions_folders_are_kept_within_their_cap_oldest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, days) in [("oldest", 9), ("older", 5), ("newest", 1)] {
+        let session = dir.path().join(name);
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::write(session.join("terms.cgs"), vec![b'w'; 100]).unwrap();
+        age(&session.join("terms.cgs"), days);
+        age(&session, days);
+    }
+    assert_eq!(trim(dir.path(), 300), 0, "all three fit");
+    assert_eq!(trim(dir.path(), 150), 2);
+    assert!(!dir.path().join("oldest").exists());
+    assert!(!dir.path().join("older").exists());
+    assert!(dir.path().join("newest/terms.cgs").exists());
+    assert_eq!(trim(&dir.path().join("missing"), 0), 0);
+}
+
+/// A server's start tidies the sessions' folders as a compaction does: one
+/// past the age goes, and so does what older versions left.
+#[test]
+fn a_server_start_tidies_the_sessions_folders() {
+    let home = tempfile::tempdir().unwrap();
+    let sessions = home.path().join(SESSIONS_DIR);
+    let old = sessions.join("old");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("terms.cgs"), "words").unwrap();
+    age(&old.join("terms.cgs"), 400);
+    age(&old, 400);
+    let live = sessions.join("live");
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::write(live.join("model-768.vec"), "old format").unwrap();
+    let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .arg("serve")
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let _ = server.wait();
+    assert!(!old.exists(), "past the age");
+    assert!(live.exists() && !live.join("model-768.vec").exists());
 }

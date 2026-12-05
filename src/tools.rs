@@ -87,7 +87,7 @@ impl Tools {
     ) -> Result<Option<String>> {
         let name = asked(name)?;
         let repo = self.scan()?;
-        if self.holds_other_code(&repo, target)? {
+        if self.holds_other_code(&repo, target, kinds)? {
             return Ok(None);
         }
         let exact: Vec<Definition> = self
@@ -126,30 +126,35 @@ impl Tools {
         Ok(render::bodies(&bodies, total))
     }
 
-    /// Every definition whose name starts with `name`, from the outlines of
-    /// the code files, through the same cache; a document is not opened.
     /// Whether `target` holds source in a language the tools do not
-    /// outline, whose definitions only a grep would find.
-    fn holds_other_code(&self, repo: &Repo, target: Option<&str>) -> Result<bool> {
-        Ok(scope::paths(repo, target)?
-            .iter()
-            .any(|path| !self.outlines.defines(path) && outline::is_other_code(path)))
+    /// outline, whose definitions of one of `kinds` only a grep would find.
+    fn holds_other_code(
+        &self,
+        repo: &Repo,
+        target: Option<&str>,
+        kinds: &[SymbolKind],
+    ) -> Result<bool> {
+        Ok(scope::paths(repo, target)?.iter().any(|path| {
+            !self.outlines.defines(path) && outline::other_code_may_define(path, kinds)
+        }))
     }
 
+    /// Every definition whose name starts with `name`, from the outlines of
+    /// the code files, through the same cache; a document is not opened.
     fn definitions(
         &self,
         repo: &Repo,
         name: &str,
         target: Option<&str>,
     ) -> Result<Vec<Definition>> {
-        let mut found = Vec::new();
-        for path in scope::paths(repo, target)? {
-            if self.outlines.defines(&path) {
-                let outline = self.outlines.of(repo, &path)?;
-                found.extend(find::matches(name, &path, &outline.symbols));
-            }
-        }
-        Ok(found)
+        let code: Vec<String> = scope::paths(repo, target)?
+            .into_iter()
+            .filter(|path| self.outlines.defines(path))
+            .collect();
+        let found = self.outlines.each(repo, &code, |path, outline| {
+            find::matches(name, path, &outline.symbols)
+        })?;
+        Ok(found.into_iter().flatten().collect())
     }
 
     fn scan(&self) -> Result<Repo> {

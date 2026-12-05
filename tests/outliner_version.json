@@ -1,0 +1,488 @@
+{
+  "version": "outliners-1",
+  "outlines": {
+    "bundle.ts": {
+      "parsed_as": "large",
+      "lines": 55189,
+      "symbols": []
+    },
+    "image.ts": {
+      "parsed_as": "binary",
+      "lines": 0,
+      "symbols": []
+    },
+    "notes.txt": {
+      "parsed_as": "text",
+      "lines": 3,
+      "symbols": []
+    },
+    "sample.js": {
+      "parsed_as": "javascript",
+      "lines": 10,
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "Store",
+          "exported": true,
+          "decorator": null,
+          "start_line": 1,
+          "end_line": 6,
+          "children": [
+            {
+              "kind": "constructor",
+              "name": "constructor",
+              "exported": false,
+              "decorator": null,
+              "start_line": 2,
+              "end_line": 2,
+              "children": []
+            },
+            {
+              "kind": "getter",
+              "name": "all",
+              "exported": false,
+              "decorator": null,
+              "start_line": 3,
+              "end_line": 3,
+              "children": []
+            },
+            {
+              "kind": "method",
+              "name": "add",
+              "exported": false,
+              "decorator": null,
+              "start_line": 4,
+              "end_line": 4,
+              "children": []
+            },
+            {
+              "kind": "method",
+              "name": "of",
+              "exported": false,
+              "decorator": null,
+              "start_line": 5,
+              "end_line": 5,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "function",
+          "name": "load",
+          "exported": true,
+          "decorator": null,
+          "start_line": 7,
+          "end_line": 7,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "save",
+          "exported": true,
+          "decorator": null,
+          "start_line": 8,
+          "end_line": 8,
+          "children": []
+        },
+        {
+          "kind": "function",
+          "name": "numbers",
+          "exported": false,
+          "decorator": null,
+          "start_line": 9,
+          "end_line": 9,
+          "children": []
+        }
+      ]
+    },
+    "sample.md": {
+      "parsed_as": "markdown",
+      "lines": 13,
+      "symbols": [
+        {
+          "kind": "section",
+          "name": "Title",
+          "exported": false,
+          "decorator": null,
+          "start_line": 1,
+          "end_line": 13,
+          "children": [
+            {
+              "kind": "section",
+              "name": "Steps",
+              "exported": false,
+              "decorator": null,
+              "start_line": 5,
+              "end_line": 13,
+              "children": [
+                {
+                  "kind": "item",
+                  "name": "1. First step",
+                  "exported": false,
+                  "decorator": null,
+                  "start_line": 7,
+                  "end_line": 8,
+                  "children": []
+                },
+                {
+                  "kind": "section",
+                  "name": "Deep",
+                  "exported": false,
+                  "decorator": null,
+                  "start_line": 11,
+                  "end_line": 13,
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "sample.rs": {
+      "parsed_as": "rust",
+      "lines": 20,
+      "symbols": [
+        {
+          "kind": "module",
+          "name": "net",
+          "exported": true,
+          "decorator": null,
+          "start_line": 1,
+          "end_line": 3,
+          "children": [
+            {
+              "kind": "function",
+              "name": "ping",
+              "exported": true,
+              "decorator": null,
+              "start_line": 2,
+              "end_line": 2,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Cart",
+          "exported": true,
+          "decorator": null,
+          "start_line": 4,
+          "end_line": 4,
+          "children": [],
+          "fields": 1
+        },
+        {
+          "kind": "enum",
+          "name": "Color",
+          "exported": true,
+          "decorator": null,
+          "start_line": 5,
+          "end_line": 5,
+          "children": []
+        },
+        {
+          "kind": "trait",
+          "name": "Total",
+          "exported": true,
+          "decorator": null,
+          "start_line": 6,
+          "end_line": 6,
+          "children": [
+            {
+              "kind": "method",
+              "name": "total",
+              "exported": false,
+              "decorator": null,
+              "start_line": 6,
+              "end_line": 6,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "impl",
+          "name": "Total for Cart",
+          "exported": false,
+          "decorator": null,
+          "start_line": 7,
+          "end_line": 7,
+          "children": [
+            {
+              "kind": "method",
+              "name": "total",
+              "exported": false,
+              "decorator": null,
+              "start_line": 7,
+              "end_line": 7,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "impl",
+          "name": "Cart",
+          "exported": false,
+          "decorator": null,
+          "start_line": 8,
+          "end_line": 11,
+          "children": [
+            {
+              "kind": "method",
+              "name": "new",
+              "exported": true,
+              "decorator": null,
+              "start_line": 9,
+              "end_line": 9,
+              "children": []
+            },
+            {
+              "kind": "const",
+              "name": "MAX",
+              "exported": false,
+              "decorator": null,
+              "start_line": 10,
+              "end_line": 10,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "type",
+          "name": "Id",
+          "exported": true,
+          "decorator": null,
+          "start_line": 12,
+          "end_line": 12,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "LIMIT",
+          "exported": true,
+          "decorator": null,
+          "start_line": 13,
+          "end_line": 13,
+          "children": []
+        },
+        {
+          "kind": "static",
+          "name": "NAME",
+          "exported": false,
+          "decorator": null,
+          "start_line": 14,
+          "end_line": 14,
+          "children": []
+        },
+        {
+          "kind": "macro",
+          "name": "twice",
+          "exported": false,
+          "decorator": null,
+          "start_line": 15,
+          "end_line": 15,
+          "children": []
+        },
+        {
+          "kind": "module",
+          "name": "tests",
+          "exported": false,
+          "decorator": "#[cfg(test)]",
+          "start_line": 16,
+          "end_line": 20,
+          "name_line": 17,
+          "children": [
+            {
+              "kind": "function",
+              "name": "works",
+              "exported": false,
+              "decorator": "#[test]",
+              "start_line": 18,
+              "end_line": 19,
+              "name_line": 19,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    "sample.ts": {
+      "parsed_as": "typescript",
+      "lines": 21,
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "Cart",
+          "exported": true,
+          "decorator": null,
+          "start_line": 2,
+          "end_line": 2,
+          "children": []
+        },
+        {
+          "kind": "type",
+          "name": "Id",
+          "exported": true,
+          "decorator": null,
+          "start_line": 3,
+          "end_line": 3,
+          "children": []
+        },
+        {
+          "kind": "enum",
+          "name": "Color",
+          "exported": true,
+          "decorator": null,
+          "start_line": 4,
+          "end_line": 4,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "LIMIT",
+          "exported": true,
+          "decorator": null,
+          "start_line": 5,
+          "end_line": 5,
+          "children": []
+        },
+        {
+          "kind": "function",
+          "name": "sum",
+          "exported": true,
+          "decorator": null,
+          "start_line": 6,
+          "end_line": 6,
+          "children": []
+        },
+        {
+          "kind": "class",
+          "name": "Shop",
+          "exported": true,
+          "decorator": "@Injectable",
+          "start_line": 7,
+          "end_line": 17,
+          "name_line": 8,
+          "children": [
+            {
+              "kind": "method",
+              "name": "create",
+              "exported": false,
+              "decorator": null,
+              "start_line": 9,
+              "end_line": 9,
+              "children": []
+            },
+            {
+              "kind": "constructor",
+              "name": "constructor",
+              "exported": false,
+              "decorator": null,
+              "start_line": 12,
+              "end_line": 12,
+              "children": []
+            },
+            {
+              "kind": "getter",
+              "name": "size",
+              "exported": false,
+              "decorator": null,
+              "start_line": 13,
+              "end_line": 13,
+              "children": []
+            },
+            {
+              "kind": "setter",
+              "name": "size",
+              "exported": false,
+              "decorator": null,
+              "start_line": 14,
+              "end_line": 14,
+              "children": []
+            },
+            {
+              "kind": "method",
+              "name": "total",
+              "exported": false,
+              "decorator": null,
+              "start_line": 15,
+              "end_line": 15,
+              "children": []
+            },
+            {
+              "kind": "method",
+              "name": "load",
+              "exported": false,
+              "decorator": null,
+              "start_line": 16,
+              "end_line": 16,
+              "children": []
+            }
+          ],
+          "fields": 3
+        },
+        {
+          "kind": "function",
+          "name": "default",
+          "exported": true,
+          "decorator": null,
+          "start_line": 18,
+          "end_line": 18,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "twice",
+          "exported": false,
+          "decorator": null,
+          "start_line": 19,
+          "end_line": 19,
+          "children": []
+        }
+      ]
+    },
+    "sample.tsx": {
+      "parsed_as": "tsx",
+      "lines": 7,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "Button",
+          "exported": true,
+          "decorator": null,
+          "start_line": 1,
+          "end_line": 3,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "Card",
+          "exported": true,
+          "decorator": null,
+          "start_line": 4,
+          "end_line": 4,
+          "children": []
+        },
+        {
+          "kind": "class",
+          "name": "Page",
+          "exported": true,
+          "decorator": null,
+          "start_line": 5,
+          "end_line": 7,
+          "children": [
+            {
+              "kind": "method",
+              "name": "render",
+              "exported": false,
+              "decorator": null,
+              "start_line": 6,
+              "end_line": 6,
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

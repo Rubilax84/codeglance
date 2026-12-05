@@ -2,8 +2,8 @@
 //! way both the outline cache and the vector cache keep theirs: an entry is
 //! never stale, a changed file simply has another id.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
@@ -13,6 +13,9 @@ pub const CACHE_DIR: &str = ".agent-cache";
 pub const TOOL_DIR: &str = "codeglance";
 pub const PRUNE_DAYS: u64 = 30;
 pub const PRUNE_AGE: Duration = Duration::from_secs(PRUNE_DAYS * 24 * 60 * 60);
+/// An entry read is moved on in time at most this often: often enough for
+/// `prune` to keep what is read, rarely enough to cost no write a hit.
+const KEPT_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 const IGNORE_FILE: &str = ".gitignore";
 const IGNORE_EVERYTHING: &str = "*\n";
 
@@ -34,8 +37,22 @@ impl BlobStore {
         }
     }
 
+    /// The entry, its time moved on when it is a day old, so an entry that
+    /// is read - an unchanged file's vectors, which a model made - is not
+    /// pruned as one nobody wants.
     pub fn read(&self, sha: &str, suffix: &str) -> Option<Vec<u8>> {
-        fs::read(self.entry(sha, suffix)?).ok()
+        let mut file = File::open(self.entry(sha, suffix)?).ok()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).ok()?;
+        let now = SystemTime::now();
+        let stale = file
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|modified| now.duration_since(modified).unwrap_or_default() >= KEPT_FOR);
+        if stale {
+            let _ = file.set_modified(now);
+        }
+        Some(bytes)
     }
 
     /// Best effort and atomic: a temp file renamed over the entry, so a
@@ -60,8 +77,8 @@ impl BlobStore {
         let _ = fs::remove_dir_all(self.base.join(TOOL_DIR).join(folder));
     }
 
-    /// Removes entries (and abandoned temp files) not written for `age`;
-    /// returns how many went.
+    /// Removes entries (and abandoned temp files) neither written nor read
+    /// for `age`; returns how many went.
     pub fn prune(&self, age: Duration) -> usize {
         let Some(cutoff) = SystemTime::now().checked_sub(age) else {
             return 0;

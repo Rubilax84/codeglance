@@ -13,9 +13,11 @@ use std::time::Duration;
 pub const FORMAT_VERSION: &str = "v5";
 /// The folders of the formats before it: never read again, removed whole.
 pub const OLDER_FORMATS: &[&str] = &["v1", "v2", "v3", "v4"];
-/// The release that outlined an entry: another release's outliners may read
-/// the same source otherwise, so its entries are outlined again.
-const OUTLINED_BY: &str = env!("CARGO_PKG_VERSION");
+/// Raised whenever the same bytes are outlined differently - an outliner
+/// changed, or how `Outlines::parse` reads a file - so the entries made
+/// before are outlined again. A release that changes neither keeps them
+/// all: `tests/outliner_version.rs` holds this to what the samples become.
+pub const OUTLINER_VERSION: &str = "outliners-1";
 const ENTRY_EXTENSION: &str = "json";
 
 pub trait OutlineCache: Send + Sync {
@@ -46,7 +48,7 @@ impl FileCache {
     }
 }
 
-/// An outline on disk with the release that made it.
+/// An outline on disk with the outliners' version that made it.
 #[derive(Serialize, Deserialize)]
 struct Entry {
     by: String,
@@ -57,12 +59,12 @@ impl OutlineCache for FileCache {
     fn get(&self, sha: &str) -> Option<Outline> {
         let bytes = self.store.read(sha, ENTRY_EXTENSION)?;
         let entry: Entry = serde_json::from_slice(&bytes).ok()?;
-        (entry.by == OUTLINED_BY).then_some(entry.outline)
+        (entry.by == OUTLINER_VERSION).then_some(entry.outline)
     }
 
     fn put(&self, sha: &str, outline: &Outline) {
         let entry = Entry {
-            by: OUTLINED_BY.to_owned(),
+            by: OUTLINER_VERSION.to_owned(),
             outline: outline.clone(),
         };
         if let Ok(json) = serde_json::to_vec(&entry) {

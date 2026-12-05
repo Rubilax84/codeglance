@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+- **Faster on every call.** The repository that holds a folder is found by
+  looking for `.git` instead of starting git, and the index and the working
+  tree are asked at the same time: a hook or a tool call waits for two git
+  commands in turn where it waited for four. On a monorepo of
+  11,000 files `codeglance file` takes 45 ms where it took 57, the hook
+  before a read 9 ms where it took 14.
+- **`find_symbol` and `read_symbol` read outlines side by side.** A lookup
+  over a large repository reads thousands of cached outlines; it reads them
+  on several threads now, in the same order: 97 ms where it took 153.
+- **A release keeps the cache.** Outlines are cached by the version of the
+  outliners, raised only when the same source is outlined differently, not
+  by the release: an upgrade no longer outlines the whole repository again.
+  A test holds the version to what samples of every language outline to.
+- **Migrations no longer stop the grep guard.** SQL defines functions and
+  types, never a class, an interface or a constant, so `.sql` files beside
+  the code stop only a grep for a function or a type: a grep for
+  `class Cart` in a repository with migrations is answered with the
+  definition instead of running.
+- **Search loads only the model function it needs.** The Core ML model has
+  one function per input length; each is loaded the first time a text of
+  that length comes, so a search's question loads one: 332 ms where it took
+  425.
+- **What is read is kept.** Cached outlines, vectors and words were pruned
+  30 days after they were written, even when they were read every day; a
+  read now keeps an entry (at most one write a day), so an unchanged file's
+  vectors are not made again by the model each month.
+- **The sessions' folders are tidied when a server starts**, not only after
+  a compaction, and kept within 1 GiB together, the folders written longest
+  ago going first.
+- **The hook after an edit reads fewer transcripts.** A subagent quiet for
+  longer than a session counts as working made no edit since, so its
+  transcript is not read.
+
 ## 0.3.5 - 2026-12-05
 
 - **`stats` measures the answers.** Beside how often each kind of call was

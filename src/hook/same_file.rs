@@ -37,10 +37,15 @@ impl SameFile {
             .filter(|neighbour| !told.lines().any(|line| line == mark(neighbour, file)))
             .filter_map(|neighbour| {
                 let tail = Tail::read(&neighbour.path)?;
+                // A subagent quiet for longer made no edit within it: its
+                // tail is not read, and a session may have scores of them.
                 let helpers: Vec<Tail> = neighbour
                     .helpers
                     .iter()
-                    .filter_map(|h| Tail::read(h))
+                    .filter(|(written, _)| {
+                        now.duration_since(*written).unwrap_or_default() < WORKING
+                    })
+                    .filter_map(|(_, helper)| Tail::read(helper))
                     .collect();
                 let at = std::iter::once(&tail)
                     .chain(&helpers)
@@ -177,6 +182,18 @@ mod tests {
             told.starts_with("Session bbbbbbbb edited /r/a.ts 10 min ago"),
             "{told}"
         );
+    }
+
+    /// A subagent quiet for longer than a session counts as working made no
+    /// edit since: its transcript is not read at all, whatever it holds.
+    #[test]
+    fn a_quiet_subagent_is_not_read() {
+        let project = Project::new();
+        project.neighbour("dddddddd1", "Edit", "/r/other.ts", at(5));
+        fs::create_dir_all(project.folder.join("dddddddd1/subagents")).unwrap();
+        let quiet = at(10) - WORKING - Duration::from_secs(60);
+        project.neighbour("dddddddd1/subagents/agent-a1", "Edit", "/r/a.ts", quiet);
+        assert_eq!(project.edit("Write", "/r/a.ts", at(10)), None);
     }
 
     /// Only a session that wrote within a day is looked at for subagents.

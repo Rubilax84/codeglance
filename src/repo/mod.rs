@@ -4,6 +4,7 @@ mod folder;
 pub(crate) mod git;
 mod guard;
 mod source;
+mod toplevel;
 
 pub use folder::Folder;
 pub use guard::Target;
@@ -13,7 +14,9 @@ use crate::hash::blob_sha1;
 use anyhow::{Context, Result, bail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
+use std::thread;
 
 /// How the content of a known file is identified.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,18 +41,25 @@ pub struct Repo {
 impl Repo {
     /// The top level of the repository that holds `start`.
     pub fn toplevel(start: &Path) -> Result<PathBuf> {
-        git::toplevel(start)
+        toplevel::find(start)
     }
 
     /// The repository that holds `start`, scanned now.
     pub fn discover(start: &Path) -> Result<Repo> {
-        Repo::scan(git::toplevel(start)?)
+        Repo::scan(toplevel::find(start)?)
     }
 
-    /// Lists the files of the repository whose top level is `root`.
+    /// Lists the files of the repository whose top level is `root`: the
+    /// index and the working tree are asked at the same time.
     pub fn scan(root: PathBuf) -> Result<Repo> {
+        let (entries, changes) = thread::scope(|scope| {
+            let changes = scope.spawn(|| git::worktree_changes(&root));
+            let entries = git::index_entries(&root);
+            let changes = changes.join().unwrap_or_else(|panic| resume_unwind(panic));
+            (entries, changes)
+        });
         let mut files = BTreeMap::new();
-        for entry in git::index_entries(&root)? {
+        for entry in entries? {
             let blob = match (entry.stage, entry.unwatched) {
                 (0, false) => Blob::Indexed(entry.sha),
                 (0, true) if !is_regular_file(&root.join(&entry.path)) => continue,
@@ -57,7 +67,7 @@ impl Repo {
             };
             files.insert(entry.path, blob);
         }
-        for change in git::worktree_changes(&root)? {
+        for change in changes? {
             match change {
                 git::Change::Deleted(path) => {
                     files.remove(&path);

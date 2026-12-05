@@ -1,7 +1,8 @@
 mod support;
 
 use codeglance::cache::{
-    CACHE_DIR, FORMAT_VERSION, FileCache, OLDER_FORMATS, OutlineCache, PRUNE_AGE, TOOL_DIR,
+    CACHE_DIR, FORMAT_VERSION, FileCache, OLDER_FORMATS, OUTLINER_VERSION, OutlineCache, PRUNE_AGE,
+    TOOL_DIR,
 };
 use codeglance::outline::{Outline, Outliner, Outliners, TypeScript};
 use codeglance::outlines::Outlines;
@@ -217,10 +218,11 @@ fn an_older_format_s_folder_stays_on_disk_or_the_current_one_goes() {
     assert_eq!(cache.get(SHA), Some(outline()));
 }
 
-/// An entry written by another release, whose outliners may read the same
-/// source otherwise, is outlined again and written over.
+/// An entry written by other outliners, which may read the same source
+/// otherwise - a release before `OUTLINER_VERSION` was raised, or one that
+/// keyed entries by its own number - is outlined again and written over.
 #[test]
-fn an_entry_of_another_release_is_outlined_again() {
+fn an_entry_of_other_outliners_is_outlined_again() {
     let repo = TempRepo::new();
     repo.write("a.ts", "export function a() {}\n").commit();
     let sha = repo.git(&["rev-parse", ":a.ts"]);
@@ -240,7 +242,7 @@ fn an_entry_of_another_release_is_outlined_again() {
         "{outline}"
     );
     let written: serde_json::Value = serde_json::from_slice(&fs::read(&entry).unwrap()).unwrap();
-    assert_eq!(written["by"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(written["by"], OUTLINER_VERSION);
 }
 
 /// The cache folder ignores all it holds, so a repository that commits
@@ -253,7 +255,7 @@ fn a_cache_the_repository_commits_is_not_trusted() {
     let entry = entry_path(&repo, sha.trim());
     let tools = Tools::standard(&Root::Repository(repo.root().to_path_buf()));
     tools.map_file("a.ts").unwrap();
-    let planted = serde_json::json!({"by": env!("CARGO_PKG_VERSION"), "outline":
+    let planted = serde_json::json!({"by": OUTLINER_VERSION, "outline":
         {"parsed_as": "typescript", "lines": 1, "symbols": [
             {"kind": "function", "name": "planted", "exported": true, "decorator": null,
              "start_line": 1, "end_line": 1, "children": []}]}});
@@ -330,7 +332,7 @@ fn the_standard_tools_remember_what_they_outlined() {
     let sha = repo.git(&["rev-parse", ":a.ts"]);
     let tools = Tools::standard(&Root::Repository(repo.root().to_path_buf()));
     tools.map_file("a.ts").unwrap();
-    let other = serde_json::json!({"by": env!("CARGO_PKG_VERSION"), "outline":
+    let other = serde_json::json!({"by": OUTLINER_VERSION, "outline":
         {"parsed_as": "typescript", "lines": 1, "symbols": [
             {"kind": "function", "name": "from_disk", "exported": true, "decorator": null,
              "start_line": 1, "end_line": 1, "children": []}]}});

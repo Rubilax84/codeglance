@@ -18,12 +18,16 @@ use crate::transcript;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+/// A transcript and when it was last written.
+pub type Written = (SystemTime, PathBuf);
+
 /// Another session of the project and how long it has been quiet, its
 /// subagents counted: a session waiting on one writes nothing itself.
 pub struct Neighbour {
     pub path: PathBuf,
-    /// The transcripts of its subagents, each in its session's folder.
-    pub helpers: Vec<PathBuf>,
+    /// The transcripts of its subagents, each in its session's folder,
+    /// with when each was last written.
+    pub helpers: Vec<Written>,
     pub idle: Duration,
 }
 
@@ -101,7 +105,7 @@ pub fn beside(own: &Path, limit: usize, now: SystemTime) -> Vec<Neighbour> {
     let Some(folder) = own.parent() else {
         return Vec::new();
     };
-    let mut found: Vec<(SystemTime, PathBuf, Vec<PathBuf>)> = transcripts(folder)
+    let mut found: Vec<(SystemTime, PathBuf, Vec<Written>)> = transcripts(folder)
         .into_iter()
         .filter(|(_, path)| path.file_name() != own.file_name())
         .map(|(written, path)| with_helpers(written, path, now))
@@ -125,7 +129,7 @@ fn with_helpers(
     written: SystemTime,
     path: PathBuf,
     now: SystemTime,
-) -> (SystemTime, PathBuf, Vec<PathBuf>) {
+) -> (SystemTime, PathBuf, Vec<Written>) {
     let recent = now.duration_since(written).unwrap_or_default() < HELPERS_WITHIN;
     let helpers = match (recent, path.file_stem()) {
         (true, Some(stem)) => transcripts(&path.with_file_name(stem).join(HELPERS_DIR)),
@@ -137,8 +141,7 @@ fn with_helpers(
         .fold(written, SystemTime::max);
     let helpers = helpers
         .into_iter()
-        .map(|(_, helper)| helper)
-        .filter(|helper| transcript::allowed(helper).is_ok())
+        .filter(|(_, helper)| transcript::allowed(helper).is_ok())
         .collect();
     (newest, path, helpers)
 }

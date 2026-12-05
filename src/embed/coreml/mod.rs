@@ -1,12 +1,15 @@
 //! CodeRankEmbed on Core ML: the tokenizer from `tokenizer.json`, one
 //! fixed-length function of the model per input length, run on the CPU and
-//! the Neural Engine. Loaded on the first text, then kept.
+//! the Neural Engine. The tokenizer is loaded on the first text, each
+//! function on the first text of its length, then kept: a search's question
+//! needs only the shortest, and each one loaded costs a Neural Engine load.
 
 mod ffi;
 
 use super::shape::{self, LENGTHS};
 use super::{Embedder, ModelLocation};
 use anyhow::{Context, Result, anyhow};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use tokenizers::{Tokenizer, TruncationParams};
 
@@ -26,8 +29,34 @@ pub struct CodeRankEmbed {
 
 struct Loaded {
     tokenizer: Tokenizer,
+    compiled: PathBuf,
     /// `functions[i]` takes `LENGTHS[i]` tokens.
-    functions: Vec<ffi::Function>,
+    functions: PerLength<ffi::Function>,
+}
+
+/// One thing for each input length, made the first time it is asked for;
+/// one that failed is made again the next time.
+struct PerLength<T> {
+    made: Vec<Option<T>>,
+}
+
+impl<T> PerLength<T> {
+    fn new(lengths: usize) -> PerLength<T> {
+        PerLength {
+            made: (0..lengths).map(|_| None).collect(),
+        }
+    }
+
+    fn get(&mut self, index: usize, make: impl FnOnce() -> Result<T>) -> Result<&T> {
+        let slot = self
+            .made
+            .get_mut(index)
+            .context("no model function for this length")?;
+        if slot.is_none() {
+            *slot = Some(make()?);
+        }
+        slot.as_ref().context("no model function for this length")
+    }
 }
 
 impl CodeRankEmbed {
@@ -85,28 +114,57 @@ impl Loaded {
             }))
             .map_err(|error| anyhow!("tokenizer truncation: {error}"))?;
         tokenizer.with_padding(None);
-        let compiled = ffi::compiled(&location.model)?;
-        let functions = LENGTHS
-            .iter()
-            .map(|length| ffi::Function::load(&compiled, &format!("{FUNCTION_PREFIX}{length}")))
-            .collect::<Result<_>>()?;
         Ok(Loaded {
             tokenizer,
-            functions,
+            compiled: ffi::compiled(&location.model)?,
+            functions: PerLength::new(LENGTHS.len()),
         })
     }
 
-    fn embed(&self, text: &str) -> Result<Vec<f32>> {
+    fn embed(&mut self, text: &str) -> Result<Vec<f32>> {
         let encoding = self
             .tokenizer
             .encode(text, true)
             .map_err(|error| anyhow!("tokenizing: {error}"))?;
         let padded = shape::pad(encoding.get_ids(), &LENGTHS);
-        let function = LENGTHS
+        let index = LENGTHS
             .iter()
             .position(|&length| length == padded.length)
-            .and_then(|index| self.functions.get(index))
             .context("no model function for this length")?;
+        let compiled = &self.compiled;
+        let function = self.functions.get(index, || {
+            ffi::Function::load(compiled, &format!("{FUNCTION_PREFIX}{}", LENGTHS[index]))
+        })?;
         function.predict(&padded.input_ids, &padded.attention_mask, DIMS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn a_length_is_made_on_its_first_text_and_kept() {
+        let made = Cell::new(0);
+        let mut per_length = PerLength::new(3);
+        let make = |value: u32| {
+            made.set(made.get() + 1);
+            Ok(value)
+        };
+        assert_eq!(*per_length.get(0, || make(128)).unwrap(), 128);
+        assert_eq!(*per_length.get(0, || make(999)).unwrap(), 128);
+        assert_eq!(made.get(), 1, "the shortest only, once");
+        assert_eq!(*per_length.get(2, || make(512)).unwrap(), 512);
+        assert_eq!(made.get(), 2, "the longest when it comes, the middle never");
+        assert!(per_length.get(3, || make(1)).is_err());
+        assert_eq!(made.get(), 2, "past the lengths nothing is made");
+    }
+
+    #[test]
+    fn a_length_that_failed_is_made_again() {
+        let mut per_length = PerLength::new(1);
+        assert!(per_length.get(0, || Err(anyhow!("busy"))).is_err());
+        assert_eq!(*per_length.get(0, || Ok(7)).unwrap(), 7);
     }
 }

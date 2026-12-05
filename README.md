@@ -822,8 +822,11 @@ and there is nothing to invalidate.
 - Every call asks git again (`git ls-files -s`, `git status`), so an edit
   made a second ago is seen.
 - `.agent-cache/.gitignore` (`*`) is written when it is missing, so the
-  cache is never committed. Entries not written for 30 days are removed
-  when the server starts. A corrupt entry is a miss and is written again.
+  cache is never committed. Entries neither written nor read for 30 days
+  are removed when the server starts; a read keeps an entry, with at most
+  one write a day. A corrupt entry is a miss and is written again.
+- An outline outlives a release: it is made again only when the outliners
+  read the same source differently.
 
 There are no background threads, no file watcher and no network calls.
 
@@ -853,7 +856,9 @@ so every path goes through one guard:
   `~/.cache/codeglance/sessions/<session>/terms.cgs`, created 0700: the
   hashes of each entry's words with their counts, no text. A session's
   folder is removed 200 days after it was last written, past the half year
-  Claude Code can be set to keep transcripts. The one text kept
+  Claude Code can be set to keep transcripts, and past 1 GiB for all of
+  them the folders written longest ago go first; both when the server
+  starts and after a compaction. The one text kept
   there is a compaction's summary, 0600, from the `PostCompact` hook until
   the next prompt or tool call takes and deletes it. The other is
   `neighbours-told`: the short names of other sessions and the paths of
