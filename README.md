@@ -243,7 +243,8 @@ Every tool is also a CLI command that prints the same text:
 `codeglance review`, see [Similar code](#similar-code) and
 [Review map](#review-map); `codeglance stats`, see
 [Usage stats](#usage-stats); `codeglance board`, `note`, `claim` and
-`release`, see [A board for every agent](#a-board-for-every-agent)), with
+`release`, see [A board for every agent](#a-board-for-every-agent);
+`codeglance model`, see [Semantic search](#semantic-search)), with
 `--repo <dir>` to look at another repository.
 
 **list_projects** - the projects of a monorepo, from its `project.json`
@@ -363,21 +364,19 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
 ...
 ```
 
-- **Set-up (macOS only):** download the ready Core ML model once (252 MB),
-  check it and unpack it where codeglance looks by default:
+- **Set-up (macOS only):** download the ready Core ML model once (252 MB);
+  it is checked against its SHA-256 before anything is unpacked, and put
+  where codeglance looks by default:
 
   ```sh
-  mkdir -p ~/.cache/codeglance/coreml && cd ~/.cache/codeglance/coreml &&
-  curl -fsSLO https://gitlab.com/api/v4/projects/dryaglin.andrei%2Fcodeglance/packages/generic/codeglance-model/3c4b608/codeglance-model-coderankembed-3c4b608.zip &&
-  echo "5ee4436041cd51f720f557428006fa996d03369b309a79d9bad275514227ae41  codeglance-model-coderankembed-3c4b608.zip" | shasum -a 256 -c &&
-  unzip -q codeglance-model-coderankembed-3c4b608.zip && rm codeglance-model-coderankembed-3c4b608.zip
+  codeglance model
   ```
 
   It is [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed)
   (MIT) as [scripts/coreml](scripts/coreml/README.md) converts it, with its
   tokenizer and `LICENSE.txt` (its MIT licence, and the Apache 2.0 licence
   of Snowflake's Arctic-Embed-M-Long it was trained from). To make it
-  yourself instead, follow that README. It lands in
+  yourself instead, follow that README. Either way it lands in
   `~/.cache/codeglance/`, where codeglance looks by default; elsewhere,
   pass `--model <path to .mlpackage>` (or set `CODEGLANCE_MODEL`), with
   `tokenizer.json` beside it or `--tokenizer <file>`. Without a model the

@@ -161,6 +161,9 @@ enum Command {
         #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
         name: String,
     },
+    /// Download the semantic search model once (macOS, 252 MB): checked
+    /// against its pinned checksum, unpacked into ~/.cache/codeglance/coreml.
+    Model,
     /// Claude Code and Codex hooks (the event on stdin): PreToolUse refuses
     /// reading a long source file whole, pointing to its outline; the board
     /// comes to the session, with word of others' claims on a file it
@@ -213,6 +216,9 @@ const CLI_SEAT: &str = "cli";
 /// indexed; the rest wait for the next one.
 const RECALL_BUDGET: Duration = Duration::from_secs(10);
 
+/// The model goes under the home directory, in the folder it is looked for.
+const HOME_ENV: &str = "HOME";
+
 fn main() {
     let cli = Cli::parse();
     let result = match &cli.command {
@@ -220,6 +226,7 @@ fn main() {
             hook();
             Ok(())
         }
+        Command::Model => model(),
         Command::Recall {
             query,
             transcript,
@@ -260,6 +267,22 @@ fn embedder(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Option<Arc<
     ModelLocation::find(model.clone(), tokenizer.clone())
         .and_then(embed::open)
         .map(Arc::from)
+}
+
+/// The model in the default folder, downloaded when it is not there yet.
+fn model() -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        anyhow::bail!("semantic search runs the model on Core ML, which is macOS only");
+    }
+    let home =
+        std::env::var_os(HOME_ENV).context("HOME is not set: no folder to put the model in")?;
+    let outcome = embed::fetch::install(&embed::fetch::Package::coderankembed(), home.as_ref())?;
+    let (said, location) = match outcome {
+        embed::fetch::Outcome::Present(location) => ("already there", location),
+        embed::fetch::Outcome::Installed(location) => ("installed", location),
+    };
+    println!("model {said}: {}", location.model.display());
+    Ok(())
 }
 
 /// Always exits 0: a hook that fails must leave Claude Code alone, never
@@ -374,7 +397,7 @@ fn run(cli: Cli) -> Result<()> {
                 review,
             ));
         }
-        Command::Hook | Command::Recall { .. } | Command::Stats { .. } => {
+        Command::Hook | Command::Model | Command::Recall { .. } | Command::Stats { .. } => {
             unreachable!("main runs these before looking for a repository")
         }
         Command::Projects => Tools::standard(&root).list_projects()?,
