@@ -27,6 +27,14 @@ Then it reads `L57-98` and nothing else.
 
 ## Install
 
+On a Mac, with Homebrew, a ready binary for Apple Silicon and Intel:
+
+```sh
+brew install rubilax84/tap/codeglance
+```
+
+Anywhere else, or to build it yourself:
+
 ```sh
 cargo install codeglance
 ```

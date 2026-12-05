@@ -1,7 +1,8 @@
 # Releasing codeglance
 
-A release goes to three places: crates.io, the git tag on GitLab and its
-GitHub mirror, and the MCP Registry. There is no CI: every step runs on the
+A release goes to four places: crates.io, the git tag on GitLab and its
+GitHub mirror, the MCP Registry, and the macOS binary with its Homebrew
+formula. There is no CI: every step runs on the
 maintainer's machine, in this order.
 
 ## 1. The tree is green
@@ -86,9 +87,37 @@ GitHub repository. Check the result:
 curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Rubilax84/codeglance"
 ```
 
+## 7. The binary and Homebrew
+
+The binary is built on a Mac (Core ML and Metal come from the macOS SDK),
+from a clean checkout of the tag, as one file for both kinds of Mac:
+
+```bash
+scripts/build-binaries.sh vX.Y.Z
+scripts/publish-binaries.sh vX.Y.Z
+```
+
+The second makes the GitLab release of the tag, its CHANGELOG section for
+the notes, with `codeglance-macos` and its `.sha256`. The tap is envai's
+repository: its GitHub mirror `Rubilax84/homebrew-tap` is what
+`brew install rubilax84/tap/codeglance` reads. Write the formula there and
+push it:
+
+```bash
+scripts/formula.sh X.Y.Z "$(cut -d' ' -f1 target/dist/codeglance-macos.sha256)" \
+  >../envai/Formula/codeglance.rb
+```
+
+Commit it in envai as `chore: the Homebrew formula of codeglance X.Y.Z`
+and push `main`. Check it from outside once the mirror has it:
+`brew upgrade codeglance` (or `brew install rubilax84/tap/codeglance` on a
+Mac without it) and `codeglance --version`.
+
 ## Traps
 
-- A release that only reached crates.io is still a release: if step 6
-  fails, publish to the registry later, never under a new version.
+- A release that only reached crates.io is still a release: if step 6 or 7
+  fails, finish it later, never under a new version.
+- Try a brew install on this Mac with `HOMEBREW_NO_AUTOREMOVE=1`: an
+  uninstall otherwise removes libraries other formulae still use.
 - Nothing personal goes into a commit, a tag or the changelog: no local
   paths, no private addresses. Commits use the GitLab noreply address.

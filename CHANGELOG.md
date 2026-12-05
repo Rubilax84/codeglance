@@ -10,6 +10,11 @@
   with `/hooks`. The README has the entries for both clients.
 - **One hook block for Claude Code.** The README gives the whole hook at
   once, beside the server, instead of two blocks in two sections.
+- **A ready binary for the Mac, and Homebrew.** `brew install
+  rubilax84/tap/codeglance` installs one file for Apple Silicon and Intel,
+  so a Mac needs no Rust toolchain. Each release builds it from a clean
+  checkout of its tag (`scripts/build-binaries.sh`) and attaches it, with
+  its SHA-256, to the GitLab release (`scripts/publish-binaries.sh`).
 
 ## 0.3.2 - 2026-12-05
 
