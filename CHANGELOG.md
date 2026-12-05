@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 - 2026-12-05
 
 - **A Claude Code session is named on the board again.** Claude Code
   2.1.337 speaks MCP 2026-07-28, which has no `initialize`: the client
