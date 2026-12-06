@@ -18,6 +18,11 @@ const EDIT_TOOLS: &[(&str, &str)] = &[
     ("NotebookEdit", "notebook_path"),
 ];
 
+/// Whether `name` is a tool that changes a file.
+pub fn is_edit_tool(name: &str) -> bool {
+    EDIT_TOOLS.iter().any(|(tool, _)| *tool == name)
+}
+
 /// The file a call of the tool `name` with `input` changes, when the tool
 /// is one that changes a file.
 pub fn edited_path<'a>(name: &str, input: &'a Value) -> Option<&'a str> {

@@ -8,11 +8,14 @@
 //! are printed, never what a session said.
 
 mod call;
+mod episodes;
 mod json;
 mod other;
+mod reads;
 mod render;
 
 pub use call::{Call, classify};
+pub use episodes::{Episode, EpisodeSummary, Episodes};
 pub use other::{Breakdown, Bucket, Turns, read_group};
 
 use crate::transcript;
@@ -28,6 +31,8 @@ const TOOL_USE_MARK: &str = "\"tool_use\"";
 const RESULT_MARK: &str = "\"tool_result\"";
 /// A line holds an assistant turn only if it holds this.
 const ASSISTANT_MARK: &str = "\"assistant\"";
+/// A line holds a user prompt only if it holds this.
+const USER_MARK: &str = "\"user\"";
 const DATE_CHARS: usize = 10;
 /// The calls an agent made; a request log (`api-request-blob`) repeats them.
 const ASSISTANT: &str = "assistant";
@@ -46,6 +51,7 @@ pub struct Counts {
     /// Bytes of text the calls of each [`Call::kind`] answered with.
     pub output: BTreeMap<&'static str, u64>,
     pub breakdown: Breakdown,
+    pub episodes: Episodes,
 }
 
 impl Counts {
@@ -78,6 +84,7 @@ impl Counts {
             self.add_output(kind, *bytes);
         }
         self.breakdown.merge(&other.breakdown);
+        self.episodes.merge(&other.episodes);
     }
 
     pub fn codeglance_total(&self) -> usize {
@@ -154,11 +161,13 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
         return;
     };
     let mut asked: HashMap<String, Asked> = HashMap::new();
+    let mut tracker = episodes::Tracker::new(is_subagent);
     let mut turns: usize = 0;
     for line in BufReader::new(file).lines().map_while(Result::ok) {
         if !line.contains(TOOL_USE_MARK)
             && !line.contains(RESULT_MARK)
             && !line.contains(ASSISTANT_MARK)
+            && !line.contains(USER_MARK)
         {
             continue;
         }
@@ -167,8 +176,9 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
         };
         if event["type"] == USER {
             if let Some(blocks) = event["message"]["content"].as_array() {
-                answered(blocks, &mut asked, counts);
+                answered(blocks, &mut asked, counts, &mut tracker);
             }
+            tracker.on_user(&event);
             continue;
         }
         if event["type"] != ASSISTANT {
@@ -176,12 +186,14 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
         }
         turns += 1;
         let Some(blocks) = event["message"]["content"].as_array() else {
+            tracker.on_assistant(&event, &[], &mut counts.episodes);
             continue;
         };
         let calls: Vec<&Value> = blocks
             .iter()
             .filter(|block| block["type"] == "tool_use")
             .collect();
+        let mut classified: Vec<(&Value, Call)> = Vec::with_capacity(calls.len());
         for block in &calls {
             let call = classify(block["name"].as_str().unwrap_or_default(), &block["input"]);
             let detail = match &call {
@@ -202,6 +214,10 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
                     },
                 );
             }
+            classified.push((*block, call));
+        }
+        tracker.on_assistant(&event, &classified, &mut counts.episodes);
+        for (_, call) in classified {
             counts.add(call);
         }
         let at: String = event["timestamp"]
@@ -219,11 +235,17 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
 
 /// Each answer counts once, under the kind of the call it answers; one to
 /// a call this transcript never made counts nowhere.
-fn answered(blocks: &[Value], asked: &mut HashMap<String, Asked>, counts: &mut Counts) {
+fn answered(
+    blocks: &[Value],
+    asked: &mut HashMap<String, Asked>,
+    counts: &mut Counts,
+    tracker: &mut episodes::Tracker,
+) {
     for block in blocks.iter().filter(|block| block["type"] == "tool_result") {
         let id = block["tool_use_id"].as_str().unwrap_or_default();
         if let Some(call) = asked.remove(id) {
             let bytes = text_bytes(&block["content"]);
+            tracker.record_answer(id, bytes);
             counts.add_output(call.kind, bytes);
             match call.detail {
                 Detail::Other(key) => counts.breakdown.add_other_bytes(&key, bytes),

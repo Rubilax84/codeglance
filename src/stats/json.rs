@@ -10,8 +10,10 @@ use serde_json::json;
 /// text the calls answered with, by kind: `codeglance`, `grep` (the tool),
 /// `grep_in_bash`, `lsp`, `read_whole`, `read_range` and `other`.
 /// `other_by_key` breaks `other` down by Bash program group or tool name,
-/// `read_by_ext` breaks reads down by extension group, and `turns` holds
-/// transcript and assistant-turn counts for main and subagent transcripts.
+/// `read_by_ext` breaks reads down by extension group, `turns` holds
+/// transcript and assistant-turn counts for main and subagent transcripts,
+/// and `before_first_edit` summarizes pre-edit lookup episodes per model and
+/// side.
 pub fn report(sessions: &[Session]) -> String {
     let mut all = Counts::default();
     for session in sessions {
@@ -34,6 +36,7 @@ pub fn report(sessions: &[Session]) -> String {
             "main": all.breakdown.main,
             "subagent": all.breakdown.subagent,
         },
+        "before_first_edit": all.episodes.summaries(),
     })
     .to_string()
 }

@@ -1,4 +1,4 @@
-use codeglance::stats::{Breakdown, Bucket, Counts, Turns, report, report_json, session};
+use codeglance::stats::{Breakdown, Bucket, Counts, Episodes, Turns, report, report_json, session};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,33 @@ fn answers(results: &[(&str, Value)]) -> String {
         .map(|(id, content)| json!({"type": "tool_result", "tool_use_id": id, "content": content}))
         .collect();
     json!({"type": "user", "message": {"content": blocks}}).to_string()
+}
+
+/// A line of a transcript: a real user prompt holding text.
+fn prompt(at: &str, text: &str) -> String {
+    json!({
+        "type": "user",
+        "timestamp": at,
+        "message": {"content": [{"type": "text", "text": text}]}
+    })
+    .to_string()
+}
+
+/// A line of a transcript: an assistant message with a model and tool calls.
+fn model_calls(at: &str, model: &str, tools: &[(&str, Value)]) -> String {
+    let blocks: Vec<Value> = tools
+        .iter()
+        .enumerate()
+        .map(|(n, (name, input))| {
+            json!({"type": "tool_use", "id": format!("{at}-{n}"), "name": name, "input": input})
+        })
+        .collect();
+    json!({
+        "type": "assistant",
+        "timestamp": at,
+        "message": {"model": model, "content": blocks}
+    })
+    .to_string()
 }
 
 struct Config {
@@ -180,6 +207,7 @@ fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
                     turns: 1,
                 },
             },
+            episodes: Episodes::default(),
         },
         "the request log's Grep, the user's words and the piped grep are none; \
          an answer counts once, by its text, under its own call's kind"
@@ -364,6 +392,7 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
                 "main": {"transcripts": 3, "turns": 5},
                 "subagent": {"transcripts": 1, "turns": 1},
             },
+            "before_first_edit": {},
         }),
         "the default window is 7 days"
     );
@@ -578,5 +607,294 @@ fn report_and_json_break_down_rest_and_turns_without_leaking_text() {
             "main": {"transcripts": 1, "turns": 2},
             "subagent": {"transcripts": 2, "turns": 3},
         })
+    );
+}
+
+#[test]
+fn episodes_count_looking_turns_coverage_non_looking_and_prompt_boundaries() {
+    let config = Config::new();
+    let sonnet = "claude-sonnet-4-6";
+    let main = config.write(
+        "ffff1111.jsonl",
+        &[
+            // Episode 1: 3 looking turns (2 covered: edited file + .spec. test, 1 unrelated) then Edit.
+            prompt("2026-12-06T10:00:00Z", "fix /secret/prompt_text"),
+            model_calls(
+                "2026-12-06T10:00:05Z",
+                sonnet,
+                &[("Read", json!({"file_path": "/secret/src/orders.ts"}))],
+            ),
+            answers(&[("2026-12-06T10:00:05Z-0", json!("a".repeat(100)))]),
+            model_calls(
+                "2026-12-06T10:00:10Z",
+                sonnet,
+                &[("Bash", json!({"command": "cat /secret/src/orders.spec.ts"}))],
+            ),
+            answers(&[("2026-12-06T10:00:10Z-0", json!("b".repeat(200)))]),
+            model_calls(
+                "2026-12-06T10:00:15Z",
+                sonnet,
+                &[
+                    ("Read", json!({"file_path": "/secret/src/unrelated.ts"})),
+                    ("Glob", json!({"pattern": "*.ts"})),
+                ],
+            ),
+            answers(&[
+                ("2026-12-06T10:00:15Z-0", json!("c".repeat(50))),
+                ("2026-12-06T10:00:15Z-1", json!("d".repeat(25))),
+            ]),
+            model_calls(
+                "2026-12-06T10:00:25Z",
+                sonnet,
+                &[("Edit", json!({"file_path": "/secret/src/orders.ts"}))],
+            ),
+            // Prompt with no edit before the next prompt: must not be counted.
+            prompt("2026-12-06T10:01:00Z", "just explain /secret/other.ts"),
+            model_calls(
+                "2026-12-06T10:01:05Z",
+                sonnet,
+                &[("Read", json!({"file_path": "/secret/src/other.ts"}))],
+            ),
+            answers(&[("2026-12-06T10:01:05Z-0", json!("e".repeat(999)))]),
+            // Episode 2: 1 looking turn, then a mixed Read + WebFetch turn ends the run, then Write.
+            prompt("2026-12-06T10:02:00Z", "update orders"),
+            model_calls("2026-12-06T10:02:05Z", sonnet, &[("Grep", json!({}))]),
+            answers(&[("2026-12-06T10:02:05Z-0", json!("f".repeat(40)))]),
+            model_calls(
+                "2026-12-06T10:02:10Z",
+                sonnet,
+                &[
+                    ("Read", json!({"file_path": "/secret/src/orders.ts"})),
+                    ("WebFetch", json!({"url": "https://secret.example/doc"})),
+                ],
+            ),
+            answers(&[
+                ("2026-12-06T10:02:10Z-0", json!("g".repeat(500))),
+                ("2026-12-06T10:02:10Z-1", json!("h".repeat(499))),
+            ]),
+            // Lookup after the run ended does not increment T_pre.
+            model_calls(
+                "2026-12-06T10:02:15Z",
+                sonnet,
+                &[("Read", json!({"file_path": "/secret/src/orders.ts"}))],
+            ),
+            model_calls(
+                "2026-12-06T10:02:35Z",
+                sonnet,
+                &[("Write", json!({"file_path": "/secret/src/orders.ts"}))],
+            ),
+        ],
+    );
+
+    let text = report(std::slice::from_ref(&main));
+    let json_text = report_json(&[main]);
+    let parsed: Value = serde_json::from_str(&json_text).unwrap();
+
+    for leaked in [
+        "/secret/",
+        "prompt_text",
+        "orders.ts",
+        "orders.spec.ts",
+        "unrelated.ts",
+        "secret.example",
+    ] {
+        assert!(!text.contains(leaked), "text leaked {leaked}: {text}");
+        assert!(
+            !json_text.contains(leaked),
+            "json leaked {leaked}: {json_text}"
+        );
+    }
+
+    assert!(text.contains("Before the first edit:"));
+    assert!(
+        text.contains(
+            "  claude-sonnet-4-6  main  2 episodes  T_pre med 2 p90 3  removable med 0.5  30s med  415 B"
+        ),
+        "unexpected report:\n{text}"
+    );
+    assert_eq!(
+        parsed["before_first_edit"],
+        json!({
+            "claude-sonnet-4-6": {
+                "main": {
+                    "episodes": 2,
+                    "t_pre_median": 2.0,
+                    "t_pre_p90": 3,
+                    "t_removable_median": 0.5,
+                    "seconds_median": 30.0,
+                    "looking_bytes": 415,
+                }
+            }
+        })
+    );
+}
+
+#[test]
+fn episodes_split_by_model_and_subagent_and_compute_odd_and_even_medians() {
+    let config = Config::new();
+    let opus = "claude-opus-4-6";
+    let haiku = "claude-haiku-4-5";
+    let main = config.write(
+        "ffff2222.jsonl",
+        &[
+            // Opus main ep 1: T_pre 0, 5s.
+            prompt("2026-12-06T11:00:00Z", "quick edit"),
+            model_calls(
+                "2026-12-06T11:00:05Z",
+                opus,
+                &[("Edit", json!({"file_path": "src/a.rs"}))],
+            ),
+            // Opus main ep 2: T_pre 2 (sed + head of tests/ file -> 2 covered -> T_removable 1), 15s, 60 B.
+            prompt("2026-12-06T11:01:00Z", "check and edit"),
+            model_calls(
+                "2026-12-06T11:01:03Z",
+                opus,
+                &[("Bash", json!({"command": "sed -n '1,10p' src/a.rs"}))],
+            ),
+            answers(&[("2026-12-06T11:01:03Z-0", json!("x".repeat(30)))]),
+            model_calls(
+                "2026-12-06T11:01:06Z",
+                opus,
+                &[(
+                    "Bash",
+                    json!({"command": "head -n 5 tests/a_integration.rs"}),
+                )],
+            ),
+            answers(&[("2026-12-06T11:01:06Z-0", json!("y".repeat(30)))]),
+            model_calls(
+                "2026-12-06T11:01:15Z",
+                opus,
+                &[("Edit", json!({"file_path": "src/a.rs"}))],
+            ),
+            // Opus main ep 3: T_pre 4 (mcp codeglance, LSP, ls, rg), 0 covered, 50s, 40 B.
+            prompt("2026-12-06T11:02:00Z", "explore then notebook"),
+            model_calls(
+                "2026-12-06T11:02:05Z",
+                opus,
+                &[("mcp__codeglance__map_file", json!({}))],
+            ),
+            answers(&[("2026-12-06T11:02:05Z-0", json!("1".repeat(10)))]),
+            model_calls("2026-12-06T11:02:10Z", opus, &[("LSP", json!({}))]),
+            answers(&[("2026-12-06T11:02:10Z-0", json!("2".repeat(10)))]),
+            model_calls(
+                "2026-12-06T11:02:15Z",
+                opus,
+                &[("Bash", json!({"command": "ls src"}))],
+            ),
+            answers(&[("2026-12-06T11:02:15Z-0", json!("3".repeat(10)))]),
+            model_calls(
+                "2026-12-06T11:02:20Z",
+                opus,
+                &[("Bash", json!({"command": "rg foo src"}))],
+            ),
+            answers(&[("2026-12-06T11:02:20Z-0", json!("4".repeat(10)))]),
+            model_calls(
+                "2026-12-06T11:02:50Z",
+                opus,
+                &[("NotebookEdit", json!({"notebook_path": "nb.ipynb"}))],
+            ),
+            // Haiku main ep 1: T_pre 1, 1 covered -> T_removable 0, 10s, 20 B.
+            prompt("2026-12-06T11:03:00Z", "haiku edit"),
+            model_calls(
+                "2026-12-06T11:03:04Z",
+                haiku,
+                &[("Read", json!({"file_path": "src/b.rs"}))],
+            ),
+            answers(&[("2026-12-06T11:03:04Z-0", json!("z".repeat(20)))]),
+            model_calls(
+                "2026-12-06T11:03:10Z",
+                haiku,
+                &[("MultiEdit", json!({"file_path": "src/b.rs"}))],
+            ),
+        ],
+    );
+    config.write(
+        "ffff2222/subagents/sub-1.jsonl",
+        &[
+            // Opus subagent ep 1: T_pre 1, 1 covered -> T_removable 0, 10s, 30 B.
+            prompt("2026-12-06T11:04:00Z", "subtask 1"),
+            model_calls(
+                "2026-12-06T11:04:04Z",
+                opus,
+                &[("Read", json!({"file_path": "src/c.rs"}))],
+            ),
+            answers(&[("2026-12-06T11:04:04Z-0", json!("s".repeat(30)))]),
+            model_calls(
+                "2026-12-06T11:04:10Z",
+                opus,
+                &[("Edit", json!({"file_path": "src/c.rs"}))],
+            ),
+            // Opus subagent ep 2: T_pre 2, 2 covered (_test.) -> T_removable 1, 20s, 70 B.
+            prompt("2026-12-06T11:05:00Z", "subtask 2"),
+            model_calls(
+                "2026-12-06T11:05:05Z",
+                opus,
+                &[("Read", json!({"file_path": "src/c.rs"}))],
+            ),
+            answers(&[("2026-12-06T11:05:05Z-0", json!("t".repeat(35)))]),
+            model_calls(
+                "2026-12-06T11:05:10Z",
+                opus,
+                &[("Read", json!({"file_path": "src/c_test.rs"}))],
+            ),
+            answers(&[("2026-12-06T11:05:10Z-0", json!("u".repeat(35)))]),
+            model_calls(
+                "2026-12-06T11:05:20Z",
+                opus,
+                &[("Edit", json!({"file_path": "src/c.rs"}))],
+            ),
+        ],
+    );
+
+    let text = report(std::slice::from_ref(&main));
+    let parsed: Value = serde_json::from_str(&report_json(&[main])).unwrap();
+
+    assert_eq!(
+        parsed["before_first_edit"],
+        json!({
+            "claude-haiku-4-5": {
+                "main": {
+                    "episodes": 1,
+                    "t_pre_median": 1.0,
+                    "t_pre_p90": 1,
+                    "t_removable_median": 0.0,
+                    "seconds_median": 10.0,
+                    "looking_bytes": 20,
+                }
+            },
+            "claude-opus-4-6": {
+                "main": {
+                    "episodes": 3,
+                    "t_pre_median": 2.0,
+                    "t_pre_p90": 4,
+                    "t_removable_median": 0.0,
+                    "seconds_median": 15.0,
+                    "looking_bytes": 100,
+                },
+                "subagent": {
+                    "episodes": 2,
+                    "t_pre_median": 1.5,
+                    "t_pre_p90": 2,
+                    "t_removable_median": 0.5,
+                    "seconds_median": 15.0,
+                    "looking_bytes": 100,
+                }
+            }
+        })
+    );
+
+    let block: Vec<&str> = text
+        .lines()
+        .skip_while(|line| *line != "Before the first edit:")
+        .skip(1)
+        .take_while(|line| line.starts_with("  "))
+        .collect();
+    assert_eq!(
+        block,
+        [
+            "  claude-haiku-4-5  main  1 episode  T_pre med 1 p90 1  removable med 0  10s med  20 B",
+            "  claude-opus-4-6  main  3 episodes  T_pre med 2 p90 4  removable med 0  15s med  100 B",
+            "  claude-opus-4-6  subagent  2 episodes  T_pre med 1.5 p90 2  removable med 0.5  15s med  100 B",
+        ]
     );
 }

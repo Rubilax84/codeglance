@@ -74,6 +74,23 @@ pub fn report(sessions: &[Session]) -> String {
             counted(all.breakdown.subagent.transcripts, "transcript"),
         ));
     }
+    let summaries = all.episodes.summaries();
+    if !summaries.is_empty() {
+        lines.push("Before the first edit:".to_owned());
+        for (model, sides) in &summaries {
+            for (side, summary) in sides {
+                lines.push(format!(
+                    "  {model}  {side}  {}  T_pre med {} p90 {}  removable med {}  {}s med  {}",
+                    counted(summary.episodes, "episode"),
+                    format_median(summary.t_pre_median),
+                    summary.t_pre_p90,
+                    format_median(summary.t_removable_median),
+                    format_median(summary.seconds_median),
+                    size(summary.looking_bytes),
+                ));
+            }
+        }
+    }
     lines.push(match all.lookups() {
         0 => "no lookups to compare".to_owned(),
         lookups => format!(
@@ -133,6 +150,14 @@ fn counted(count: usize, word: &str) -> String {
     match count {
         1 => format!("1 {word}"),
         n => format!("{n} {word}s"),
+    }
+}
+
+fn format_median(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.1}")
     }
 }
 
