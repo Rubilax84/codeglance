@@ -1426,3 +1426,45 @@ fn an_edit_of_a_file_a_neighbour_just_edited_is_told_beside_a_put_back() {
         "{context}"
     );
 }
+
+#[test]
+fn a_long_context_nudges_on_prompt_submit_once_and_never_on_tool_use() {
+    let home = tempfile::tempdir().unwrap();
+    let transcript = compacted_session(home.path(), Some(BEFORE));
+    let mut text = std::fs::read_to_string(&transcript).unwrap();
+    text.push('\n');
+    text.push_str(
+        &json!({
+            "type": "assistant",
+            "message": {
+                "content": [{"type": "text", "text": "done"}],
+                "usage": {
+                    "input_tokens": 2_000,
+                    "cache_creation_input_tokens": 5_000,
+                    "cache_read_input_tokens": 180_000
+                }
+            }
+        })
+        .to_string(),
+    );
+    std::fs::write(&transcript, text).unwrap();
+
+    assert_eq!(
+        hook_at_home(&tool_done(&transcript), home.path()),
+        "",
+        "PostToolUse never nudges"
+    );
+    let context = added_context(
+        &hook_at_home(&prompt(&transcript), home.path()),
+        "UserPromptSubmit",
+    );
+    assert!(
+        context.contains("This conversation now holds about 187k tokens of context"),
+        "{context}"
+    );
+    assert_eq!(
+        hook_at_home(&prompt(&transcript), home.path()),
+        "",
+        "noted once per threshold"
+    );
+}

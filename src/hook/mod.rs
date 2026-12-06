@@ -8,7 +8,9 @@
 //! compaction dropped from the context. `roster` tells a session that
 //! starts which other sessions of the project work now or worked last, and
 //! `same_file` tells one that edited a file that another working now
-//! changed it a moment ago. `board_news` brings the board to a session
+//! changed it a moment ago. `context_size` nudges a long session on
+//! `UserPromptSubmit` to compact or hand off once its context crosses a
+//! threshold. `board_news` brings the board to a session
 //! without its asking, and `board_caller` tells the server which subagent
 //! makes a board call.
 
@@ -17,6 +19,7 @@ mod board_caller;
 mod board_memory;
 mod board_news;
 mod board_tool;
+mod context_size;
 mod edits;
 mod glob;
 mod grep_guard;
@@ -29,6 +32,7 @@ mod same_file;
 pub use after_compact::AfterCompact;
 pub use board_caller::BoardCaller;
 pub use board_news::BoardNews;
+pub use context_size::ContextSize;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
 pub use keep_summary::KeepSummary;
 pub use put_back::PutBack;
@@ -86,8 +90,11 @@ pub fn answer(event: &Value) -> Option<Value> {
             let sessions = sessions_dir().unwrap_or_default();
             let put_back = PutBack::due(event, &sessions).and_then(|due| due.context());
             let board = board_news(&sessions).and_then(|news| news.notice(event, board::now()));
+            let context_size = (name == USER_PROMPT_SUBMIT)
+                .then(|| ContextSize::new(sessions.clone()).notice(event))
+                .flatten();
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
-            joined(name, [put_back, board, same_file])
+            joined(name, [put_back, board, context_size, same_file])
         }
         _ => None,
     }
