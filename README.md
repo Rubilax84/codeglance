@@ -139,10 +139,15 @@ for every agent"); without it the hook guards reads as before.
 before it, `~` included), that takes most of a file over 150 lines that
 map_file outlines: the whole file, or a range of 80% of its lines or more.
 A range is the way an agent refused once reads the file anyway, so it is
-refused the same way, by its lines. A `cat` or `sed`
-whose output a pipe filters, or with a redirect, an expansion or a glob,
-is not judged; quoted names are read as the shell reads them, and a
-heredoc's body is text, not commands.
+refused the same way, by its lines. Files that are not long are judged
+together: when one call reads several of them whole and their lines pass
+300 (two long files' worth), it is refused the same way, naming each file
+with its lines. A `cat` with no quote in it may use globs and braces
+(`cat src/*.ts`, `cat src/{a,b}.ts`): they stand for the files they match
+there, up to 256 of them. A `cat` or `sed` whose output a pipe filters,
+or with a redirect, another expansion or a glob in a folder's name, is not
+judged; quoted names are read as the shell reads them, and a heredoc's
+body is text, not commands.
 The reason the agent reads names each long file and the way in: map_file, or
 `codeglance file <path>` in Bash where the server is not connected, then a
 ranged Read. Everything else runs as asked: a range over less of the file, a

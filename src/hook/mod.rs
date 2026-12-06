@@ -18,6 +18,7 @@ mod board_memory;
 mod board_news;
 mod board_tool;
 mod edits;
+mod glob;
 mod grep_guard;
 mod keep_summary;
 mod put_back;
@@ -31,7 +32,9 @@ pub use board_news::BoardNews;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
 pub use keep_summary::KeepSummary;
 pub use put_back::PutBack;
-pub use read_guard::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, ReadGuard, refusal_output};
+pub use read_guard::{
+    LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, ReadGuard, TOGETHER_LINES, refusal_output,
+};
 pub use roster::Roster;
 pub use same_file::SameFile;
 

@@ -156,6 +156,16 @@ pub fn words(text: &str) -> Vec<String> {
 /// (`<`, `>`) or a file name expansion (`*`, `?`, `[`, `~`) outside any,
 /// is not plain.
 pub fn is_plain(text: &str) -> bool {
+    plain(text, false)
+}
+
+/// Plain but for the `*` and `?` of a glob, which the shell expands to the
+/// files they match: with no quote anywhere, so every `*` and `?` is one.
+pub fn is_plain_with_globs(text: &str) -> bool {
+    !text.contains(['\'', '"']) && plain(text, true)
+}
+
+fn plain(text: &str, globs: bool) -> bool {
     let mut quote: Option<char> = None;
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -171,6 +181,7 @@ pub fn is_plain(text: &str) -> bool {
             (None, '\\') => {
                 chars.next();
             }
+            (None, '*' | '?') if globs => {}
             (None, '<' | '>' | '*' | '?' | '[' | '~') => return false,
             (None, _) => {}
         }
@@ -325,6 +336,32 @@ mod tests {
         ] {
             assert!(!is_plain(not), "{not}");
         }
+    }
+
+    #[test]
+    fn plain_with_globs_lets_only_the_globs_of_an_unquoted_command_through() {
+        for text in [
+            "cat src/*.ts",
+            "cat a?.ts",
+            "cat src/*.{ts,html}",
+            "cat a.ts",
+        ] {
+            assert!(is_plain_with_globs(text), "{text}");
+        }
+        for text in [
+            "cat 'src/*.ts'",
+            "cat \"a b.ts\" *.ts",
+            "cat $F/*.ts",
+            "cat [ab].ts",
+            "cat ~/*.ts",
+            "cat *.ts > all",
+        ] {
+            assert!(!is_plain_with_globs(text), "{text}");
+        }
+        assert!(
+            !is_plain("cat src/*.ts"),
+            "plain alone still refuses a glob"
+        );
     }
 
     #[test]
