@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.6 - 2026-12-06
 
 - **Faster on every call.** The repository that holds a folder is found by
   looking for `.git` instead of starting git, and the index and the working
