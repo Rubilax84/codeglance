@@ -42,6 +42,10 @@ impl Memory {
         }
     }
 
+    pub(super) fn forget(&self, name: &str) {
+        let _ = fs::remove_file(self.dir.join(name));
+    }
+
     pub(super) fn append(&self, name: &str, lines: &[String]) {
         let mut text = self.read(name).unwrap_or_default();
         for line in lines {

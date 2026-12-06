@@ -45,19 +45,24 @@ pub struct Tail {
     pub edits: Vec<Edit>,
 }
 
+/// Reads at most the last `limit` bytes of `path`; `None` when it cannot be read.
+pub fn read_tail(path: &Path, limit: u64) -> Option<String> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let length = file.metadata().ok()?.len();
+    let start = length.saturating_sub(limit);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(limit).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 impl Tail {
     /// The end of the transcript at `path`; `None` when it cannot be read.
     pub fn read(path: &Path) -> Option<Tail> {
-        let mut file = std::fs::File::open(path).ok()?;
-        let length = file.metadata().ok()?.len();
-        let start = length.saturating_sub(TAIL_BYTES);
-        file.seek(SeekFrom::Start(start)).ok()?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).ok()?;
         // A read that starts inside a line keeps a piece of it, which is
         // never a JSON object on its own: the line's start is missing, or
         // the closing braces of what held it are left over.
-        Some(Tail::of(&String::from_utf8_lossy(&bytes)))
+        Some(Tail::of(&read_tail(path, TAIL_BYTES)?))
     }
 
     /// What the transcript lines `text` tell, later lines overriding.

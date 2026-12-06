@@ -657,6 +657,14 @@ On every other prompt and tool call the hook only finds no summary kept and
 exits, in under 10 ms. A transcript it may not read or a failure adds
 nothing. Any other start lists the sessions beside this one (next section).
 
+On `UserPromptSubmit`, the hook also checks the last 512 KiB of the
+session's transcript for the latest assistant `message.usage` count
+(`input_tokens + cache_creation_input_tokens + cache_read_input_tokens`).
+Once the context passes 180k tokens — and at every 50k step above that
+(230k, 280k, ...) — it adds one short note suggesting `/compact` or handing
+the rest to a new session, remembering the highest threshold in the
+session's folder and forgetting it when the context drops below 180k again.
+
 ## Sessions beside each other
 
 Several sessions often work in one project at once, and a new one knows

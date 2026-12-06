@@ -11,7 +11,7 @@
 mod tail;
 pub mod utc;
 
-pub use tail::{Edit, Tail, edited_path};
+pub use tail::{Edit, Tail, edited_path, read_tail};
 
 use crate::recall::project::transcripts;
 use crate::transcript;
