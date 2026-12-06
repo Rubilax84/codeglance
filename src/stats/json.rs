@@ -9,6 +9,9 @@ use serde_json::json;
 /// `grep_in_bash_calls` those in a shell of them. `output_bytes` is the
 /// text the calls answered with, by kind: `codeglance`, `grep` (the tool),
 /// `grep_in_bash`, `lsp`, `read_whole`, `read_range` and `other`.
+/// `other_by_key` breaks `other` down by Bash program group or tool name,
+/// `read_by_ext` breaks reads down by extension group, and `turns` holds
+/// transcript and assistant-turn counts for main and subagent transcripts.
 pub fn report(sessions: &[Session]) -> String {
     let mut all = Counts::default();
     for session in sessions {
@@ -25,6 +28,12 @@ pub fn report(sessions: &[Session]) -> String {
         "whole_file_reads": all.read_whole,
         "ranged_reads": all.read_range,
         "output_bytes": all.output,
+        "other_by_key": all.breakdown.other,
+        "read_by_ext": all.breakdown.read_by_ext,
+        "turns": {
+            "main": all.breakdown.main,
+            "subagent": all.breakdown.subagent,
+        },
     })
     .to_string()
 }

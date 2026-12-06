@@ -1,4 +1,4 @@
-use codeglance::stats::{Counts, report, session};
+use codeglance::stats::{Breakdown, Bucket, Counts, Turns, report, report_json, session};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -161,6 +161,25 @@ fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
                 ("read_whole", 10),
             ]
             .into(),
+            breakdown: Breakdown {
+                other: [("cargo".to_owned(), Bucket { calls: 1, bytes: 2 })].into(),
+                read_by_ext: [(
+                    "code",
+                    Bucket {
+                        calls: 2,
+                        bytes: 10
+                    }
+                )]
+                .into(),
+                main: Turns {
+                    transcripts: 1,
+                    turns: 3,
+                },
+                subagent: Turns {
+                    transcripts: 1,
+                    turns: 1,
+                },
+            },
         },
         "the request log's Grep, the user's words and the piped grep are none; \
          an answer counts once, by its text, under its own call's kind"
@@ -205,6 +224,10 @@ fn the_report_has_a_line_a_session_and_the_share_of_codeglance() {
          codeglance: cli review 1, find_symbol 1\n\
          answers: codeglance 4 B  grep 10 B (bash 5 B)  lsp 0 B  read 10 B whole, 0 B by range  \
          everything else 2 B\n\
+         reads: code 2 calls (10 B)\n\
+         Where the rest went:\n  \
+           cargo  1 call, 2 B\n\
+         turns: main 4 turns (2 transcripts), subagent 1 turn (1 transcript)\n\
          codeglance took 40% of the 5 lookups (codeglance, grep, lsp)"
     );
     assert_eq!(
@@ -212,6 +235,7 @@ fn the_report_has_a_line_a_session_and_the_share_of_codeglance() {
         "1 session and 0 subagents, newest first:\n  \
            bbbb2222  no calls    codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
          all: codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
+         turns: main 1 turn (1 transcript), subagent 0 turns (0 transcripts)\n\
          no lookups to compare",
         "a message that only mentions a call dates nothing"
     );
@@ -334,6 +358,12 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
             "whole_file_reads": 1,
             "ranged_reads": 2,
             "output_bytes": {"codeglance": 4, "grep": 5, "grep_in_bash": 5, "lsp": 0, "other": 2, "read_whole": 10},
+            "other_by_key": {"cargo": {"calls": 1, "bytes": 2}},
+            "read_by_ext": {"code": {"calls": 3, "bytes": 10}},
+            "turns": {
+                "main": {"transcripts": 3, "turns": 5},
+                "subagent": {"transcripts": 1, "turns": 1},
+            },
         }),
         "the default window is 7 days"
     );
@@ -437,4 +467,116 @@ fn a_config_dir_s_transcripts_are_its_own_and_in_the_window() {
     );
     assert_eq!(names(std::time::SystemTime::UNIX_EPOCH).len(), 4);
     assert!(outside.path().join("gggg7777.jsonl").exists());
+}
+
+#[test]
+fn report_and_json_break_down_rest_and_turns_without_leaking_text() {
+    let config = Config::new();
+    let main = config.write(
+        "eeee1111.jsonl",
+        &[
+            calls(
+                "2026-12-05T10:00:00Z",
+                &[
+                    (
+                        "Bash",
+                        json!({"command": "git diff --stat /secret/path/token_xyz"}),
+                    ),
+                    ("Read", json!({"file_path": "/secret/dir/private_notes.md"})),
+                    (
+                        "Read",
+                        json!({"file_path": "/secret/dir/app.log", "offset": 1}),
+                    ),
+                    ("Edit", json!({"file_path": "/secret/dir/secret.rs"})),
+                    ("mcp__linear__secret_tool", json!({"query": "confidential"})),
+                ],
+            ),
+            answers(&[
+                ("2026-12-05T10:00:00Z-0", json!("x".repeat(100))),
+                ("2026-12-05T10:00:00Z-1", json!("m".repeat(50))),
+                ("2026-12-05T10:00:00Z-2", json!("l".repeat(30))),
+                (
+                    "2026-12-05T10:00:00Z-3",
+                    json!("secret_answer_body".repeat(12)),
+                ),
+                ("2026-12-05T10:00:00Z-4", json!("0123456789")),
+            ]),
+            json!({
+                "type": "assistant",
+                "timestamp": "2026-12-05T10:01:00Z",
+                "message": {"content": [{"type": "text", "text": "done"}]}
+            })
+            .to_string(),
+        ],
+    );
+    config.write(
+        "eeee1111/subagents/sub-1.jsonl",
+        &[
+            calls("2026-12-05T10:02:00Z", &[("Grep", json!({}))]),
+            json!({"type": "assistant", "message": {"content": "summary"}}).to_string(),
+        ],
+    );
+    config.write(
+        "eeee1111/subagents/sub-2.jsonl",
+        &[calls("2026-12-05T10:03:00Z", &[("Grep", json!({}))])],
+    );
+
+    let text = report(std::slice::from_ref(&main));
+    let json_text = report_json(&[main]);
+    let parsed: Value = serde_json::from_str(&json_text).unwrap();
+
+    for leaked in [
+        "/secret/",
+        "token_xyz",
+        "private_notes",
+        "secret_answer_body",
+        "secret_tool",
+        "confidential",
+    ] {
+        assert!(!text.contains(leaked), "text leaked {leaked}: {text}");
+        assert!(
+            !json_text.contains(leaked),
+            "json leaked {leaked}: {json_text}"
+        );
+    }
+
+    let rest: Vec<&str> = text
+        .lines()
+        .skip_while(|line| *line != "Where the rest went:")
+        .skip(1)
+        .take_while(|line| line.starts_with("  "))
+        .collect();
+    assert_eq!(
+        rest,
+        [
+            "  Edit  1 call, 216 B",
+            "  git diff  1 call, 100 B",
+            "  mcp__linear  1 call, 10 B",
+        ]
+    );
+    assert!(text.contains("reads: md 1 call (50 B), log 1 call (30 B)"));
+    assert!(text.contains("turns: main 2 turns (1 transcript), subagent 3 turns (2 transcripts)"));
+
+    assert_eq!(
+        parsed["other_by_key"],
+        json!({
+            "Edit": {"calls": 1, "bytes": 216},
+            "git diff": {"calls": 1, "bytes": 100},
+            "mcp__linear": {"calls": 1, "bytes": 10},
+        })
+    );
+    assert_eq!(
+        parsed["read_by_ext"],
+        json!({
+            "md": {"calls": 1, "bytes": 50},
+            "log": {"calls": 1, "bytes": 30},
+        })
+    );
+    assert_eq!(
+        parsed["turns"],
+        json!({
+            "main": {"transcripts": 1, "turns": 2},
+            "subagent": {"transcripts": 2, "turns": 3},
+        })
+    );
 }

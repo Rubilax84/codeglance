@@ -9,9 +9,11 @@
 
 mod call;
 mod json;
+mod other;
 mod render;
 
 pub use call::{Call, classify};
+pub use other::{Breakdown, Bucket, Turns, read_group};
 
 use crate::transcript;
 use serde_json::Value;
@@ -24,6 +26,8 @@ const SUBAGENTS_DIR: &str = "subagents";
 const TOOL_USE_MARK: &str = "\"tool_use\"";
 /// A line answers a call only if it holds this.
 const RESULT_MARK: &str = "\"tool_result\"";
+/// A line holds an assistant turn only if it holds this.
+const ASSISTANT_MARK: &str = "\"assistant\"";
 const DATE_CHARS: usize = 10;
 /// The calls an agent made; a request log (`api-request-blob`) repeats them.
 const ASSISTANT: &str = "assistant";
@@ -41,6 +45,7 @@ pub struct Counts {
     pub read_range: usize,
     /// Bytes of text the calls of each [`Call::kind`] answered with.
     pub output: BTreeMap<&'static str, u64>,
+    pub breakdown: Breakdown,
 }
 
 impl Counts {
@@ -52,7 +57,7 @@ impl Counts {
             Call::Lsp => self.lsp += 1,
             Call::ReadWhole => self.read_whole += 1,
             Call::ReadRange => self.read_range += 1,
-            Call::Other => {}
+            Call::Other(key) => self.breakdown.add_other_call(key),
         }
     }
 
@@ -72,6 +77,7 @@ impl Counts {
         for (kind, bytes) in &other.output {
             self.add_output(kind, *bytes);
         }
+        self.breakdown.merge(&other.breakdown);
     }
 
     pub fn codeglance_total(&self) -> usize {
@@ -117,10 +123,10 @@ pub fn session(path: &Path) -> Option<Session> {
     let path = transcript::allowed(path).ok()?;
     let mut counts = Counts::default();
     let mut date = String::new();
-    count(&path, &mut counts, &mut date);
+    count(&path, false, &mut counts, &mut date);
     let subagents = subagent_transcripts(&path);
     for subagent in &subagents {
-        count(subagent, &mut counts, &mut date);
+        count(subagent, true, &mut counts, &mut date);
     }
     Some(Session {
         name: crate::recall::session_name(&path),
@@ -130,38 +136,71 @@ pub fn session(path: &Path) -> Option<Session> {
     })
 }
 
+enum Detail {
+    None,
+    Other(String),
+    ReadExt(&'static str),
+}
+
+struct Asked {
+    kind: &'static str,
+    detail: Detail,
+}
+
 /// Adds the calls of one transcript and the size of their answers; `date`
 /// ends as the latest call seen.
-fn count(path: &Path, counts: &mut Counts, date: &mut String) {
+fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String) {
     let Ok(file) = std::fs::File::open(path) else {
         return;
     };
-    let mut asked: HashMap<String, &'static str> = HashMap::new();
+    let mut asked: HashMap<String, Asked> = HashMap::new();
+    let mut turns: usize = 0;
     for line in BufReader::new(file).lines().map_while(Result::ok) {
-        if !line.contains(TOOL_USE_MARK) && !line.contains(RESULT_MARK) {
+        if !line.contains(TOOL_USE_MARK)
+            && !line.contains(RESULT_MARK)
+            && !line.contains(ASSISTANT_MARK)
+        {
             continue;
         }
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        let Some(blocks) = event["message"]["content"].as_array() else {
-            continue;
-        };
         if event["type"] == USER {
-            answered(blocks, &mut asked, counts);
+            if let Some(blocks) = event["message"]["content"].as_array() {
+                answered(blocks, &mut asked, counts);
+            }
             continue;
         }
         if event["type"] != ASSISTANT {
             continue;
         }
+        turns += 1;
+        let Some(blocks) = event["message"]["content"].as_array() else {
+            continue;
+        };
         let calls: Vec<&Value> = blocks
             .iter()
             .filter(|block| block["type"] == "tool_use")
             .collect();
         for block in &calls {
             let call = classify(block["name"].as_str().unwrap_or_default(), &block["input"]);
+            let detail = match &call {
+                Call::Other(key) => Detail::Other(key.clone()),
+                Call::ReadWhole | Call::ReadRange => {
+                    let ext = read_group(&block["input"]);
+                    counts.breakdown.add_read_call(ext);
+                    Detail::ReadExt(ext)
+                }
+                _ => Detail::None,
+            };
             if let Some(id) = block["id"].as_str() {
-                asked.insert(id.to_owned(), call.kind());
+                asked.insert(
+                    id.to_owned(),
+                    Asked {
+                        kind: call.kind(),
+                        detail,
+                    },
+                );
             }
             counts.add(call);
         }
@@ -175,15 +214,22 @@ fn count(path: &Path, counts: &mut Counts, date: &mut String) {
             *date = at;
         }
     }
+    counts.breakdown.record_transcript(is_subagent, turns);
 }
 
 /// Each answer counts once, under the kind of the call it answers; one to
 /// a call this transcript never made counts nowhere.
-fn answered(blocks: &[Value], asked: &mut HashMap<String, &'static str>, counts: &mut Counts) {
+fn answered(blocks: &[Value], asked: &mut HashMap<String, Asked>, counts: &mut Counts) {
     for block in blocks.iter().filter(|block| block["type"] == "tool_result") {
         let id = block["tool_use_id"].as_str().unwrap_or_default();
-        if let Some(kind) = asked.remove(id) {
-            counts.add_output(kind, text_bytes(&block["content"]));
+        if let Some(call) = asked.remove(id) {
+            let bytes = text_bytes(&block["content"]);
+            counts.add_output(call.kind, bytes);
+            match call.detail {
+                Detail::Other(key) => counts.breakdown.add_other_bytes(&key, bytes),
+                Detail::ReadExt(ext) => counts.breakdown.add_read_bytes(ext, bytes),
+                Detail::None => {}
+            }
         }
     }
 }
