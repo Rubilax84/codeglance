@@ -1,8 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.3.7 - 2026-12-07
 
-- **Python and Go outliners.** `.py`, `.pyi`, and `.go` files are now outlined, indexed by semantic search, and compared by `similar`.
+- **A read refusal carries the outline.** When the guard refuses a long
+  file read whole, the refusal holds the file's outline (up to 80 lines,
+  then a pointer to `codeglance file`), so the agent goes straight to the
+  range it needs instead of asking for the outline first. The server's
+  instructions speak of grep in Bash, not of a Grep tool.
+- **Python and Go.** `.py`, `.pyi` and `.go` files are outlined (functions,
+  classes and methods, decorators, constants; Go methods under their
+  receiver type, structs, interfaces, const and var), indexed by semantic
+  search and compared by `similar`.
+- **Antigravity gets the guards.** `codeglance hook` tells an Antigravity
+  event by its camelCase `hookEventName`, and its `view_file`, `read_file`
+  and `run_command` meet the same read and grep guards as Claude Code's.
+  A refusal is `{"decision":"deny"}`; nothing refused prints nothing, never
+  `allow`, so Antigravity keeps its own permission prompt. Register it in
+  `~/.gemini/config/hooks.json` (see the README).
+- **A long session is told once to compact or hand off.** On a prompt, when
+  the context passes 180k tokens and again at each further 50k, the hook
+  adds one short note suggesting `/compact` or a new session with a brief.
+  It starts over after a compaction.
+- **`stats` shows where the rest went.** What it counted as other is split:
+  Bash by program (git diff and show apart, cargo, node tools, cat, sed,
+  head and tail, python...), reads by kind of file, other tools by name,
+  with calls and bytes; main and subagent turns apart. Numbers only.
 
 - **The grep guard answers more of the greps it should.** Measured on a
   week of real sessions, 238 greps for a definition are answered where 216
