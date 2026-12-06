@@ -210,6 +210,18 @@ pub fn other_code_may_define(path: &str, kinds: &[SymbolKind]) -> bool {
     }
 }
 
+/// Whether `path` is source in a language codeglance outlines or knows as code.
+pub(crate) fn is_code_path(path: &str) -> bool {
+    thread_local! {
+        static CODE: Outliners = Outliners::code();
+    }
+    if CODE.with(|outliners| outliners.for_path(path).is_some()) {
+        return true;
+    }
+    let ext = extension(path);
+    OTHER_CODE.contains(&ext.as_str()) || NARROW_OTHER_CODE.iter().any(|(narrow, _)| *narrow == ext)
+}
+
 /// The extension of `path`, lowercased, without the dot.
 pub(crate) fn extension(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);

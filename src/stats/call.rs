@@ -4,6 +4,7 @@
 //! server call, or a file read whole or by range. A picture or a PDF the
 //! Read tool shows is looked at, not looked up, so it is not a read here.
 
+use super::other;
 use crate::shell::{self, GREPS, Segment};
 use serde_json::Value;
 
@@ -25,7 +26,8 @@ pub enum Call {
     Lsp,
     ReadWhole,
     ReadRange,
-    Other,
+    /// Any other tool: Bash by program group, other tool by name, or picture read.
+    Other(String),
 }
 
 impl Call {
@@ -39,7 +41,7 @@ impl Call {
             Call::Lsp => "lsp",
             Call::ReadWhole => "read_whole",
             Call::ReadRange => "read_range",
-            Call::Other => "other",
+            Call::Other(_) => "other",
         }
     }
 }
@@ -51,11 +53,11 @@ pub fn classify(name: &str, input: &Value) -> Call {
     match name {
         "Grep" => Call::Grep,
         "LSP" => Call::Lsp,
-        "Read" if is_picture(input) => Call::Other,
+        "Read" if is_picture(input) => Call::Other(other::PICTURE_KEY.to_owned()),
         "Read" if input.get("offset").is_some() || input.get("limit").is_some() => Call::ReadRange,
         "Read" => Call::ReadWhole,
         "Bash" => shell(input["command"].as_str().unwrap_or_default()),
-        _ => Call::Other,
+        _ => Call::Other(other::tool_key(name)),
     }
 }
 
@@ -92,7 +94,7 @@ fn shell(command: &str) -> Call {
     });
     match searched {
         true => Call::GrepInBash,
-        false => Call::Other,
+        false => Call::Other(other::bash_group(&segments).to_owned()),
     }
 }
 
@@ -119,7 +121,10 @@ mod tests {
         );
         assert_eq!(classify("Read", &json!({"offset": 3})), Call::ReadRange);
         assert_eq!(classify("Read", &json!({"limit": 3})), Call::ReadRange);
-        assert_eq!(classify("mcp__other__find", &json!({})), Call::Other);
+        assert_eq!(
+            classify("mcp__other__find", &json!({})),
+            Call::Other("mcp__other".into())
+        );
     }
 
     #[test]
@@ -135,13 +140,13 @@ mod tests {
         ] {
             assert_eq!(
                 classify("Read", &json!({"file_path": path})),
-                Call::Other,
+                Call::Other(other::PICTURE_KEY.into()),
                 "{path}"
             );
         }
         assert_eq!(
             classify("Read", &json!({"file_path": "doc.pdf", "pages": "1-3"})),
-            Call::Other
+            Call::Other(other::PICTURE_KEY.into())
         );
         for path in ["icon.svg", "png.ts", "pngs/a.rs", "Makefile", "a.png.md"] {
             assert_eq!(
@@ -154,7 +159,10 @@ mod tests {
             classify("Read", &json!({"file_path": "big.ts", "offset": 3})),
             Call::ReadRange
         );
-        assert_eq!(classify("Bash", &json!({})), Call::Other);
+        assert_eq!(
+            classify("Bash", &json!({})),
+            Call::Other(other::OTHER.into())
+        );
     }
 
     #[test]
@@ -176,7 +184,10 @@ mod tests {
             bash("codeglance --version"),
             Call::Codeglance("cli ?".into())
         );
-        assert_eq!(bash("cat ~/work/codeglance/README.md"), Call::Other);
+        assert_eq!(
+            bash("cat ~/work/codeglance/README.md"),
+            Call::Other(other::CAT.into())
+        );
     }
 
     #[test]
@@ -208,7 +219,94 @@ mod tests {
             "cat <<< 'grep x'",
             "cat <<EOF\ngrep x never closed",
         ] {
-            assert_eq!(bash(filter), Call::Other, "{filter}");
+            assert_eq!(bash(filter).kind(), "other", "{filter}");
+        }
+    }
+
+    #[test]
+    fn bash_commands_are_grouped_by_first_unpiped_program() {
+        for (command, expected) in [
+            ("git diff --stat", other::GIT_DIFF),
+            ("git -C api diff", other::GIT_DIFF),
+            ("git show HEAD", other::GIT_SHOW),
+            ("git log -n 5", other::GIT_LOG),
+            ("git status", other::GIT),
+            ("git commit -m diff", other::GIT),
+            ("git", other::GIT),
+            ("cd x && cargo test", other::CARGO),
+            ("cargo clippy --all-targets", other::CARGO),
+            ("npx nx test", other::NODE_TOOLS),
+            ("npm run build", other::NODE_TOOLS),
+            ("pnpm install", other::NODE_TOOLS),
+            ("yarn test", other::NODE_TOOLS),
+            ("nx affected -t test", other::NODE_TOOLS),
+            ("cat a | head", other::CAT),
+            ("| head", other::OTHER),
+            ("echo hi | head", other::OTHER),
+            ("sed -n '1,10p' a.rs", other::SED),
+            ("head -n 20 a.txt", other::HEAD_TAIL),
+            ("tail -f app.log", other::HEAD_TAIL),
+            ("ls -la", other::LS_FIND),
+            ("find . -name '*.rs'", other::LS_FIND),
+            ("python script.py", other::PYTHON),
+            ("python3 -c 'print(1)'", other::PYTHON),
+            ("curl -s https://example.com", other::CURL),
+            ("gh pr view 1", other::GH_GLAB),
+            ("glab mr list", other::GH_GLAB),
+            ("cd /tmp", other::OTHER),
+            ("wc -l a.txt", other::OTHER),
+        ] {
+            assert_eq!(bash(command), Call::Other(expected.into()), "{command}");
+        }
+    }
+
+    #[test]
+    fn read_extensions_group_into_fixed_buckets() {
+        for (path, expected) in [
+            ("src/main.rs", other::EXT_CODE),
+            ("a.ts", other::EXT_CODE),
+            ("App.tsx", other::EXT_CODE),
+            ("index.js", other::EXT_CODE),
+            ("mod.mjs", other::EXT_CODE),
+            ("script.py", other::EXT_CODE),
+            ("main.go", other::EXT_CODE),
+            ("lib.cpp", other::EXT_CODE),
+            ("migrations/01.sql", other::EXT_CODE),
+            ("README.md", other::EXT_MD),
+            ("docs/GUIDE.MARKDOWN", other::EXT_MD),
+            ("package.json", other::EXT_JSON),
+            ("session.jsonl", other::EXT_JSONL),
+            ("server.log", other::EXT_LOG),
+            ("Makefile", other::EXT_OTHER),
+            ("notes.txt", other::EXT_OTHER),
+            ("", other::EXT_OTHER),
+        ] {
+            assert_eq!(
+                other::read_group(&json!({"file_path": path})),
+                expected,
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_tools_keep_name_and_mcp_reduces_to_server() {
+        for (name, expected) in [
+            ("Edit", "Edit"),
+            ("Write", "Write"),
+            ("Agent", "Agent"),
+            ("WebFetch", "WebFetch"),
+            ("TodoWrite", "TodoWrite"),
+            ("mcp__linear__list_issues", "mcp__linear"),
+            ("mcp__srv__nested__tool", "mcp__srv"),
+            ("mcp__justserver", "mcp__justserver"),
+            ("", other::OTHER),
+        ] {
+            assert_eq!(
+                classify(name, &json!({})),
+                Call::Other(expected.into()),
+                "{name}"
+            );
         }
     }
 }

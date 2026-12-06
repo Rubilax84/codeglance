@@ -6,6 +6,7 @@ use super::{Counts, Session};
 const PERCENT: usize = 100;
 const KB: u64 = 1024;
 const MB: u64 = KB * KB;
+const TOP_REST: usize = 10;
 
 pub fn report(sessions: &[Session]) -> String {
     if sessions.is_empty() {
@@ -38,6 +39,40 @@ pub fn report(sessions: &[Session]) -> String {
     }
     if !all.output.is_empty() {
         lines.push(format!("answers: {}", answers(&all)));
+    }
+    if !all.breakdown.read_by_ext.is_empty() {
+        let parts: Vec<String> = all
+            .breakdown
+            .reads_by_bytes()
+            .into_iter()
+            .map(|(ext, bucket)| {
+                format!(
+                    "{ext} {} ({})",
+                    counted(bucket.calls, "call"),
+                    size(bucket.bytes)
+                )
+            })
+            .collect();
+        lines.push(format!("reads: {}", parts.join(", ")));
+    }
+    if !all.breakdown.other.is_empty() {
+        lines.push("Where the rest went:".to_owned());
+        for (key, bucket) in all.breakdown.top_other(TOP_REST) {
+            lines.push(format!(
+                "  {key}  {}, {}",
+                counted(bucket.calls, "call"),
+                size(bucket.bytes)
+            ));
+        }
+    }
+    if all.breakdown.main.transcripts > 0 || all.breakdown.subagent.transcripts > 0 {
+        lines.push(format!(
+            "turns: main {} ({}), subagent {} ({})",
+            counted(all.breakdown.main.turns, "turn"),
+            counted(all.breakdown.main.transcripts, "transcript"),
+            counted(all.breakdown.subagent.turns, "turn"),
+            counted(all.breakdown.subagent.transcripts, "transcript"),
+        ));
     }
     lines.push(match all.lookups() {
         0 => "no lookups to compare".to_owned(),
@@ -127,5 +162,42 @@ mod tests {
             },
         };
         assert!(!report(&[session]).contains("answers:"));
+    }
+
+    #[test]
+    fn where_the_rest_went_lists_biggest_first_and_caps_at_ten() {
+        use super::super::{Breakdown, Bucket};
+        let mut breakdown = Breakdown::default();
+        for i in 0..12u64 {
+            breakdown.other.insert(
+                format!("tool_{i:02}"),
+                Bucket {
+                    calls: 1,
+                    bytes: (i + 1) * 100,
+                },
+            );
+        }
+        let session = Session {
+            name: "5e551on".to_owned(),
+            date: "2026-12-01".to_owned(),
+            subagents: 0,
+            counts: Counts {
+                breakdown,
+                ..Counts::default()
+            },
+        };
+        let out = report(&[session]);
+        let rest: Vec<&str> = out
+            .lines()
+            .skip_while(|l| *l != "Where the rest went:")
+            .skip(1)
+            .take_while(|l| l.starts_with("  "))
+            .collect();
+        assert_eq!(rest.len(), TOP_REST);
+        assert_eq!(rest[0], "  tool_11  1 call, 1.2 KB");
+        assert_eq!(rest[1], "  tool_10  1 call, 1.1 KB");
+        assert_eq!(rest[9], "  tool_02  1 call, 300 B");
+        assert!(!out.contains("tool_01"));
+        assert!(!out.contains("tool_00"));
     }
 }
