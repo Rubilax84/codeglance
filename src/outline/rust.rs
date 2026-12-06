@@ -5,17 +5,14 @@
 //! decorators, and it starts at the first of them, as a decorated class
 //! does.
 
-use super::syntax::named_children;
+use super::syntax::{clip_decorator, joined, named_children, parse, text};
 use super::{Outliner, Symbol, SymbolKind, extension};
-use anyhow::{Context as _, Result};
-use tree_sitter::{Language, Node, Parser};
+use anyhow::Result;
+use tree_sitter::{Language, Node};
 
 const RUST_EXTENSIONS: &[&str] = &["rs"];
 /// The visibility that makes an item public; `pub(crate)` stays inside.
 const PUBLIC: &str = "pub";
-/// A longer attribute (a `derive` of ten traits) is cut here.
-const ATTRIBUTE_MAX_CHARS: usize = 40;
-const CUT: &str = "…";
 
 pub struct Rust;
 
@@ -27,9 +24,7 @@ impl Outliner for Rust {
         RUST_EXTENSIONS.contains(&extension(path).as_str())
     }
     fn outline(&self, source: &str) -> Result<Vec<Symbol>> {
-        let mut parser = Parser::new();
-        parser.set_language(&Language::new(tree_sitter_rust::LANGUAGE))?;
-        let tree = parser.parse(source, None).context("the parser gave up")?;
+        let tree = parse(&Language::new(tree_sitter_rust::LANGUAGE), source)?;
         let walker = Walker {
             source: source.as_bytes(),
         };
@@ -103,12 +98,15 @@ impl Walker<'_> {
             .start_position()
             .row
             + 1;
-        let labels: Vec<String> = attributes.iter().map(|a| self.attribute(*a)).collect();
+        let labels: Vec<String> = attributes
+            .iter()
+            .map(|a| clip_decorator(text(*a, self.source)))
+            .collect();
         Some(Symbol {
             kind,
             name,
             exported: self.public(node),
-            decorator: (!labels.is_empty()).then(|| labels.join(" ")),
+            decorator: joined(labels),
             start_line,
             end_line: node.end_position().row + 1,
             name_line: (name_line != start_line).then_some(name_line),
@@ -144,25 +142,12 @@ impl Walker<'_> {
     }
 
     fn public(&self, node: Node) -> bool {
-        named_children(node).any(|n| n.kind() == "visibility_modifier" && self.text(n) == PUBLIC)
-    }
-
-    /// `#[derive(Debug, Clone)]` whole, on one line, cut past
-    /// `ATTRIBUTE_MAX_CHARS`.
-    fn attribute(&self, node: Node) -> String {
-        let text = self
-            .text(node)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        match text.char_indices().nth(ATTRIBUTE_MAX_CHARS) {
-            Some((cut, _)) => format!("{}{CUT}", text[..cut].trim_end()),
-            None => text,
-        }
+        named_children(node)
+            .any(|n| n.kind() == "visibility_modifier" && text(n, self.source) == PUBLIC)
     }
 
     fn text(&self, node: Node) -> &str {
-        node.utf8_text(self.source).unwrap_or("")
+        text(node, self.source)
     }
 }
 

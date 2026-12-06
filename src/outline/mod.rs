@@ -1,13 +1,17 @@
 //! What a source file declares, and where.
 
+mod go;
 mod languages;
 mod markdown;
+mod python;
 mod rust;
 mod state;
 mod syntax;
 
+pub use go::Go;
 pub use languages::{JavaScript, Tsx, TypeScript};
 pub use markdown::Markdown;
+pub use python::Python;
 pub use rust::Rust;
 
 use serde::{Deserialize, Serialize};
@@ -158,6 +162,8 @@ impl Outliners {
             Box::new(Tsx),
             Box::new(JavaScript),
             Box::new(Rust),
+            Box::new(Python),
+            Box::new(Go),
             Box::new(Markdown),
         ])
     }
@@ -179,10 +185,10 @@ impl Outliners {
 
 /// Extensions of source in languages codeglance does not outline: a
 /// definition there is one a grep finds and the tools never will.
-const OTHER_CODE: [&str; 35] = [
-    "astro", "c", "cc", "clj", "cpp", "cs", "cxx", "dart", "erl", "ex", "exs", "fs", "go",
-    "groovy", "h", "hh", "hpp", "hs", "java", "kt", "kts", "lua", "m", "ml", "mm", "nim", "php",
-    "pl", "py", "rb", "scala", "svelte", "swift", "vue", "zig",
+const OTHER_CODE: [&str; 33] = [
+    "astro", "c", "cc", "clj", "cpp", "cs", "cxx", "dart", "erl", "ex", "exs", "fs", "groovy", "h",
+    "hh", "hpp", "hs", "java", "kt", "kts", "lua", "m", "ml", "mm", "nim", "php", "pl", "rb",
+    "scala", "svelte", "swift", "vue", "zig",
 ];
 
 /// Languages codeglance does not outline that define only some kinds: SQL

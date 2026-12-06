@@ -399,7 +399,7 @@ fn a_file_that_is_not_source_is_not_probed() {
         .similar(&Changes::Files(vec!["README.md".into()]));
     assert_eq!(
         text.unwrap(),
-        "no chunk of code to compare (TypeScript, JavaScript or Rust)"
+        "no chunk of code to compare (TypeScript, JavaScript, Rust, Python or Go)"
     );
     let outside = tempfile::tempdir().unwrap();
     let notes = outside.path().join("notes.md");
@@ -527,7 +527,9 @@ fn the_standard_similar_compares_no_document() {
         .similar(&Changes::Files(vec!["guide.md".into()]))
         .unwrap();
     assert!(
-        answer.starts_with("no chunk of code to compare (TypeScript, JavaScript or Rust)\n"),
+        answer.starts_with(
+            "no chunk of code to compare (TypeScript, JavaScript, Rust, Python or Go)\n",
+        ),
         "{answer}"
     );
 }

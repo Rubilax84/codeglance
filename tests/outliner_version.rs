@@ -82,6 +82,53 @@ mod tests {
 }
 "#;
 
+const PYTHON: &str = r#"LIMIT = 10
+_SECRET = "x"
+plain = 1
+
+@dataclass
+class Cart:
+    def __init__(self):
+        pass
+
+    @property
+    def total(self):
+        return 0
+
+def load():
+    def inner():
+        pass
+    return inner
+
+async def _fetch():
+    pass
+"#;
+
+const GO: &str = r#"package shop
+
+type Cart struct {
+	items []int
+}
+
+type Priced interface {
+	Price() int
+}
+
+type Id string
+
+const Limit = 10
+
+var count = 0
+
+func NewCart() *Cart { return &Cart{} }
+
+func (c *Cart) Total() int {
+	return len(c.items)
+}
+
+func (c Cart) reset() {}
+"#;
+
 const MARKDOWN: &str = "# Title\n\nIntro.\n\n## Steps\n\n1. First step\n   goes on here.\n2. Second\n\n### Deep\n\nText.\n";
 
 fn samples() -> Vec<(&'static str, Vec<u8>)> {
@@ -90,6 +137,8 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
         ("sample.tsx", TSX.into()),
         ("sample.js", JAVASCRIPT.into()),
         ("sample.rs", RUST.into()),
+        ("sample.py", PYTHON.into()),
+        ("sample.go", GO.into()),
         ("sample.md", MARKDOWN.into()),
         ("notes.txt", b"one\ntwo\nthree".to_vec()),
         ("image.ts", b"\x89PNG\x00\x01".to_vec()),

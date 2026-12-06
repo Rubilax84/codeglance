@@ -1,5 +1,5 @@
 {
-  "version": "outliners-1",
+  "version": "outliners-2",
   "outlines": {
     "bundle.ts": {
       "parsed_as": "large",
@@ -15,6 +15,105 @@
       "parsed_as": "text",
       "lines": 3,
       "symbols": []
+    },
+    "sample.go": {
+      "parsed_as": "go",
+      "lines": 23,
+      "symbols": [
+        {
+          "kind": "struct",
+          "name": "Cart",
+          "exported": true,
+          "decorator": null,
+          "start_line": 3,
+          "end_line": 5,
+          "children": [],
+          "fields": 1
+        },
+        {
+          "kind": "interface",
+          "name": "Priced",
+          "exported": true,
+          "decorator": null,
+          "start_line": 7,
+          "end_line": 9,
+          "children": []
+        },
+        {
+          "kind": "type",
+          "name": "Id",
+          "exported": true,
+          "decorator": null,
+          "start_line": 11,
+          "end_line": 11,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "Limit",
+          "exported": true,
+          "decorator": null,
+          "start_line": 13,
+          "end_line": 13,
+          "children": []
+        },
+        {
+          "kind": "static",
+          "name": "count",
+          "exported": false,
+          "decorator": null,
+          "start_line": 15,
+          "end_line": 15,
+          "children": []
+        },
+        {
+          "kind": "function",
+          "name": "NewCart",
+          "exported": true,
+          "decorator": null,
+          "start_line": 17,
+          "end_line": 17,
+          "children": []
+        },
+        {
+          "kind": "impl",
+          "name": "Cart",
+          "exported": false,
+          "decorator": null,
+          "start_line": 19,
+          "end_line": 21,
+          "children": [
+            {
+              "kind": "method",
+              "name": "Total",
+              "exported": true,
+              "decorator": null,
+              "start_line": 19,
+              "end_line": 21,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "impl",
+          "name": "Cart",
+          "exported": false,
+          "decorator": null,
+          "start_line": 23,
+          "end_line": 23,
+          "children": [
+            {
+              "kind": "method",
+              "name": "reset",
+              "exported": false,
+              "decorator": null,
+              "start_line": 23,
+              "end_line": 23,
+              "children": []
+            }
+          ]
+        }
+      ]
     },
     "sample.js": {
       "parsed_as": "javascript",
@@ -136,6 +235,78 @@
               ]
             }
           ]
+        }
+      ]
+    },
+    "sample.py": {
+      "parsed_as": "python",
+      "lines": 20,
+      "symbols": [
+        {
+          "kind": "const",
+          "name": "LIMIT",
+          "exported": true,
+          "decorator": null,
+          "start_line": 1,
+          "end_line": 1,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "_SECRET",
+          "exported": false,
+          "decorator": null,
+          "start_line": 2,
+          "end_line": 2,
+          "children": []
+        },
+        {
+          "kind": "class",
+          "name": "Cart",
+          "exported": true,
+          "decorator": "@dataclass",
+          "start_line": 5,
+          "end_line": 12,
+          "name_line": 6,
+          "children": [
+            {
+              "kind": "method",
+              "name": "__init__",
+              "exported": false,
+              "decorator": null,
+              "start_line": 7,
+              "end_line": 8,
+              "children": []
+            },
+            {
+              "kind": "method",
+              "name": "total",
+              "exported": true,
+              "decorator": "@property",
+              "start_line": 10,
+              "end_line": 12,
+              "name_line": 11,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "function",
+          "name": "load",
+          "exported": true,
+          "decorator": null,
+          "start_line": 14,
+          "end_line": 17,
+          "children": []
+        },
+        {
+          "kind": "function",
+          "name": "_fetch",
+          "exported": false,
+          "decorator": null,
+          "start_line": 19,
+          "end_line": 20,
+          "children": []
         }
       ]
     },

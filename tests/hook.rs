@@ -144,12 +144,14 @@ fn a_range_over_most_of_a_long_file_is_refused_like_a_whole_read() {
 fn only_files_codeglance_outlines_are_refused() {
     let repo = TempRepo::new();
     let long = source(LONG_FILE_LINES * 2);
-    repo.write("a.py", &long)
+    repo.write("a.rb", &long)
         .write("a.md", &long)
+        .write("a.py", &long)
         .write("a.mjs", &long)
         .write("a.tsx", &long);
-    assert_eq!(refused(&read(&repo.root().join("a.py"), json!({}))), None);
+    assert_eq!(refused(&read(&repo.root().join("a.rb"), json!({}))), None);
     assert_eq!(refused(&read(&repo.root().join("a.md"), json!({}))), None);
+    assert!(refused(&read(&repo.root().join("a.py"), json!({}))).is_some());
     assert!(refused(&read(&repo.root().join("a.mjs"), json!({}))).is_some());
     assert!(refused(&read(&repo.root().join("a.tsx"), json!({}))).is_some());
 }
@@ -981,19 +983,18 @@ fn a_grep_the_guard_cannot_answer_in_full_runs() {
     );
 }
 
-/// Python defines classes too, and codeglance does not read it: the grep
+/// Ruby defines classes too, and codeglance does not read it: the grep
 /// runs where it would find more than the tools know, and only there.
 #[test]
 fn a_grep_where_another_language_names_it_runs() {
     let repo = shop();
-    repo.write("server/models.py", "class Cart:\n    pass\n")
-        .commit();
-    for path in [".", "server", "server/models.py"] {
+    repo.write("server/models.rb", "class Cart\nend\n").commit();
+    for path in [".", "server", "server/models.rb"] {
         let out = bash(repo.root(), &format!("grep -rn 'class Cart' {path}"));
         assert_eq!(refused(&out), None, "{path}");
     }
     let reason =
-        refused(&bash(repo.root(), "grep -rn 'class Cart' libs")).expect("no Python under libs");
+        refused(&bash(repo.root(), "grep -rn 'class Cart' libs")).expect("no Ruby under libs");
     assert!(
         reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
         "{reason}"
@@ -1005,8 +1006,7 @@ fn a_grep_where_another_language_names_it_runs() {
 #[test]
 fn another_language_naming_it_at_one_path_of_several_runs() {
     let repo = shop();
-    repo.write("server/models.py", "class Cart:\n    pass\n")
-        .commit();
+    repo.write("server/models.rb", "class Cart\nend\n").commit();
     for command in [
         "grep -rn 'class Cart' libs server",
         "grep -rn 'class Cart' server libs",
@@ -1020,7 +1020,7 @@ fn another_language_naming_it_at_one_path_of_several_runs() {
 #[test]
 fn another_language_that_does_not_name_it_is_no_reason_to_run() {
     let repo = shop();
-    repo.write("server/models.py", "class Basket:\n    pass\n")
+    repo.write("server/models.rb", "class Basket\nend\n")
         .write("ios/App.swift", "struct App {}\n")
         .commit();
     for command in [
@@ -1036,7 +1036,7 @@ fn another_language_that_does_not_name_it_is_no_reason_to_run() {
     assert_eq!(
         refused(&bash(repo.root(), "grep -rn 'class Basket' .")),
         None,
-        "the Python file names Basket"
+        "the Ruby file names Basket"
     );
 }
 
@@ -1046,11 +1046,11 @@ fn another_language_that_does_not_name_it_is_no_reason_to_run() {
 fn too_much_other_code_to_read_runs() {
     let many = shop();
     for n in 0..=OTHER_CODE_READ_FILES {
-        many.write(&format!("server/m{n}.py"), "x = 1\n");
+        many.write(&format!("server/m{n}.rb"), "x = 1\n");
     }
     many.commit();
     assert_eq!(refused(&bash(many.root(), "grep -rn 'class Cart' .")), None);
-    std::fs::remove_file(many.root().join("server/m0.py")).unwrap();
+    std::fs::remove_file(many.root().join("server/m0.rb")).unwrap();
     many.git(&["add", "-A"]);
     many.commit();
     assert!(
@@ -1059,12 +1059,12 @@ fn too_much_other_code_to_read_runs() {
     );
     let big = shop();
     let half = "x = 1\n".repeat((OTHER_CODE_READ_BYTES / 2 / 6) as usize + 1);
-    big.write("server/a.py", &half).commit();
+    big.write("server/a.rb", &half).commit();
     assert!(
         refused(&bash(big.root(), "grep -rn 'class Cart' .")).is_some(),
         "half the bytes it reads"
     );
-    big.write("server/b.py", &half).commit();
+    big.write("server/b.rb", &half).commit();
     assert_eq!(refused(&bash(big.root(), "grep -rn 'class Cart' .")), None);
 }
 
@@ -1073,8 +1073,8 @@ fn too_much_other_code_to_read_runs() {
 fn other_code_it_cannot_read_runs() {
     use std::os::unix::fs::PermissionsExt;
     let repo = shop();
-    repo.write("server/closed.py", "x = 1\n").commit();
-    let closed = repo.root().join("server/closed.py");
+    repo.write("server/closed.rb", "x = 1\n").commit();
+    let closed = repo.root().join("server/closed.rb");
     std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
     let whole = refused(&bash(repo.root(), "grep -rn 'class Cart' ."));
     let libs = refused(&bash(repo.root(), "grep -rn 'class Cart' libs"));
@@ -1092,7 +1092,7 @@ fn other_code_it_cannot_read_runs() {
 #[test]
 fn a_filter_naming_the_files_narrows_the_answer() {
     let repo = shop();
-    repo.write("server/models.py", "class Cart:\n    pass\n")
+    repo.write("server/models.swift", "class Cart {}\n")
         .write("libs/cart/src/cart.spec.ts", "class Cart {}\n")
         .commit();
     for command in [
@@ -1115,9 +1115,9 @@ fn a_filter_naming_the_files_narrows_the_answer() {
     assert!(reason.contains("cart.spec.ts:1"), "{reason}");
     assert!(!reason.contains("libs/cart/src/cart.ts:"), "{reason}");
     for command in [
-        "grep -rn --include='*.py' 'class Cart' .",
-        "rg -n -t py 'class Cart'",
-        "rg -n -g '*.ts' -g '*.py' 'class Cart'",
+        "grep -rn --include='*.swift' 'class Cart' .",
+        "rg -n -t swift 'class Cart'",
+        "rg -n -g '*.ts' -g '*.swift' 'class Cart'",
     ] {
         assert_eq!(refused(&bash(repo.root(), command)), None, "{command}");
     }
