@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Python and Go outliners.** `.py`, `.pyi`, and `.go` files are now outlined, indexed by semantic search, and compared by `similar`.
+
 - **The grep guard answers more of the greps it should.** Measured on a
   week of real sessions, 238 greps for a definition are answered where 216
   were, and none it answered before runs now.

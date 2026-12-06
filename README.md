@@ -355,7 +355,8 @@ code only, search does not embed documents, and the read hook lets a long
 document be read whole.
 
 Languages: TypeScript (`.ts .mts .cts`, `.tsx`), JavaScript
-(`.js .mjs .cjs .jsx`) and Rust (`.rs`), through tree-sitter, and Markdown.
+(`.js .mjs .cjs .jsx`), Rust (`.rs`), Python (`.py .pyi`) and Go (`.go`),
+through tree-sitter, and Markdown.
 Every other file shows its line count. In Rust an `impl` is named by its
 type (`impl Cart`, `impl Display for Cart`), its methods under it, so
 `read_symbol Cart.fmt` finds a method in either; an inline `mod` holds its
@@ -395,7 +396,7 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   `tokenizer.json` beside it or `--tokenizer <file>`. Without a model the
   server does not list `search_code` at all; on other systems it builds
   and runs without it.
-- **What is embedded:** every TypeScript, JavaScript and Rust file git knows, cut
+- **What is embedded:** every TypeScript, JavaScript, Rust, Python and Go file git knows, cut
   along its outline: one chunk per top-level function, type and const, a
   class as its header plus one chunk per method (with the class line for
   context), a file without declarations as one chunk. Each chunk starts at

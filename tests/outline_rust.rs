@@ -1,37 +1,9 @@
+mod support;
+
 use codeglance::outline::{Outliner, Rust, Symbol};
 
-/// One line per symbol: `export? #[attr]? kind name start-end (name at N)?`,
-/// children indented.
 fn flat(source: &str) -> Vec<String> {
-    fn walk(symbol: &Symbol, depth: usize, out: &mut Vec<String>) {
-        let mut line = "  ".repeat(depth);
-        if symbol.exported {
-            line.push_str("export ");
-        }
-        if let Some(decorator) = &symbol.decorator {
-            line.push_str(decorator);
-            line.push(' ');
-        }
-        line.push_str(&format!(
-            "{} {} {}-{}",
-            symbol.kind.label(),
-            symbol.name,
-            symbol.start_line,
-            symbol.end_line
-        ));
-        if let Some(at) = symbol.name_line {
-            line.push_str(&format!(" (name at {at})"));
-        }
-        out.push(line);
-        for child in &symbol.children {
-            walk(child, depth + 1, out);
-        }
-    }
-    let mut out = Vec::new();
-    for symbol in Rust.outline(source).unwrap() {
-        walk(&symbol, 0, &mut out);
-    }
-    out
+    support::flat_outline(&Rust, source)
 }
 
 const CART: &str = r#"use std::fmt;

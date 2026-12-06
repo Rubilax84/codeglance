@@ -175,7 +175,7 @@ pub fn search_hits(hits: &[Hit], unindexed: usize) -> String {
         ));
     }
     if lines.is_empty() {
-        return "no code to search here (TypeScript, JavaScript or Rust)".to_owned();
+        return "no code to search here (TypeScript, JavaScript, Rust, Python or Go)".to_owned();
     }
     lines.join("\n")
 }
@@ -203,7 +203,8 @@ pub fn similar(report: &Report) -> String {
     }
     if lines.is_empty() {
         lines.push(match findings.len() {
-            0 => "no chunk of code to compare (TypeScript, JavaScript or Rust)".to_owned(),
+            0 => "no chunk of code to compare (TypeScript, JavaScript, Rust, Python or Go)"
+                .to_owned(),
             1 => format!("nothing similar (cos {FLOOR:.2} or more) to the 1 chunk"),
             n => format!("nothing similar (cos {FLOOR:.2} or more) to any of {n} chunks"),
         });
