@@ -1,6 +1,8 @@
 mod support;
 
-use codeglance::hook::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, RESEND_LIMIT, TOGETHER_LINES};
+use codeglance::hook::{
+    LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, RESEND_LIMIT, TOGETHER_LINES,
+};
 use codeglance::tools::{OTHER_CODE_READ_BYTES, OTHER_CODE_READ_FILES};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -277,12 +279,128 @@ fn a_long_file_cat_anywhere_in_a_compound_command_is_refused_by_name() {
         "{reason}"
     );
     assert!(reason.contains("`codeglance file src/long.ts`"), "{reason}");
+    assert!(
+        !reason.contains("\n\n"),
+        "several long files refused together carry no outline: {reason}"
+    );
     assert_eq!(
         refused(&bash(
             repo.root(),
             "cat REVIEW.md src/short.ts; sed -n 1,40p src/long.ts"
         )),
         None
+    );
+}
+
+#[test]
+fn a_single_file_refusal_carries_its_outline_as_file_prints_it() {
+    let repo = TempRepo::new();
+    let mut body = String::from("export class Cart {\n  total() {\n    return 1;\n  }\n}\n");
+    for n in 0..LONG_FILE_LINES {
+        body.push_str(&format!("// line {n}\n"));
+    }
+    body.push_str("export function checkout() {}\n");
+    repo.write("src/cart.ts", &body).commit();
+
+    let printed = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["file", "src/cart.ts"])
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    assert!(printed.status.success());
+    let expected_outline = String::from_utf8(printed.stdout).unwrap();
+    let expected_outline = expected_outline.trim_end();
+
+    let reason = refused(&read(&repo.root().join("src/cart.ts"), json!({}))).unwrap();
+    let (message, outline) = reason.split_once("\n\n").expect("outline appended");
+    assert!(
+        message.starts_with(&format!("src/cart.ts is {} lines.", LONG_FILE_LINES + 6)),
+        "{message}"
+    );
+    assert!(
+        message.ends_with("read_symbol (`codeglance read <name>`)."),
+        "{message}"
+    );
+    assert_eq!(outline, expected_outline);
+
+    let bash_reason = refused(&bash(repo.root(), "cat src/cart.ts")).unwrap();
+    let (bash_message, bash_outline) = bash_reason.split_once("\n\n").expect("outline in Bash too");
+    assert!(
+        bash_message.ends_with("and run the rest of the command without reading the whole file."),
+        "{bash_message}"
+    );
+    assert_eq!(bash_outline, expected_outline);
+}
+
+#[test]
+fn a_long_outline_in_a_refusal_is_capped_with_the_count_left_out() {
+    let repo = TempRepo::new();
+    repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
+    let mut exact = source(OUTLINE_MAX_LINES - 1);
+    exact.push_str(&"// pad\n".repeat(LONG_FILE_LINES));
+    repo.write("src/exact.ts", &exact);
+    let mut one_over = source(OUTLINE_MAX_LINES);
+    one_over.push_str(&"// pad\n".repeat(LONG_FILE_LINES));
+    repo.write("src/one_over.ts", &one_over);
+
+    let reason = refused(&read(&repo.root().join("src/long.ts"), json!({}))).unwrap();
+    let (_, outline) = reason.split_once("\n\n").expect("outline appended");
+    let lines: Vec<&str> = outline.lines().collect();
+    let left = (LONG_FILE_LINES + 2) - OUTLINE_MAX_LINES;
+    assert_eq!(lines.len(), OUTLINE_MAX_LINES + 1, "{outline}");
+    assert_eq!(lines[0], "export const c0 L1-1");
+    assert_eq!(
+        lines[OUTLINE_MAX_LINES - 1],
+        format!(
+            "export const c{} L{n}-{n}",
+            OUTLINE_MAX_LINES - 1,
+            n = OUTLINE_MAX_LINES
+        )
+    );
+    assert_eq!(
+        lines[OUTLINE_MAX_LINES],
+        format!("… {left} more lines: `codeglance file src/long.ts` prints all of it")
+    );
+
+    let exact_reason = refused(&read(&repo.root().join("src/exact.ts"), json!({}))).unwrap();
+    let (_, exact_outline) = exact_reason.split_once("\n\n").expect("outline appended");
+    let exact_lines: Vec<&str> = exact_outline.lines().collect();
+    assert_eq!(exact_lines.len(), OUTLINE_MAX_LINES, "{exact_outline}");
+    assert!(
+        !exact_outline.contains("prints all of it"),
+        "at the cap nothing is left out: {exact_outline}"
+    );
+
+    let over_reason = refused(&read(&repo.root().join("src/one_over.ts"), json!({}))).unwrap();
+    let (_, over_outline) = over_reason.split_once("\n\n").expect("outline appended");
+    let over_lines: Vec<&str> = over_outline.lines().collect();
+    assert_eq!(over_lines.len(), OUTLINE_MAX_LINES + 1, "{over_outline}");
+    assert_eq!(
+        over_lines[OUTLINE_MAX_LINES],
+        "… 1 more line: `codeglance file src/one_over.ts` prints all of it"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_whose_outline_cannot_be_built_keeps_the_refusal_without_an_outline() {
+    let repo = TempRepo::new();
+    repo.write("src/plain.txt", &"a line\n".repeat(LONG_FILE_LINES + 1));
+    std::os::unix::fs::symlink(
+        repo.root().join("src/plain.txt"),
+        repo.root().join("src/alias.ts"),
+    )
+    .unwrap();
+    let reason = refused(&read(&repo.root().join("src/alias.ts"), json!({}))).unwrap();
+    assert_eq!(
+        reason,
+        format!(
+            "src/plain.txt is {} lines. Outline it first: map_file from the codeglance MCP \
+             server, or `codeglance file src/plain.txt` in Bash. Then read only the line range \
+             you need (Read with offset and limit, or sed -n), or one definition by its name \
+             with read_symbol (`codeglance read <name>`).",
+            LONG_FILE_LINES + 1
+        )
     );
 }
 

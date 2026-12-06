@@ -110,29 +110,34 @@ impl Outlines {
 
     /// The outline of `bytes` as the file `path` would be read, cached nowhere.
     pub fn parse(&self, path: &str, bytes: &[u8]) -> Outline {
-        let lines = count_lines(bytes);
-        let only_lines = |parsed_as: &str| Outline {
-            parsed_as: parsed_as.to_owned(),
-            lines,
-            symbols: Vec::new(),
+        parse(&self.outliners, path, bytes)
+    }
+}
+
+/// The outline of `bytes` as `outliners` read the file `path`.
+pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline {
+    let lines = count_lines(bytes);
+    let only_lines = |parsed_as: &str| Outline {
+        parsed_as: parsed_as.to_owned(),
+        lines,
+        symbols: Vec::new(),
+    };
+    if is_binary(bytes) {
+        return Outline {
+            lines: 0,
+            ..only_lines(BINARY)
         };
-        if bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0) {
-            return Outline {
-                lines: 0,
-                ..only_lines(BINARY)
-            };
-        }
-        let Some(outliner) = self.outliners.for_path(path) else {
-            return only_lines(TEXT);
-        };
-        if bytes.len() > MAX_PARSE_BYTES {
-            return only_lines(LARGE);
-        }
-        let source = String::from_utf8_lossy(bytes);
-        Outline {
-            symbols: outliner.outline(&source).unwrap_or_default(),
-            ..only_lines(outliner.language())
-        }
+    }
+    let Some(outliner) = outliners.for_path(path) else {
+        return only_lines(TEXT);
+    };
+    if bytes.len() > MAX_PARSE_BYTES {
+        return only_lines(LARGE);
+    }
+    let source = String::from_utf8_lossy(bytes);
+    Outline {
+        symbols: outliner.outline(&source).unwrap_or_default(),
+        ..only_lines(outliner.language())
     }
 }
 
@@ -141,6 +146,10 @@ impl Outlines {
 /// chosen. Such a cache is neither read nor written.
 fn commits_a_cache(repo: &Repo) -> bool {
     repo.files_under(CACHE_DIR).next().is_some()
+}
+
+fn is_binary(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0)
 }
 
 pub(crate) fn count_lines(bytes: &[u8]) -> usize {
