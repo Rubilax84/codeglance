@@ -14,6 +14,23 @@ use crate::scope::{self, Scope};
 use anyhow::{Result, bail};
 use std::path::PathBuf;
 
+/// The most files in a language the tools do not outline that are read to
+/// see whether they name a definition asked for, and the most bytes of
+/// them: past either, they are taken to define it, as a grep there might.
+pub const OTHER_CODE_READ_FILES: usize = 256;
+pub const OTHER_CODE_READ_BYTES: u64 = 16 << 20;
+
+/// What the tools know of the definitions of a name in some files.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Exact {
+    /// As find_symbol lists them.
+    Found(String),
+    /// None is there.
+    Nowhere,
+    /// Source the tools do not outline may hold one: only a grep can say.
+    Unknown,
+}
+
 pub struct Tools {
     source: Box<dyn RepoSource>,
     outlines: Outlines,
@@ -76,30 +93,34 @@ impl Tools {
         Ok(render::definitions(name, &kept, total))
     }
 
-    /// The definitions named exactly `name` that are one of `kinds`, as
-    /// find_symbol lists them; `None` when there is none, or when `target`
-    /// holds source the tools do not outline, which may define it too.
+    /// The definitions named exactly `name` that are one of `kinds`, in
+    /// the files of `target` that `keeps` takes; unknown when one of those
+    /// files is source the tools do not outline that names it, which may
+    /// define it too.
     pub fn exact_definitions(
         &self,
         name: &str,
         kinds: &[SymbolKind],
         target: Option<&str>,
-    ) -> Result<Option<String>> {
+        keeps: &dyn Fn(&str) -> bool,
+    ) -> Result<Exact> {
         let name = asked(name)?;
         let repo = self.scan()?;
-        if self.holds_other_code(&repo, target, kinds)? {
-            return Ok(None);
+        let mut paths = scope::paths(&repo, target)?;
+        paths.retain(|path| keeps(path));
+        if self.other_code_may_define(&repo, &paths, name, kinds) {
+            return Ok(Exact::Unknown);
         }
         let exact: Vec<Definition> = self
-            .definitions(&repo, name, target)?
+            .definitions_among(&repo, name, paths)?
             .into_iter()
             .filter(|definition| definition.name == name && kinds.contains(&definition.kind))
             .collect();
         if exact.is_empty() {
-            return Ok(None);
+            return Ok(Exact::Nowhere);
         }
         let (kept, total) = find::rank(name, exact);
-        Ok(Some(render::definitions(name, &kept, total)))
+        Ok(Exact::Found(render::definitions(name, &kept, total)))
     }
 
     /// The source of the definitions named exactly `name`, or `Class.method`;
@@ -126,28 +147,56 @@ impl Tools {
         Ok(render::bodies(&bodies, total))
     }
 
-    /// Whether `target` holds source in a language the tools do not
-    /// outline, whose definitions of one of `kinds` only a grep would find.
-    fn holds_other_code(
+    /// Whether one of `paths` is source in a language the tools do not
+    /// outline that may define `name` as one of `kinds`, which only a grep
+    /// would find: one that names it, or more of them than are read.
+    fn other_code_may_define(
         &self,
         repo: &Repo,
-        target: Option<&str>,
+        paths: &[String],
+        name: &str,
         kinds: &[SymbolKind],
-    ) -> Result<bool> {
-        Ok(scope::paths(repo, target)?.iter().any(|path| {
-            !self.outlines.defines(path) && outline::other_code_may_define(path, kinds)
-        }))
+    ) -> bool {
+        let other: Vec<&String> = paths
+            .iter()
+            .filter(|path| {
+                !self.outlines.defines(path) && outline::other_code_may_define(path, kinds)
+            })
+            .collect();
+        if other.len() > OTHER_CODE_READ_FILES {
+            return true;
+        }
+        let mut read = 0;
+        other.iter().any(|path| {
+            let Ok(bytes) = repo.read(path) else {
+                return true;
+            };
+            read += bytes.len() as u64;
+            read > OTHER_CODE_READ_BYTES || names(&bytes, name)
+        })
     }
 
     /// Every definition whose name starts with `name`, from the outlines of
-    /// the code files, through the same cache; a document is not opened.
+    /// the code files of `target`.
     fn definitions(
         &self,
         repo: &Repo,
         name: &str,
         target: Option<&str>,
     ) -> Result<Vec<Definition>> {
-        let code: Vec<String> = scope::paths(repo, target)?
+        self.definitions_among(repo, name, scope::paths(repo, target)?)
+    }
+
+    /// Every definition whose name starts with `name`, from the outlines of
+    /// the code files among `paths`, through the same cache; a document is
+    /// not opened.
+    fn definitions_among(
+        &self,
+        repo: &Repo,
+        name: &str,
+        paths: Vec<String>,
+    ) -> Result<Vec<Definition>> {
+        let code: Vec<String> = paths
             .into_iter()
             .filter(|path| self.outlines.defines(path))
             .collect();
@@ -160,6 +209,13 @@ impl Tools {
     fn scan(&self) -> Result<Repo> {
         self.source.scan()
     }
+}
+
+/// Whether `bytes` hold `name` anywhere.
+fn names(bytes: &[u8], name: &str) -> bool {
+    bytes
+        .windows(name.len())
+        .any(|window| window == name.as_bytes())
 }
 
 /// The name asked for, without the spaces around it.

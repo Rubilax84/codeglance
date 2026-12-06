@@ -1,6 +1,7 @@
 mod support;
 
 use codeglance::hook::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, RESEND_LIMIT};
+use codeglance::tools::{OTHER_CODE_READ_BYTES, OTHER_CODE_READ_FILES};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
@@ -675,7 +676,12 @@ fn a_grep_the_guard_cannot_answer_in_full_runs() {
         (
             repo.root().to_path_buf(),
             "grep -rn --include='*.spec.ts' 'class Cart' .",
-            "only some of the files searched",
+            "defined in none of the files searched",
+        ),
+        (
+            repo.root().to_path_buf(),
+            "grep -rn --exclude='*.spec.ts' 'class Cart' .",
+            "a filter on the files it does not keep",
         ),
         (
             repo.root().to_path_buf(),
@@ -740,7 +746,7 @@ fn a_grep_the_guard_cannot_answer_in_full_runs() {
 /// Python defines classes too, and codeglance does not read it: the grep
 /// runs where it would find more than the tools know, and only there.
 #[test]
-fn a_grep_where_another_language_lives_runs() {
+fn a_grep_where_another_language_names_it_runs() {
     let repo = shop();
     repo.write("server/models.py", "class Cart:\n    pass\n")
         .commit();
@@ -756,8 +762,163 @@ fn a_grep_where_another_language_lives_runs() {
     );
 }
 
+/// One path where only a grep can tell stops the whole answer: the
+/// definitions from the other paths alone would hide the one there.
+#[test]
+fn another_language_naming_it_at_one_path_of_several_runs() {
+    let repo = shop();
+    repo.write("server/models.py", "class Cart:\n    pass\n")
+        .commit();
+    for command in [
+        "grep -rn 'class Cart' libs server",
+        "grep -rn 'class Cart' server libs",
+    ] {
+        assert_eq!(refused(&bash(repo.root(), command)), None, "{command}");
+    }
+}
+
+/// Source in a language codeglance does not outline that never names the
+/// definition cannot hold it: the grep is answered from the rest.
+#[test]
+fn another_language_that_does_not_name_it_is_no_reason_to_run() {
+    let repo = shop();
+    repo.write("server/models.py", "class Basket:\n    pass\n")
+        .write("ios/App.swift", "struct App {}\n")
+        .commit();
+    for command in [
+        "grep -rn 'class Cart' .",
+        "grep -rn 'class Cart' libs server ios",
+    ] {
+        let reason = refused(&bash(repo.root(), command)).expect(command);
+        assert!(
+            reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
+            "{reason}"
+        );
+    }
+    assert_eq!(
+        refused(&bash(repo.root(), "grep -rn 'class Basket' .")),
+        None,
+        "the Python file names Basket"
+    );
+}
+
+/// Reading every file of another language could cost more than the grep:
+/// past the files or the bytes it reads, the grep runs.
+#[test]
+fn too_much_other_code_to_read_runs() {
+    let many = shop();
+    for n in 0..=OTHER_CODE_READ_FILES {
+        many.write(&format!("server/m{n}.py"), "x = 1\n");
+    }
+    many.commit();
+    assert_eq!(refused(&bash(many.root(), "grep -rn 'class Cart' .")), None);
+    std::fs::remove_file(many.root().join("server/m0.py")).unwrap();
+    many.git(&["add", "-A"]);
+    many.commit();
+    assert!(
+        refused(&bash(many.root(), "grep -rn 'class Cart' .")).is_some(),
+        "as many files as it reads"
+    );
+    let big = shop();
+    let half = "x = 1\n".repeat((OTHER_CODE_READ_BYTES / 2 / 6) as usize + 1);
+    big.write("server/a.py", &half).commit();
+    assert!(
+        refused(&bash(big.root(), "grep -rn 'class Cart' .")).is_some(),
+        "half the bytes it reads"
+    );
+    big.write("server/b.py", &half).commit();
+    assert_eq!(refused(&bash(big.root(), "grep -rn 'class Cart' .")), None);
+}
+
+/// A file it cannot read may hold anything.
+#[test]
+fn other_code_it_cannot_read_runs() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = shop();
+    repo.write("server/closed.py", "x = 1\n").commit();
+    let closed = repo.root().join("server/closed.py");
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let whole = refused(&bash(repo.root(), "grep -rn 'class Cart' ."));
+    let libs = refused(&bash(repo.root(), "grep -rn 'class Cart' libs"));
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(whole, None);
+    assert!(libs.is_some());
+    assert!(
+        refused(&bash(repo.root(), "grep -rn 'class Cart' .")).is_some(),
+        "readable again"
+    );
+}
+
+/// A filter that names the files searched narrows the answer to them, and
+/// keeps another language out when it is not among them.
+#[test]
+fn a_filter_naming_the_files_narrows_the_answer() {
+    let repo = shop();
+    repo.write("server/models.py", "class Cart:\n    pass\n")
+        .write("libs/cart/src/cart.spec.ts", "class Cart {}\n")
+        .commit();
+    for command in [
+        "grep -rn --include='*.ts' 'class Cart' .",
+        "rg -n -g '*.ts' 'class Cart'",
+        "rg -n --type ts 'class Cart'",
+    ] {
+        let reason = refused(&bash(repo.root(), command)).expect(command);
+        assert!(
+            reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
+            "{reason}"
+        );
+        assert!(reason.contains("libs/cart/src/cart.spec.ts:1"), "{reason}");
+    }
+    let reason = refused(&bash(
+        repo.root(),
+        "grep -rn --include='*.spec.ts' 'class Cart' .",
+    ))
+    .expect("the spec only");
+    assert!(reason.contains("cart.spec.ts:1"), "{reason}");
+    assert!(!reason.contains("libs/cart/src/cart.ts:"), "{reason}");
+    for command in [
+        "grep -rn --include='*.py' 'class Cart' .",
+        "rg -n -t py 'class Cart'",
+        "rg -n -g '*.ts' -g '*.py' 'class Cart'",
+    ] {
+        assert_eq!(refused(&bash(repo.root(), command)), None, "{command}");
+    }
+}
+
+/// Choices that look for one name are answered as one search.
+#[test]
+fn an_alternation_of_one_name_is_answered() {
+    let repo = shop();
+    repo.write("libs/cart/src/money.ts", "export const total = 1;\n")
+        .commit();
+    let reason = refused(&bash(
+        repo.root(),
+        r#"grep -rn "export function total\|export const total" libs"#,
+    ))
+    .expect("one name, two keywords");
+    assert!(
+        reason.contains("libs/cart/src/money.ts:1  const  total"),
+        "{reason}"
+    );
+    let reason = refused(&bash(repo.root(), "rg -n '(class|interface) Cart' libs"))
+        .expect("a group of keywords");
+    assert!(
+        reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
+        "{reason}"
+    );
+    assert_eq!(
+        refused(&bash(
+            repo.root(),
+            r#"grep -rn "class Cart\|class Basket" libs"#
+        )),
+        None,
+        "two names"
+    );
+}
+
 /// SQL creates functions and types, never classes: migrations beside the
-/// code stop a grep for a function or a type, not one for a class.
+/// code that name it stop a grep for a function or a type, not one for a
+/// class.
 #[test]
 fn sql_stops_only_a_grep_for_what_sql_defines() {
     let repo = shop();
@@ -776,7 +937,13 @@ fn sql_stops_only_a_grep_for_what_sql_defines() {
         reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
         "{reason}"
     );
-    for wanted in ["function total", "type Money", "fn total"] {
+    let reason = refused(&bash(repo.root(), "grep -rn 'type Money' ."))
+        .expect("the migration does not name Money");
+    assert!(
+        reason.contains("libs/cart/src/money.ts:1  type  Money"),
+        "{reason}"
+    );
+    for wanted in ["function total", "fn total"] {
         let out = bash(repo.root(), &format!("grep -rn '{wanted}' ."));
         assert_eq!(refused(&out), None, "{wanted}");
         let out = bash(repo.root(), &format!("grep -rn '{wanted}' libs"));

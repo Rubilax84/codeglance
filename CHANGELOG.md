@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **The grep guard answers more of the greps it should.** Measured on a
+  week of real sessions, 238 greps for a definition are answered where 216
+  were, and none it answered before runs now.
+  - A grep over a whole folder is no longer let through because the
+    folder holds Python, Swift or SQL somewhere: such files stop it only
+    when they mention the name (up to 256 files and 16 MiB read).
+  - grep's `--include` and ripgrep's `-g` and `-t` narrow the answer to
+    the files they name instead of letting the grep run.
+  - An alternation of one name, `export (function|const) total` or
+    `class Cart\|interface Cart`, is answered with the definitions of
+    either kind.
+- **Fixed: a grep over several paths no longer hides a definition.** When
+  one path held a language codeglance does not outline, the guard answered
+  from the other paths alone; now the grep runs.
+
 ## 0.3.6 - 2026-12-06
 
 - **Faster on every call.** The repository that holds a folder is found by

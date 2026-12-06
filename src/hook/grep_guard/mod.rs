@@ -6,19 +6,23 @@
 //!
 //! It refuses only with an answer. A command it cannot read, a pattern
 //! that names no one definition, a path outside a repository or one git
-//! ignores, a path holding source in a language it does not outline
-//! (Python, Go: the grep would find definitions there too; SQL only for a
-//! function or a type), a name nothing it outlines defines as the keyword says (a
-//! `type of` where only a method `of` is) - each runs as asked. A grep
-//! for the bare name, every use, is never judged.
+//! ignores, a path holding source in a language it does not outline that
+//! names it (Python, Go: the grep would find definitions there too; SQL
+//! only for a function or a type), a name nothing it outlines defines as
+//! the keyword says (a `type of` where only a method `of` is) - each runs
+//! as asked. A filter naming the files searched (`--include`, `-g`, `-t`)
+//! narrows the answer to them. A grep for the bare name, every use, is
+//! never judged.
 
 mod command;
+mod files;
 mod pattern;
 
 use super::{BASH_TOOL, home};
 use crate::repo::Root;
-use crate::tools::Tools;
+use crate::tools::{Exact, Tools};
 use command::Search;
+use files::Files;
 use pattern::Wanted;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -56,7 +60,7 @@ fn answer(search: &Search, cwd: &Path) -> Option<String> {
     let mut places = Vec::new();
     let mut found = Vec::new();
     for path in &search.paths {
-        let place = definitions(&cwd.join(path), &wanted)?;
+        let place = definitions(&cwd.join(path), &wanted, &search.files)?;
         let Some(lines) = place.found else {
             continue;
         };
@@ -99,9 +103,10 @@ struct Place {
     root: PathBuf,
 }
 
-/// The definitions `wanted` at `path`, a file or a directory; `None` when
-/// the path is no place of a repository the tools can read.
-fn definitions(path: &Path, wanted: &Wanted) -> Option<Place> {
+/// The definitions `wanted` in the files `files` keeps at `path`, a file or
+/// a directory; `None` when the path is no place of a repository the tools
+/// can read, or holds source they do not outline that may define it.
+fn definitions(path: &Path, wanted: &Wanted, files: &Files) -> Option<Place> {
     let path = std::fs::canonicalize(path).ok()?;
     let dir = match path.is_dir() {
         true => path.as_path(),
@@ -110,9 +115,16 @@ fn definitions(path: &Path, wanted: &Wanted) -> Option<Place> {
     let root = Root::find(dir).ok()?;
     let target = path.strip_prefix(root.dir()).ok()?.to_str()?;
     let target = (!target.is_empty()).then_some(target);
-    let found = Tools::standard(&root)
-        .exact_definitions(&wanted.name, wanted.kinds, target)
-        .ok()?;
+    let found = match Tools::standard(&root)
+        .exact_definitions(&wanted.name, &wanted.kinds, target, &|path| {
+            files.keeps(path)
+        })
+        .ok()?
+    {
+        Exact::Found(lines) => Some(lines),
+        Exact::Nowhere => None,
+        Exact::Unknown => return None,
+    };
     Some(Place {
         found,
         target: target.map(str::to_owned),

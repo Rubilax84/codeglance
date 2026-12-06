@@ -169,7 +169,10 @@ not), nor a value (`const store = inject` looks for what is assigned),
 with only what a declaration starts with before the keyword (`export`,
 `pub(crate)`, `async`; `the class Cart` is a phrase). The keyword also
 says what the name must be: `fn total` is answered by a function or a
-method, not by a field. It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and
+method, not by a field. An alternation is read choice by choice, and
+names a definition when every choice names the same one:
+`export (function|const) total` and `class Cart\|interface Cart` are
+answered with the definitions of either kind. It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and
 `git grep` anywhere in a chained command (`cd ~/shop && sed -n 1,40p a.ts;
 grep -n -A20 "export function total" b.ts; git status`), under the plain
 `cd`s before it, `~` included, piped only to `head`, `tail`, `sort` or
@@ -179,12 +182,17 @@ command, the answer asks for the command again with `codeglance read
 - only for a command of up to 400 characters, since a longer one (a
 heredoc, a script) costs more to send again than the grep's lines. A grep
 inside `$( ... )` or `<( ... )` feeds another command and is not judged.
-Anything more of the grep itself (a redirect, `$`, a pattern file, `-v`,
-a filter on the files such as `--include`, `-g` or `-t`, a count or a
-list of files such as `-c` or `-L`, a pipe to `wc`, `xargs` or another
-grep) or a `cd` it cannot follow before it, and the grep runs. So does a
-grep it cannot answer in full: a name defined nowhere it outlines, a path
-outside a repository, one git ignores or not there. A grep for the bare
+A filter that names the files by their name (grep's `--include`,
+ripgrep's `-g` and `-t`) narrows the answer to those files. Anything more
+of the grep itself (a redirect, `$`, a pattern file, `-v`, another filter
+on the files such as `--exclude`, a glob with a folder in it or a negated
+one, a count or a list of files such as `-c` or `-L`, a pipe to `wc`,
+`xargs` or another grep) or a `cd` it cannot follow before it, and the
+grep runs. So does a grep it cannot answer in full: a name defined nowhere
+it outlines, a path outside a repository, one git ignores or not there,
+or a file in a language it does not outline (Python, Swift, Go; SQL for a
+function or a type) that holds the name - such files that never mention
+it do not count, up to 256 files and 16 MiB of them read. A grep for the bare
 name, every use, is never judged. Each judged grep costs one
 `find_symbol`, about half a second on 7,000 files, until one is answered;
 every other Bash call only has its command line read.

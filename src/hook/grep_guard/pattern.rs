@@ -5,9 +5,12 @@
 //! `class (Cart|Basket)`, nor `const store = inject`, which looks for what
 //! is assigned, nor `the class Cart`, a phrase: before the keyword only
 //! what declarations start with (`export`, `pub(crate)`, `async`) may
-//! stand. A pattern that names no single definition gives `None`. The
-//! keyword also names the kinds the definition may be, so `fn total` is
-//! answered by a function or a method, not by a field of that name.
+//! stand. An alternation is spread into its choices, and it looks for one
+//! definition when each choice looks for the same name:
+//! `export (function|const) total`, `class Cart\|interface Cart`. A
+//! pattern that names no single definition gives `None`. The keyword also
+//! names the kinds the definition may be, so `fn total` is answered by a
+//! function or a method, not by a field of that name.
 
 use crate::outline::SymbolKind;
 
@@ -15,8 +18,8 @@ use crate::outline::SymbolKind;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Wanted {
     pub name: String,
-    /// What the keyword declares, as codeglance outlines it.
-    pub kinds: &'static [SymbolKind],
+    /// What the keywords declare, as codeglance outlines it.
+    pub kinds: Vec<SymbolKind>,
 }
 
 /// The words that declare a definition, in the languages codeglance reads,
@@ -66,7 +69,124 @@ const GAP: &[char] = &[' ', '+', '*'];
 /// declaration goes on as declarations do.
 const AFTER_NAME: &[char] = &[' ', '(', '{', '<', ':', ';', '=', ',', '$', '"', '\''];
 
+/// The most patterns an alternation is spread into: past it, the pattern
+/// is taken to name more than one thing.
+const MOST_CHOICES: usize = 16;
+/// What makes the group before it repeat or not be there: a group of
+/// choices so marked is not spread.
+const QUANTIFIERS: &[char] = &['?', '*', '+', '{'];
+
 pub fn wanted(pattern: &str) -> Option<Wanted> {
+    let mut found: Option<Wanted> = None;
+    for choice in choices(pattern)? {
+        let one = wanted_one(&choice)?;
+        match &mut found {
+            None => found = Some(one),
+            Some(all) if all.name == one.name => {
+                for kind in one.kinds {
+                    if !all.kinds.contains(&kind) {
+                        all.kinds.push(kind);
+                    }
+                }
+            }
+            Some(_) => return None,
+        }
+    }
+    found
+}
+
+/// The patterns `pattern` stands for, its alternations spread (`|` and
+/// `\|`, at the top or in a group, `(...)` or `\(...\)`); a group with
+/// no choice in it is kept as it is written. `None` for a group of choices
+/// repeated or made optional, for a `)` that closes nothing, or for more
+/// than `MOST_CHOICES` patterns.
+fn choices(pattern: &str) -> Option<Vec<String>> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let (spread, end) = alternation(&chars, 0)?;
+    (end == chars.len()).then_some(spread)
+}
+
+/// The choices of the alternation from `at` up to the end or the close of
+/// its group, and where it stopped.
+fn alternation(chars: &[char], mut at: usize) -> Option<(Vec<String>, usize)> {
+    let mut all = Vec::new();
+    loop {
+        let (branch, next) = sequence(chars, at)?;
+        all.extend(branch);
+        if all.len() > MOST_CHOICES {
+            return None;
+        }
+        match (chars.get(next), chars.get(next + 1)) {
+            (Some('|'), _) => at = next + 1,
+            (Some('\\'), Some('|')) => at = next + 2,
+            _ => return Some((all, next)),
+        }
+    }
+}
+
+/// The patterns of one choice from `at`, up to a `|`, the close of its
+/// group or the end, and where it stopped.
+fn sequence(chars: &[char], mut at: usize) -> Option<(Vec<String>, usize)> {
+    let mut spread = vec![String::new()];
+    let push = |spread: &mut Vec<String>, text: &str| {
+        spread.iter_mut().for_each(|pattern| pattern.push_str(text));
+    };
+    while let Some(&c) = chars.get(at) {
+        let escaped = chars.get(at + 1).copied().filter(|_| c == '\\');
+        let opens = match (c, escaped) {
+            ('|' | ')', _) | (_, Some('|' | ')')) => return Some((spread, at)),
+            ('(', _) => Some(at + 1),
+            (_, Some('(')) => Some(at + 2),
+            _ => None,
+        };
+        if let Some(inside) = opens {
+            let (inner, close) = alternation(chars, inside)?;
+            let after = match (chars.get(close), chars.get(close + 1)) {
+                (Some(')'), _) => Some(close + 1),
+                (Some('\\'), Some(')')) => Some(close + 2),
+                _ => None,
+            };
+            match (inner.as_slice(), after) {
+                ([one], Some(after)) => {
+                    push(&mut spread, &format!("({one})"));
+                    at = after;
+                }
+                ([one], None) => {
+                    push(&mut spread, &format!("({one}"));
+                    at = close;
+                }
+                (_, Some(after)) if !chars.get(after).is_some_and(|c| QUANTIFIERS.contains(c)) => {
+                    if spread.len() * inner.len() > MOST_CHOICES {
+                        return None;
+                    }
+                    spread = spread
+                        .iter()
+                        .flat_map(|before| {
+                            inner.iter().map(move |choice| format!("{before}{choice}"))
+                        })
+                        .collect();
+                    at = after;
+                }
+                _ => return None,
+            }
+            continue;
+        }
+        let end = match (c, escaped) {
+            ('[', _) => chars[at + 1..]
+                .iter()
+                .position(|&inner| inner == ']')
+                .map_or(chars.len(), |close| at + 1 + close + 1),
+            (_, Some(_)) => at + 2,
+            _ => at + 1,
+        };
+        push(&mut spread, &chars[at..end].iter().collect::<String>());
+        at = end;
+    }
+    Some((spread, at))
+}
+
+/// The definition one pattern without alternations looks for.
+fn wanted_one(pattern: &str) -> Option<Wanted> {
     let text = cleaned(pattern)?;
     let words = identifiers(&text);
     words.windows(2).enumerate().find_map(|(at, pair)| {
@@ -86,7 +206,7 @@ pub fn wanted(pattern: &str) -> Option<Wanted> {
             && !assigns(after);
         declares.then(|| Wanted {
             name: name.to_owned(),
-            kinds,
+            kinds: kinds.to_vec(),
         })
     })
 }
@@ -234,6 +354,97 @@ mod tests {
     }
 
     #[test]
+    fn an_alternation_spreads_into_the_patterns_it_stands_for() {
+        let cases: [(&str, &[&str]); 14] = [
+            ("a|b", &["a", "b"]),
+            (r"a\|b", &["a", "b"]),
+            ("x(a|b)y", &["xay", "xby"]),
+            (r"x\(a\|b\)y", &["xay", "xby"]),
+            ("(a|b)(c|d)", &["ac", "ad", "bc", "bd"]),
+            ("((a|b)|c)d", &["ad", "bd", "cd"]),
+            ("(a)b", &["(a)b"]),
+            ("(a)?b", &["(a)?b"]),
+            ("a(b", &["a(b"]),
+            ("a(b|c)", &["ab", "ac"]),
+            ("a[|]b|c", &["a[|]b", "c"]),
+            ("a[|", &["a[|"]),
+            (r"a\.b|c", &[r"a\.b", "c"]),
+            ("", &[""]),
+        ];
+        for (pattern, want) in cases {
+            let want: Vec<String> = want.iter().map(|one| (*one).to_owned()).collect();
+            assert_eq!(choices(pattern), Some(want), "{pattern}");
+        }
+        for pattern in [
+            "(a|b)?c", "(a|b)*c", "(a|b)+c", "(a|b){2}", "a)", "(a|b", "x\\(a|b",
+        ] {
+            assert_eq!(choices(pattern), None, "{pattern}");
+        }
+        let sixteen = "(a|b|c|d)(e|f|g|h)";
+        assert_eq!(choices(sixteen).map(|all| all.len()), Some(MOST_CHOICES));
+        assert_eq!(
+            choices(&format!("{sixteen}(i|j)")),
+            None,
+            "past MOST_CHOICES"
+        );
+        assert_eq!(
+            choices(&format!("{sixteen}|z")),
+            None,
+            "past it at the top too"
+        );
+    }
+
+    #[test]
+    fn choices_that_look_for_one_name_look_for_it_as_each_keyword_says() {
+        let cases = [
+            (
+                "export (function|const) total",
+                &[SymbolKind::Function, SymbolKind::Const][..],
+            ),
+            (
+                r"class Cart\|interface Cart",
+                &[SymbolKind::Class, SymbolKind::Interface],
+            ),
+            (
+                "(class|interface) Cart",
+                &[SymbolKind::Class, SymbolKind::Interface],
+            ),
+            (
+                r"\(class\|interface\) Cart",
+                &[SymbolKind::Class, SymbolKind::Interface],
+            ),
+            (
+                r"export function save\|export const save",
+                &[SymbolKind::Function, SymbolKind::Const],
+            ),
+            (
+                "fn total|fn total",
+                &[SymbolKind::Function, SymbolKind::Method],
+            ),
+            ("^(export )?(async )?function save", &[SymbolKind::Function]),
+            (
+                "(fn|static) total",
+                &[SymbolKind::Function, SymbolKind::Method, SymbolKind::Static],
+            ),
+        ];
+        for (pattern, kinds) in cases {
+            let wanted = wanted(pattern).expect(pattern);
+            assert_eq!(wanted.kinds, kinds, "{pattern}");
+        }
+        for pattern in [
+            "(class|interface)? Cart",
+            "class Cart|",
+            "class Cart)",
+            "class Cart|Cart",
+            "class Cart|class Basket",
+            "(class|subclass) Cart",
+            "(class|interface|type|enum|struct|trait) (Cart|Cart|Cart)",
+        ] {
+            assert_eq!(wanted(pattern), None, "{pattern}");
+        }
+    }
+
+    #[test]
     fn the_keyword_names_the_kinds_the_definition_may_be() {
         let cases = [
             ("class Cart", &[SymbolKind::Class][..]),
@@ -245,7 +456,11 @@ mod tests {
             ("export const LIMIT", &[SymbolKind::Const]),
         ];
         for (pattern, kinds) in cases {
-            assert_eq!(wanted(pattern).map(|w| w.kinds), Some(kinds), "{pattern}");
+            assert_eq!(
+                wanted(pattern).map(|w| w.kinds).as_deref(),
+                Some(kinds),
+                "{pattern}"
+            );
         }
     }
 }
