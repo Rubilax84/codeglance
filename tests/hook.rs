@@ -1,6 +1,6 @@
 mod support;
 
-use codeglance::hook::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, RESEND_LIMIT};
+use codeglance::hook::{LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, RESEND_LIMIT, TOGETHER_LINES};
 use codeglance::tools::{OTHER_CODE_READ_BYTES, OTHER_CODE_READ_FILES};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -597,6 +597,126 @@ fn the_hook_after_a_compaction_prunes_old_sessions() {
     assert!(
         half_year.exists(),
         "a session within the half year keeps its words"
+    );
+}
+
+/// Three files of a third of `TOGETHER_LINES` and one line more each, and
+/// `src/d.ts` of `D_LINES`, whose `D_MOST` lines are most of it.
+const D_LINES: usize = LONG_FILE_LINES;
+const D_MOST: usize = D_LINES * MOST_OF_A_FILE_PERCENT / 100;
+
+fn three_files() -> TempRepo {
+    let repo = TempRepo::new();
+    let third = TOGETHER_LINES / 3 + 1;
+    repo.write(".gitignore", "vendor/\n")
+        .write("src/a.ts", &source(third))
+        .write("src/b.ts", &source(third))
+        .write("src/c.ts", &source(third))
+        .write("src/d.ts", &source(D_LINES))
+        .write("vendor/v.ts", &source(third))
+        .write("notes.md", &"a line\n".repeat(third))
+        .commit();
+    repo
+}
+
+#[test]
+fn files_read_whole_in_one_call_are_refused_past_their_lines_together() {
+    let repo = three_files();
+    let third = TOGETHER_LINES / 3 + 1;
+    let reason = refused(&bash(
+        repo.root(),
+        "cat src/a.ts src/b.ts src/c.ts; git status",
+    ))
+    .expect("three files over the lines together");
+    assert_eq!(
+        reason,
+        format!(
+            "src/a.ts ({third} lines), src/b.ts ({third} lines), src/c.ts ({third} lines) \
+             are {} lines together, read whole. Outline them first: map_file from the \
+             codeglance MCP server, or `codeglance file src/a.ts` in Bash. Then read only \
+             the line range you need (Read with offset and limit, or sed -n), or one \
+             definition by its name with read_symbol (`codeglance read <name>`), and run \
+             the rest of the command without reading the whole file.",
+            3 * third
+        )
+    );
+    let reason = refused(&bash(repo.root(), "cat src/*.ts")).expect("a glob reads them too");
+    assert!(
+        reason.contains(&format!("are {} lines together", 3 * third + D_LINES)),
+        "{reason}"
+    );
+    assert!(
+        2 * third + D_MOST > TOGETHER_LINES,
+        "the case below is over"
+    );
+    let reason = refused(&bash(
+        repo.root(),
+        &format!("sed -n 1,{D_MOST}p src/d.ts; cat src/b.ts src/c.ts"),
+    ))
+    .expect("a range over most of a file is a whole read");
+    assert!(
+        reason.contains(&format!("src/d.ts ({D_MOST} lines)")),
+        "{reason}"
+    );
+}
+
+#[test]
+fn files_read_whole_together_up_to_the_limit_run() {
+    let repo = three_files();
+    let part = D_MOST - 1;
+    for (command, why) in [
+        (
+            "cat src/a.ts src/b.ts",
+            "two of them stay under the lines together",
+        ),
+        (
+            &format!("sed -n 1,{part}p src/d.ts; cat src/b.ts src/c.ts") as &str,
+            "a range over a part of a file is not a whole read",
+        ),
+        (
+            "cat vendor/v.ts src/b.ts src/c.ts",
+            "a file git ignores is not counted",
+        ),
+        (
+            "cat notes.md src/b.ts src/c.ts",
+            "nor is a file with no outline",
+        ),
+        (
+            "cat src/a.ts src/b.ts | head -50",
+            "nor a read cut short by a pipe",
+        ),
+    ] {
+        assert_eq!(
+            refused(&bash(repo.root(), command)),
+            None,
+            "{why}: {command}"
+        );
+    }
+    let exact = TempRepo::new();
+    exact
+        .write("a.ts", &source(TOGETHER_LINES / 2))
+        .write("b.ts", &source(TOGETHER_LINES - TOGETHER_LINES / 2))
+        .write("c.ts", &source(1))
+        .commit();
+    assert_eq!(
+        refused(&bash(exact.root(), "cat a.ts b.ts")),
+        None,
+        "exactly the lines together"
+    );
+    assert!(
+        refused(&bash(exact.root(), "cat a.ts b.ts c.ts")).is_some(),
+        "one line past them"
+    );
+    let one = TempRepo::new();
+    one.write("a.ts", &source(LONG_FILE_LINES)).commit();
+    assert!(
+        refused(&bash(one.root(), "cat a.ts a.ts a.ts")).is_some(),
+        "the same file read three times is printed three times"
+    );
+    assert_eq!(
+        refused(&bash(one.root(), "cat a.ts")),
+        None,
+        "one file is judged alone"
     );
 }
 

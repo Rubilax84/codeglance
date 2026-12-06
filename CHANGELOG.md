@@ -13,6 +13,14 @@
   - An alternation of one name, `export (function|const) total` or
     `class Cart\|interface Cart`, is answered with the definitions of
     either kind.
+- **Several files read whole at once count together.** A call that reads
+  several source files whole, none of them long, is refused like one long
+  file once their lines pass 300, with each file and its lines named and
+  the outline as the way in. On a week of real sessions it stops 54 calls
+  that printed 0.95 MB.
+- **`cat` with a glob is judged.** `cat src/*.ts` and `cat src/{a,b}.ts`
+  stand for the files they match (up to 256), so a glob no longer reads a
+  folder past the guard.
 - **Fixed: a grep over several paths no longer hides a definition.** When
   one path held a language codeglance does not outline, the guard answered
   from the other paths alone; now the grep runs.

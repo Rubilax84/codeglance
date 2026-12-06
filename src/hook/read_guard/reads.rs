@@ -2,6 +2,7 @@
 //! many lines. The guard judges the reads; this only finds them, and finds
 //! nothing in what it cannot parse.
 
+use crate::hook::glob::{self, ANY_ONE, ANY_RUN};
 use crate::hook::{BASH_TOOL, home};
 use crate::shell;
 use serde_json::Value;
@@ -12,6 +13,11 @@ const CAT: &str = "cat";
 const SED: &str = "sed";
 const SED_QUIET: &str = "-n";
 const SED_PRINT: char = 'p';
+/// What makes a word of `cat` stand for the files it matches.
+const EXPANDED: &[char] = &[ANY_RUN, ANY_ONE, '{', '}'];
+/// The most files the globs of one `cat` stand for that are judged: past
+/// it the command is not, rather than open them all to count their lines.
+pub const EXPANDED_MAX: usize = 256;
 
 /// A read of `path` from line `first` (1-based), taking `count` lines or,
 /// with none, the rest of the file.
@@ -66,7 +72,7 @@ pub fn file_reads(event: &Value) -> Vec<FileRead> {
                 .map_or(1, |offset| offset.max(1) as usize),
             count: input["limit"].as_u64().map(|limit| limit as usize),
         }],
-        (Some(BASH_TOOL), _, Some(command)) => command_reads(command, home().as_deref())
+        (Some(BASH_TOOL), _, Some(command)) => command_reads(command, home().as_deref(), cwd)
             .into_iter()
             .map(|read| FileRead {
                 path: cwd.join(read.path),
@@ -86,19 +92,27 @@ const READERS: &[Reader] = &[cat, sed_range];
 
 /// The reads of every plain command of `command` that prints what it reads,
 /// each under the directories its earlier plain `cd`s moved to (`~` from
-/// `home`). A command with a pipe that filters what it prints, a
-/// redirection or an expansion is not judged, nor is anything after a `cd`
-/// it cannot follow; a pipe into it is nothing, since these read files.
-fn command_reads(command: &str, home: Option<&Path>) -> Vec<FileRead> {
+/// `home`, the rest from `cwd`). The globs and braces of a `cat` with no
+/// quote in it stand for the files they match there. A command with a
+/// pipe that filters what it prints, a redirection or another expansion is
+/// not judged, nor is anything after a `cd` it cannot follow; a pipe into
+/// it is nothing, since these read files.
+fn command_reads(command: &str, home: Option<&Path>, cwd: &Path) -> Vec<FileRead> {
     let segments = shell::segments(command);
     let mut reads = Vec::new();
     for (at, dir) in shell::located(&segments, home) {
         let segment = &segments[at];
         let piped_on = segments.get(at + 1).is_some_and(|next| next.piped);
-        if piped_on || !shell::is_plain(&segment.text) {
-            continue;
-        }
-        let words = shell::words(&segment.text);
+        let expands = segment.text.contains(EXPANDED) && shell::is_plain_with_globs(&segment.text);
+        let words = match (piped_on, expands, shell::is_plain(&segment.text)) {
+            (true, _, _) => continue,
+            (false, true, _) => match expanded(&shell::words(&segment.text), &cwd.join(&dir)) {
+                Some(words) => words,
+                None => continue,
+            },
+            (false, false, true) => shell::words(&segment.text),
+            (false, false, false) => continue,
+        };
         if let Some(found) = READERS.iter().find_map(|reader| reader(&words)) {
             reads.extend(found.into_iter().map(|read| FileRead {
                 path: dir.join(read.path),
@@ -117,6 +131,53 @@ fn cat(words: &[String]) -> Option<Vec<FileRead>> {
     };
     (cat == CAT && files.iter().all(|file| !file.starts_with('-')))
         .then(|| files.iter().map(FileRead::whole).collect())
+}
+
+/// The words of a `cat` run in `dir`, its globs and braces as the files
+/// they stand for; `None` for another command, braces it cannot spread, a
+/// folder it cannot list (one with a glob in its name among them) or more
+/// than `EXPANDED_MAX` files.
+fn expanded(words: &[String], dir: &Path) -> Option<Vec<String>> {
+    let [program, args @ ..] = words else {
+        return None;
+    };
+    if program != CAT {
+        return None;
+    }
+    let mut files = Vec::new();
+    for word in args {
+        for spread in glob::spread(word)? {
+            match spread.contains([ANY_RUN, ANY_ONE]) {
+                true => files.extend(matching(&spread, dir)?),
+                false => files.push(spread),
+            }
+        }
+        if files.len() > EXPANDED_MAX {
+            return None;
+        }
+    }
+    Some([program.clone()].into_iter().chain(files).collect())
+}
+
+/// The files in `dir` that `pattern` matches, as the shell sorts and names
+/// them: a hidden one only for a pattern that starts with a dot; `None`
+/// for a folder it cannot list.
+fn matching(pattern: &str, dir: &Path) -> Option<Vec<String>> {
+    let pattern = Path::new(pattern);
+    let folder = pattern.parent()?;
+    let name = pattern.file_name()?.to_str()?;
+    let mut names: Vec<String> = std::fs::read_dir(dir.join(folder))
+        .ok()?
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|found| {
+            (!found.starts_with('.') || name.starts_with('.')) && glob::matches(name, found)
+        })
+        .collect();
+    names.sort();
+    names
+        .into_iter()
+        .map(|found| Some(folder.join(found).to_str()?.to_owned()))
+        .collect()
 }
 
 /// `sed -n A,Bp file`: lines A to B of one file.
@@ -156,7 +217,7 @@ mod tests {
     }
 
     fn reads(command: &str) -> Vec<FileRead> {
-        command_reads(command, Some(Path::new("/home/me")))
+        command_reads(command, Some(Path::new("/home/me")), Path::new("/nowhere"))
     }
 
     fn targets(command: &str) -> Vec<String> {
@@ -263,8 +324,6 @@ mod tests {
             "cat --version",
             "cat a.ts -",
             "cat $F",
-            "cat src/*.ts",
-            "cat src/a?.ts",
             "cat ~/a.ts",
             "cat [ab].ts",
             "cat a.ts > b.ts",
@@ -278,6 +337,98 @@ mod tests {
         ] {
             assert!(targets(other).is_empty(), "{other}");
         }
+    }
+
+    /// A folder with `names` in it, empty files.
+    fn folder(names: &[&str]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for name in names {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        dir
+    }
+
+    fn expanded_targets(command: &str, cwd: &Path) -> Vec<String> {
+        command_reads(command, None, cwd)
+            .iter()
+            .map(|read| read.path.to_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_globs_and_braces_of_a_cat_stand_for_the_files_they_match() {
+        let dir = folder(&[
+            "src/b.ts",
+            "src/a.ts",
+            "src/a.html",
+            "src/ab.ts",
+            "src/.hidden.ts",
+            "src/deep/c.ts",
+        ]);
+        let at = dir.path();
+        let src = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| format!("src/{name}")).collect()
+        };
+        let cases: [(&str, Vec<String>); 8] = [
+            ("cat src/*.ts", src(&["a.ts", "ab.ts", "b.ts"])),
+            ("cat src/?.ts", src(&["a.ts", "b.ts"])),
+            (
+                "cat src/*.{ts,html}",
+                src(&["a.ts", "ab.ts", "b.ts", "a.html"]),
+            ),
+            ("cat src/{a,b}.ts", src(&["a.ts", "b.ts"])),
+            ("cat src/.*.ts", src(&[".hidden.ts"])),
+            ("cat src/*.rs", vec![]),
+            ("cat src/a.ts src/*.html", src(&["a.ts", "a.html"])),
+            (
+                "cd src && cat *.ts",
+                vec!["src/a.ts".into(), "src/ab.ts".into(), "src/b.ts".into()],
+            ),
+        ];
+        for (command, want) in cases {
+            assert_eq!(expanded_targets(command, at), want, "{command}");
+        }
+        let absolute = format!("cat {}/src/?.ts", at.display());
+        assert_eq!(
+            expanded_targets(&absolute, Path::new("/elsewhere")),
+            vec![
+                format!("{}/src/a.ts", at.display()),
+                format!("{}/src/b.ts", at.display())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_glob_it_cannot_follow_is_not_judged() {
+        let dir = folder(&["src/a.ts", "src/deep/c.ts"]);
+        let at = dir.path();
+        for command in [
+            "cat */a.ts",
+            "cat gone/*.ts",
+            "cat -n src/*.ts",
+            "sed -n 1,5p src/*.ts",
+            "cat \"src/a.ts\" src/*.ts",
+            "cat src/{a,b}/{c,d}.ts",
+            "cat src/*.ts | head",
+            "cat src/[ab].ts",
+        ] {
+            assert!(expanded_targets(command, at).is_empty(), "{command}");
+        }
+        let names: Vec<String> = (0..=EXPANDED_MAX)
+            .map(|n| format!("many/f{n}.ts"))
+            .collect();
+        let many = folder(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(
+            expanded_targets("cat many/*.ts", many.path()).is_empty(),
+            "past EXPANDED_MAX"
+        );
+        std::fs::remove_file(many.path().join("many/f0.ts")).unwrap();
+        assert_eq!(
+            expanded_targets("cat many/*.ts", many.path()).len(),
+            EXPANDED_MAX
+        );
     }
 
     #[test]
