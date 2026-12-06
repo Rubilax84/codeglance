@@ -3,11 +3,13 @@
 //! `git grep`) with one pattern, over every file of its paths, printing the
 //! lines it matches, with only `head`, `tail`, `sort` or `cat` after it -
 //! under the directory the plain `cd`s before it moved to, whatever else
-//! the command runs around it. A redirection, an expansion, a pattern from
-//! a file, an inverted match, a filter on the files searched, a count or a
-//! list of files, a pipe that turns the lines into something else, a grep
+//! the command runs around it. A filter that names the files searched by
+//! their name (grep's `--include`, ripgrep's `--glob` and `--type`) comes
+//! with the search. A redirection, an expansion, a pattern from a file, an
+//! inverted match, another filter on the files, a count or a list of files, a pipe that turns the lines into something else, a grep
 //! after a `cd` that cannot be followed - none is read.
 
+use super::files::Files;
 use crate::shell::{self, GREPS, Segment};
 use std::path::{Path, PathBuf};
 
@@ -24,14 +26,14 @@ const PATTERN_OPTIONS: &[&str] = &["-e", "--regexp"];
 const PATTERN_FILE_OPTIONS: &[&str] = &["-f", "--file"];
 const INVERT_OPTION: &str = "--invert-match";
 const INVERT_LETTER: char = 'v';
-/// Long options that search only some of the files: the answer, from all
-/// of them, would not be what the grep shows.
+/// Long options that search only the files they name, which the search
+/// keeps with it when the program is the one that takes them.
+const NAMED_FILTERS: &[&str] = &["--include", "--glob", "--type"];
+/// Long options that search only some of the files in another way: the
+/// answer, from all of them, would not be what the grep shows.
 const FILE_FILTERS: &[&str] = &[
-    "--glob",
     "--iglob",
-    "--type",
     "--type-not",
-    "--include",
     "--exclude",
     "--exclude-dir",
     "--max-depth",
@@ -58,6 +60,9 @@ const LONG_WITH_VALUE: &[&str] = &[
     "--replace",
     "--max-filesize",
     "--encoding",
+    "--include",
+    "--glob",
+    "--type",
 ];
 
 /// What the command searches for and where, each path relative to its
@@ -67,14 +72,17 @@ const LONG_WITH_VALUE: &[&str] = &[
 pub struct Search {
     pub pattern: String,
     pub paths: Vec<PathBuf>,
+    /// The files of those paths it searches.
+    pub files: Files,
     /// Whether the command is this search and its `cd`s only: anything else
     /// in it has to run again when the search is refused.
     pub alone: bool,
 }
 
-/// The program, for its short options that take a value and the ones whose
-/// output an answer of definitions is not: the same letter means another thing in grep and in
-/// ripgrep (`-r`, `-E`); `git grep` takes grep's.
+/// The program, for its short options that take a value, the ones whose
+/// output an answer of definitions is not and the filters it takes: the
+/// same letter means another thing in grep and in ripgrep (`-r`, `-E`);
+/// `git grep` takes grep's.
 #[derive(Clone, Copy)]
 enum Program {
     Grep,
@@ -94,18 +102,45 @@ impl Program {
     fn letters_with_value(self) -> &'static str {
         match self {
             Program::Grep => "efABCmdD",
-            Program::Ripgrep => "efABCmMjrE",
+            Program::Ripgrep => "efABCmMjrEgt",
             Program::Ag => "ABCm",
         }
     }
 
-    /// A filter on the files (`-g`, `-t`) or another output than the lines
-    /// matched (`-L`, `-c`, `-q`).
+    /// A filter on the files it does not keep (`-T`, ag's `-G`) or another
+    /// output than the lines matched (`-L`, `-c`, `-q`).
     fn letters_not_answered(self) -> &'static str {
         match self {
             Program::Grep => "Lcq",
-            Program::Ripgrep => "gtTcq",
+            Program::Ripgrep => "Tcq",
             Program::Ag => "GgLc",
+        }
+    }
+
+    /// The filter `option` names the files by, when this program takes it.
+    fn filter(self, option: &str) -> Option<Filter> {
+        match (self, option) {
+            (Program::Grep, "--include") => Some(Filter::Glob),
+            (Program::Ripgrep, "--glob" | "-g") => Some(Filter::Glob),
+            (Program::Ripgrep, "--type" | "-t") => Some(Filter::Type),
+            _ => None,
+        }
+    }
+}
+
+/// How a filter names the files a search keeps.
+#[derive(Clone, Copy)]
+enum Filter {
+    Glob,
+    Type,
+}
+
+impl Filter {
+    /// Keep the files `value` names; `None` for a value it cannot read.
+    fn keep(self, files: &mut Files, value: &str) -> Option<()> {
+        match self {
+            Filter::Glob => files.include(value),
+            Filter::Type => files.include_type(value),
         }
     }
 }
@@ -129,7 +164,7 @@ pub fn searches(command: &str, home: Option<&Path>) -> Vec<Search> {
             if !segments[at + 1..pipeline.end].iter().all(shows_lines) {
                 return None;
             }
-            let (pattern, paths) = grep(&segments[*at])?;
+            let (pattern, paths, files) = grep(&segments[*at])?;
             let paths = match paths.is_empty() {
                 true => vec![dir.clone()],
                 false => paths.iter().map(|path| dir.join(path)).collect(),
@@ -140,6 +175,7 @@ pub fn searches(command: &str, home: Option<&Path>) -> Vec<Search> {
             Some(Search {
                 pattern,
                 paths,
+                files,
                 alone,
             })
         })
@@ -154,8 +190,9 @@ fn pipeline_end(segments: &[Segment], at: usize) -> usize {
         .map_or(segments.len(), |after| at + 1 + after)
 }
 
-/// The pattern and the paths of a segment that is a plain grep.
-fn grep(segment: &Segment) -> Option<(String, Vec<String>)> {
+/// The pattern, the paths and the files kept of a segment that is a plain
+/// grep.
+fn grep(segment: &Segment) -> Option<(String, Vec<String>, Files)> {
     if !shell::is_plain(&segment.text) {
         return None;
     }
@@ -180,12 +217,13 @@ fn shows_lines(segment: &Segment) -> bool {
             .is_some_and(|program| SHOWING_PIPES.contains(&shell::program(program)))
 }
 
-/// The one pattern and the paths of a grep's arguments; `None` for several
-/// patterns, a pattern file, an inverted match, a filter on the files or
-/// another output than the lines matched.
-fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
+/// The one pattern, the paths and the files kept of a grep's arguments;
+/// `None` for several patterns, a pattern file, an inverted match, a filter
+/// on the files it cannot keep or another output than the lines matched.
+fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>, Files)> {
     let mut patterns = Vec::new();
     let mut positional = Vec::new();
+    let mut files = Files::default();
     let mut words = args.iter();
     while let Some(word) = words.next() {
         if word == END_OF_OPTIONS {
@@ -201,6 +239,7 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
                 || PATTERN_FILE_OPTIONS.contains(&name.as_str())
                 || FILE_FILTERS.contains(&name.as_str())
                 || OTHER_OUTPUT.contains(&name.as_str())
+                || (NAMED_FILTERS.contains(&name.as_str()) && kind.filter(&name).is_none())
             {
                 return None;
             }
@@ -211,6 +250,8 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
             };
             if PATTERN_OPTIONS.contains(&name.as_str()) {
                 patterns.push(value?);
+            } else if let Some(filter) = kind.filter(&name) {
+                filter.keep(&mut files, &value?)?;
             }
             continue;
         }
@@ -236,6 +277,8 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
             }
             if PATTERN_OPTIONS.contains(&option.as_str()) {
                 patterns.push(value);
+            } else if let Some(filter) = kind.filter(&option) {
+                filter.keep(&mut files, &value)?;
             }
             break;
         }
@@ -245,7 +288,7 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>)> {
         1 => patterns.remove(0),
         _ => return None,
     };
-    Some((pattern, positional))
+    Some((pattern, positional, files))
 }
 
 #[cfg(test)]
@@ -366,6 +409,59 @@ mod tests {
         );
     }
 
+    /// The files the first search of `command` keeps, of `paths`.
+    fn kept<'a>(command: &str, paths: &[&'a str]) -> Vec<&'a str> {
+        let search = searches(command, None).into_iter().next().expect(command);
+        paths
+            .iter()
+            .copied()
+            .filter(|path| search.files.keeps(path))
+            .collect()
+    }
+
+    #[test]
+    fn a_filter_naming_the_files_comes_with_the_search() {
+        let paths = ["a/cart.ts", "a/cart.tsx", "a/cart.spec.ts", "a/cart.py"];
+        let cases: [(&str, &[&str]); 9] = [
+            ("grep -rn 'class Cart' .", &paths),
+            (
+                "grep -rn --include='*.ts' 'class Cart' .",
+                &["a/cart.ts", "a/cart.spec.ts"],
+            ),
+            (
+                "grep -rn --include '*.spec.ts' 'class Cart' .",
+                &["a/cart.spec.ts"],
+            ),
+            (
+                "grep -r --include='*.ts' --include='*.py' 'class Cart' a",
+                &["a/cart.ts", "a/cart.spec.ts", "a/cart.py"],
+            ),
+            ("rg -g '*.tsx' 'class Cart'", &["a/cart.tsx"]),
+            (
+                "rg --glob='*.{ts,tsx}' 'class Cart'",
+                &["a/cart.ts", "a/cart.tsx", "a/cart.spec.ts"],
+            ),
+            ("rg -tpy 'class Cart'", &["a/cart.py"]),
+            (
+                "rg -n --type ts 'class Cart'",
+                &["a/cart.ts", "a/cart.tsx", "a/cart.spec.ts"],
+            ),
+            ("rg --type=py -n 'class Cart' src", &["a/cart.py"]),
+        ];
+        for (command, want) in cases {
+            assert_eq!(kept(command, &paths), want, "{command}");
+        }
+        assert_eq!(
+            read("rg -t ts -g '*.ts' 'class Cart' src"),
+            found("class Cart", "src"),
+            "a filter's value is not the pattern nor a path"
+        );
+        assert_eq!(
+            read("grep -rn --include '*.ts' 'class Cart' src"),
+            found("class Cart", "src")
+        );
+    }
+
     #[test]
     fn what_it_cannot_read_is_left_alone() {
         for command in [
@@ -390,15 +486,16 @@ mod tests {
             "cd a | cd b && grep 'class Cart'",
             "cd a | grep 'class Cart'",
             "git log -S 'class Cart'",
-            "rg -g '*.ts' 'class Cart' src",
-            "rg -tts 'class Cart'",
             "rg -T ts 'class Cart'",
-            "rg --type ts 'class Cart'",
-            "rg --type=ts 'class Cart'",
             "rg --type-not ts 'class Cart'",
-            "rg --glob '*.ts' 'class Cart'",
             "rg --iglob '*.ts' 'class Cart'",
-            "grep --include '*.spec.ts' -r 'class Cart' .",
+            "rg -g '!*.spec.ts' 'class Cart'",
+            "rg -g 'src/*.ts' 'class Cart'",
+            "rg --type cobol 'class Cart'",
+            "rg --include '*.ts' 'class Cart'",
+            "grep -r --glob '*.ts' 'class Cart' .",
+            "grep -r --type ts 'class Cart' .",
+            "grep -r --include='*.[jt]s' 'class Cart' .",
             "grep -r --exclude='*.spec.ts' 'class Cart' .",
             "grep -r --exclude-dir dist 'class Cart' .",
             "rg --max-depth 1 'class Cart'",
