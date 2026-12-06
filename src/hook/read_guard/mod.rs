@@ -21,6 +21,8 @@ pub use together::TOGETHER_LINES;
 
 use super::BASH_TOOL;
 use crate::outline::Outliners;
+use crate::outlines;
+use crate::render;
 use crate::repo::Root;
 use reads::file_reads;
 use serde_json::{Value, json};
@@ -33,6 +35,9 @@ pub const LONG_FILE_LINES: usize = 150;
 /// reads it whole: what it leaves unread is too little for the outline to
 /// pay for itself.
 pub const MOST_OF_A_FILE_PERCENT: usize = 80;
+/// The most lines of a file's outline carried in a refusal, plus one line
+/// saying what was left out.
+pub const OUTLINE_MAX_LINES: usize = 80;
 
 pub struct ReadGuard {
     outliners: Outliners,
@@ -82,7 +87,7 @@ impl ReadGuard {
                 refused.iter().map(|read| read.taken).sum::<usize>()
             ),
         };
-        Some(format!(
+        let message = format!(
             "{what}. Outline {} first: map_file from the codeglance MCP server, or \
              `codeglance file {}` in Bash. Then read only the line range you need \
              (Read with offset and limit, or sed -n), or one definition by its name with \
@@ -96,8 +101,43 @@ impl ReadGuard {
                 true => ", and run the rest of the command without reading the whole file",
                 false => "",
             }
-        ))
+        );
+        let outline = match (together, refused.as_slice()) {
+            (false, [one]) => self.outline_of(one, &names[0]),
+            _ => None,
+        };
+        Some(match outline {
+            Some(outline) => format!("{message}\n\n{outline}"),
+            None => message,
+        })
     }
+
+    /// The file's outline as `codeglance file <name>` prints it, capped to
+    /// `OUTLINE_MAX_LINES` lines; `None` when the file has no symbols to show.
+    fn outline_of(&self, read: &SourceRead, name: &str) -> Option<String> {
+        let bytes = std::fs::read(&read.file).ok()?;
+        let outline = outlines::parse(&self.outliners, &read.relative, &bytes);
+        if outline.symbols.is_empty() {
+            return None;
+        }
+        Some(cap_outline(&render::file_outline(&outline), name))
+    }
+}
+
+/// Keeps at most `OUTLINE_MAX_LINES` lines of `text`, naming how many were
+/// left out when it was longer.
+fn cap_outline(text: &str, name: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= OUTLINE_MAX_LINES {
+        return text.to_owned();
+    }
+    let left = lines.len() - OUTLINE_MAX_LINES;
+    let word = if left == 1 { "line" } else { "lines" };
+    let mut kept = lines[..OUTLINE_MAX_LINES].join("\n");
+    kept.push_str(&format!(
+        "\n… {left} more {word}: `codeglance file {name}` prints all of it"
+    ));
+    kept
 }
 
 /// Whether `read` takes most of a file longer than `LONG_FILE_LINES` that
@@ -144,4 +184,86 @@ fn folder_of(event: &Value) -> Option<PathBuf> {
     root.repository()
         .is_none()
         .then(|| std::fs::canonicalize(root.dir()).ok())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outline::{Outliner, Symbol};
+
+    /// An outliner that claims `.ts` files and always fails to outline them.
+    struct FailingOutliner;
+
+    impl Outliner for FailingOutliner {
+        fn language(&self) -> &'static str {
+            "typescript"
+        }
+        fn supports(&self, path: &str) -> bool {
+            path.ends_with(".ts")
+        }
+        fn outline(&self, _source: &str) -> anyhow::Result<Vec<Symbol>> {
+            anyhow::bail!("parser failed")
+        }
+    }
+
+    fn temp_repo_with(name: &str, bytes: &[u8]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let file = dir.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+        (dir, file)
+    }
+
+    fn read_event(file: &Path) -> Value {
+        json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "cwd": "/",
+            "tool_input": {"file_path": file},
+        })
+    }
+
+    #[test]
+    fn a_failing_outliner_keeps_the_refusal_without_an_outline() {
+        let body = "export const x = 1;\n".repeat(LONG_FILE_LINES + 1);
+        let (_dir, file) = temp_repo_with("src/long.ts", body.as_bytes());
+        let guard = ReadGuard::new(Outliners::new(vec![Box::new(FailingOutliner)]));
+        let reason = guard.refusal(&read_event(&file)).unwrap();
+        assert_eq!(
+            reason,
+            format!(
+                "src/long.ts is {} lines. Outline it first: map_file from the codeglance MCP \
+                 server, or `codeglance file src/long.ts` in Bash. Then read only the line range \
+                 you need (Read with offset and limit, or sed -n), or one definition by its name \
+                 with read_symbol (`codeglance read <name>`).",
+                LONG_FILE_LINES + 1
+            )
+        );
+    }
+
+    #[test]
+    fn a_binary_file_keeps_the_refusal_without_an_outline() {
+        let mut bytes = b"\0".to_vec();
+        bytes.extend_from_slice(&b"export const x = 1;\n".repeat(LONG_FILE_LINES + 1));
+        let (_dir, file) = temp_repo_with("src/bin.ts", &bytes);
+        let reason = ReadGuard::standard().refusal(&read_event(&file)).unwrap();
+        assert!(!reason.contains("\n\n"), "{reason}");
+        assert!(
+            reason.ends_with("read_symbol (`codeglance read <name>`)."),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn a_file_with_no_symbols_keeps_the_refusal_without_an_outline() {
+        let body = "// just a comment\n".repeat(LONG_FILE_LINES + 1);
+        let (_dir, file) = temp_repo_with("src/comments.ts", body.as_bytes());
+        let reason = ReadGuard::standard().refusal(&read_event(&file)).unwrap();
+        assert!(!reason.contains("\n\n"), "{reason}");
+        assert!(
+            reason.ends_with("read_symbol (`codeglance read <name>`)."),
+            "{reason}"
+        );
+    }
 }

@@ -26,16 +26,16 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub const SERVER_NAME: &str = "codeglance";
-const INSTRUCTIONS: &str = "Use these tools before Read and Grep: their answers come from a \
-cache and cost a small part of the tokens. Before reading a source file longer than about 150 \
+const INSTRUCTIONS: &str = "Use these tools before Read and grep in Bash: their answers come from \
+a cache and cost a small part of the tokens. Before reading a source file longer than about 150 \
 lines, call map_file and then Read only the line range you need. To find where a function, \
-class, type or constant is defined, call find_symbol instead of Grep. To see \
+class, type or constant is defined, call find_symbol instead of grep. To see \
 the code of a function, method, class or type you can name, call read_symbol: one call instead \
 of find_symbol and then Read (Read the lines before you edit them). To see what a directory or \
 project holds, call map_project instead of listing and opening files; list_projects names the \
-projects of a monorepo. Grep stays the tool for text and for every place something is used.";
+projects of a monorepo. Use grep in Bash for text and for every place something is used.";
 const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
-the code does before guessing names with Grep.";
+the code does before guessing names with grep.";
 const SEARCH_TOOL: &str = "search_code";
 /// The `_meta` key Claude Code reads to list a tool in the prompt itself instead of deferring it
 /// behind tool search: an agent skips the search step, so a deferred tool is a tool never called.
@@ -211,7 +211,7 @@ impl ServerHandler for Server {
     }
 }
 
-/// Every tool but review_diff is small and meant to be called before Read and Grep, so none of
+/// Every tool but review_diff is small and meant to be called before Read and grep, so none of
 /// them is worth deferring.
 fn mark_always_loaded(tool: &mut Tool) {
     tool.meta
@@ -256,4 +256,23 @@ pub async fn serve(
     }
     service.waiting().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instructions_name_grep_in_bash_not_a_grep_tool() {
+        assert!(!INSTRUCTIONS.contains("Grep"), "{INSTRUCTIONS}");
+        assert!(
+            !SEARCH_INSTRUCTIONS.contains("Grep"),
+            "{SEARCH_INSTRUCTIONS}"
+        );
+        assert!(INSTRUCTIONS.contains("grep in Bash"), "{INSTRUCTIONS}");
+        assert!(
+            SEARCH_INSTRUCTIONS.contains("grep"),
+            "{SEARCH_INSTRUCTIONS}"
+        );
+    }
 }

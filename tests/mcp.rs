@@ -326,7 +326,10 @@ fn without_a_model_search_code_is_not_listed() {
     let repo = TempRepo::new();
     repo.write("a.ts", "export function a() {}\n").commit();
     let mut client = Client::start(&repo);
-    assert!(!client.initialize().contains("search_code"));
+    let instructions = client.initialize();
+    assert!(!instructions.contains("search_code"));
+    assert!(!instructions.contains("Grep"), "{instructions}");
+    assert!(instructions.contains("grep in Bash"), "{instructions}");
     assert!(!client.tool_names(2).contains(&"search_code".to_owned()));
     let reply = client.request(
         3,
@@ -408,7 +411,9 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
     std::fs::create_dir(&package).unwrap();
     std::fs::write(model.path().join("tokenizer.json"), "not a tokenizer").unwrap();
     let mut client = Client::with_model(&repo, &package);
-    assert!(client.initialize().contains("search_code"));
+    let instructions = client.initialize();
+    assert!(instructions.contains("search_code"));
+    assert!(!instructions.contains("Grep"), "{instructions}");
     assert_eq!(
         client.tool_names(2),
         [

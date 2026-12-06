@@ -33,7 +33,8 @@ pub use grep_guard::{GrepGuard, RESEND_LIMIT};
 pub use keep_summary::KeepSummary;
 pub use put_back::PutBack;
 pub use read_guard::{
-    LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, ReadGuard, TOGETHER_LINES, refusal_output,
+    LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, ReadGuard, TOGETHER_LINES,
+    refusal_output,
 };
 pub use roster::Roster;
 pub use same_file::SameFile;
