@@ -123,6 +123,16 @@ comes in the prompt from the first turn, with no configuration. Other clients
 ignore the key. `review_diff` is the one left deferred: it is called once a
 review, not before every Read.
 
+### Antigravity
+
+In Antigravity (`agy`), the same `codeglance hook` command guards `view_file`,
+`read_file` and `run_command` when registered in a workspace's
+`.agents/hooks.json` or globally under `~/.gemini/config/`:
+
+```json
+{"codeglance":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"codeglance hook","timeout":10}]}]}}
+```
+
 ### Make subagents use it: the hook
 
 A tool in the prompt is still only offered. Subagents (a code review that
