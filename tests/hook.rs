@@ -1468,3 +1468,209 @@ fn a_long_context_nudges_on_prompt_submit_once_and_never_on_tool_use() {
         "noted once per threshold"
     );
 }
+
+fn agy_pre_tool_use(cwd: &Path, name: &str, args: Value) -> String {
+    hook(
+        &json!({
+            "conversationId": "c1",
+            "workspacePaths": [cwd],
+            "transcriptPath": "/tmp/t.jsonl",
+            "hookEventName": "PreToolUse",
+            "cwd": cwd,
+            "toolCall": { "id": "toolu_01", "name": name, "args": args },
+            "stepIdx": 1,
+        })
+        .to_string(),
+    )
+}
+
+/// The reason, when an Antigravity hook event was denied.
+fn agy_denied(out: &str) -> Option<String> {
+    if out.is_empty() {
+        return None;
+    }
+    let answer: Value = serde_json::from_str(out).unwrap();
+    assert_eq!(answer["decision"], "deny");
+    assert!(
+        answer.get("hookSpecificOutput").is_none(),
+        "agy answers with top-level decision, not hookSpecificOutput: {answer}"
+    );
+    Some(answer["reason"].as_str().unwrap().to_owned())
+}
+
+#[test]
+fn agy_view_file_and_read_file_refuse_long_files_and_allow_small_ranges() {
+    let repo = TempRepo::new();
+    repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
+    let file = repo.root().join("src/long.ts");
+    let claude_reason = refused(&read(&file, json!({}))).unwrap();
+
+    assert_eq!(
+        agy_denied(&agy_pre_tool_use(
+            repo.root(),
+            "view_file",
+            json!({ "AbsolutePath": file }),
+        )),
+        Some(claude_reason.clone()),
+    );
+    assert_eq!(
+        agy_denied(&agy_pre_tool_use(
+            repo.root(),
+            "read_file",
+            json!({ "Path": file }),
+        )),
+        Some(claude_reason.clone()),
+    );
+    assert_eq!(
+        agy_denied(&agy_pre_tool_use(
+            repo.root(),
+            "view_file",
+            json!({ "TargetFile": file }),
+        )),
+        Some(claude_reason),
+    );
+    assert_eq!(
+        agy_pre_tool_use(
+            repo.root(),
+            "view_file",
+            json!({ "AbsolutePath": file, "StartLine": 1, "EndLine": 20 }),
+        ),
+        "",
+        "small range prints nothing, never allow"
+    );
+    assert!(
+        agy_denied(&agy_pre_tool_use(
+            repo.root(),
+            "view_file",
+            json!({ "AbsolutePath": file, "StartLine": 1, "EndLine": LONG_FILE_LINES + 1 }),
+        ))
+        .is_some(),
+        "range covering most of a long file is denied"
+    );
+    assert_eq!(
+        agy_pre_tool_use(
+            repo.root(),
+            "view_file",
+            json!({ "AbsolutePath": file, "StartLine": 20, "EndLine": 10 }),
+        ),
+        "",
+        "inverted line range prints nothing and never panics"
+    );
+    assert!(
+        agy_denied(&agy_pre_tool_use(
+            repo.root(),
+            "view_file",
+            json!({ "AbsolutePath": file, "StartLine": 1 }),
+        ))
+        .is_some(),
+        "StartLine near top without EndLine is denied"
+    );
+    assert_eq!(
+        agy_pre_tool_use(
+            repo.root(),
+            "view_file",
+            json!({ "AbsolutePath": file, "StartLine": LONG_FILE_LINES - 10 }),
+        ),
+        "",
+        "StartLine near end without EndLine prints nothing"
+    );
+    assert_eq!(
+        agy_pre_tool_use(
+            repo.root(),
+            "view_file",
+            json!({ "AbsolutePath": file, "EndLine": 20 }),
+        ),
+        "",
+        "EndLine only covering a small prefix prints nothing"
+    );
+}
+
+#[test]
+fn agy_run_command_applies_read_and_grep_guards_and_prints_nothing_otherwise() {
+    let repo = shop();
+    repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
+
+    let claude_cat = refused(&bash(repo.root(), "cat src/long.ts")).unwrap();
+    assert_eq!(
+        agy_denied(&agy_pre_tool_use(
+            repo.root(),
+            "run_command",
+            json!({ "CommandLine": "cat src/long.ts" }),
+        )),
+        Some(claude_cat),
+    );
+
+    let grep_cmd = r#"grep -rn "export class Cart" libs apps"#;
+    let claude_grep = refused(&bash(repo.root(), grep_cmd)).unwrap();
+    assert_eq!(
+        agy_denied(&agy_pre_tool_use(
+            repo.root(),
+            "run_command",
+            json!({ "CommandLine": grep_cmd }),
+        )),
+        Some(claude_grep),
+    );
+
+    assert_eq!(
+        agy_pre_tool_use(repo.root(), "run_command", json!({ "CommandLine": "ls" })),
+        "",
+        "non-refused command prints nothing"
+    );
+}
+
+#[test]
+fn agy_unknown_tool_other_event_or_malformed_tool_call_prints_nothing() {
+    assert_eq!(
+        agy_pre_tool_use(
+            Path::new("/"),
+            "write_file",
+            json!({ "AbsolutePath": "/a.ts" }),
+        ),
+        "",
+    );
+    assert_eq!(
+        hook(
+            &json!({
+                "hookEventName": "PreInvocation",
+                "cwd": "/",
+                "toolCall": { "name": "view_file", "args": { "AbsolutePath": "/a.ts" } },
+            })
+            .to_string(),
+        ),
+        "",
+    );
+    assert_eq!(
+        hook(&json!({ "hookEventName": "SessionStart", "cwd": "/" }).to_string()),
+        "",
+    );
+    for malformed in [
+        json!({ "hookEventName": "PreToolUse", "cwd": "/" }),
+        json!({ "hookEventName": "PreToolUse", "toolCall": "bad" }),
+        json!({ "hookEventName": "PreToolUse", "toolCall": { "name": "view_file" } }),
+        json!({ "hookEventName": "PreToolUse", "toolCall": { "name": "view_file", "args": {} } }),
+        json!({ "hookEventName": "PreToolUse", "toolCall": { "name": "run_command", "args": {} } }),
+        json!({ "hookEventName": 42 }),
+    ] {
+        assert_eq!(hook(&malformed.to_string()), "", "{malformed}");
+    }
+}
+
+#[test]
+fn claude_event_keeps_claude_answer_even_with_hook_event_name_field() {
+    let repo = TempRepo::new();
+    repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
+    let file = repo.root().join("src/long.ts");
+
+    let expected = refused(&read(&file, json!({}))).unwrap();
+    let both = hook(
+        &json!({
+            "hook_event_name": "PreToolUse",
+            "hookEventName": "PreToolUse",
+            "tool_name": "Read",
+            "cwd": "/",
+            "tool_input": { "file_path": file },
+        })
+        .to_string(),
+    );
+    assert_eq!(refused(&both), Some(expected));
+}

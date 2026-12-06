@@ -15,6 +15,7 @@
 //! makes a board call.
 
 mod after_compact;
+mod agy;
 mod board_caller;
 mod board_memory;
 mod board_news;
@@ -65,15 +66,15 @@ fn home() -> Option<std::path::PathBuf> {
 
 /// The hook's answer to `event`, or `None` to let it go as it would.
 pub fn answer(event: &Value) -> Option<Value> {
+    if agy::is_event(event) {
+        return agy::answer(event);
+    }
     match event["hook_event_name"].as_str()? {
         PRE_TOOL_USE => {
             if let Some(caller) = board_caller() {
                 caller.record(event);
             }
-            ReadGuard::standard()
-                .refusal(event)
-                .or_else(|| GrepGuard.refusal(event))
-                .map(|reason| refusal_output(&reason))
+            guard_refusal(event).map(|reason| refusal_output(&reason))
         }
         POST_COMPACT => {
             KeepSummary::new(sessions_dir().unwrap_or_default()).keep(event);
@@ -98,6 +99,13 @@ pub fn answer(event: &Value) -> Option<Value> {
         }
         _ => None,
     }
+}
+
+/// Why the `PreToolUse` event should not run, from either guard.
+fn guard_refusal(event: &Value) -> Option<String> {
+    ReadGuard::standard()
+        .refusal(event)
+        .or_else(|| GrepGuard.refusal(event))
 }
 
 /// The board's news for the sessions in `sessions`, without a home none.
