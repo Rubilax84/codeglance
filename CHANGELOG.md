@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.11 - 2026-12-07
 
 - **Every tool says how it acts.** The MCP listing now carries each tool's
   annotations: the seven that read code (`list_projects`, `map_project`,
