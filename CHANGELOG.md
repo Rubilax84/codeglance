@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.9 - 2026-12-07
 
 - **Recall and after-compaction help move to `envai recall`.** When
   `envai recall --event` is registered in Claude Code's `settings.json`,
