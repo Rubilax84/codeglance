@@ -122,42 +122,78 @@ impl Server {
     }
 
     #[tool(
-        description = "List the projects of this repository (from project.json files): name, root directory, tags, import alias. Start here in a monorepo."
+        description = "List the projects of this repository (from project.json files): name, root directory, tags, import alias. Start here in a monorepo.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn list_projects(&self) -> CallToolResult {
         reply(self.tools.list_projects())
     }
 
     #[tool(
-        description = "Map a project or directory: one line per file with its line count and exported symbols with line ranges. Use it instead of listing and opening files to find where something lives."
+        description = "Map a project or directory: one line per file with its line count and exported symbols with line ranges. Use it instead of listing and opening files to find where something lives.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn map_project(&self, Parameters(args): Parameters<MapProjectArgs>) -> CallToolResult {
         reply(self.tools.map_project(&args.target))
     }
 
     #[tool(
-        description = "Outline one file: every class, function, type, const and method with its line range. Use it before reading a large file, then read only the line range you need."
+        description = "Outline one file: every class, function, type, const and method with its line range. Use it before reading a large file, then read only the line range you need.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn map_file(&self, Parameters(args): Parameters<MapFileArgs>) -> CallToolResult {
         reply(self.tools.map_file(&args.path))
     }
 
     #[tool(
-        description = "Find where a symbol is defined: path:line, kind and the class it is in. Exact name first, then names starting with it. Use it instead of grep for a definition."
+        description = "Find where a symbol is defined: path:line, kind and the class it is in. Exact name first, then names starting with it. Use it instead of grep for a definition.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn find_symbol(&self, Parameters(args): Parameters<FindSymbolArgs>) -> CallToolResult {
         reply(self.tools.find_symbol(&args.name, args.target.as_deref()))
     }
 
     #[tool(
-        description = "Read the source of a definition by its exact name (or Class.method): its lines numbered, at most 3 definitions of the name and 120 lines each. Use it instead of find_symbol and then Read when you want to see the code."
+        description = "Read the source of a definition by its exact name (or Class.method): its lines numbered, at most 3 definitions of the name and 120 lines each. Use it instead of find_symbol and then Read when you want to see the code.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     fn read_symbol(&self, Parameters(args): Parameters<ReadSymbolArgs>) -> CallToolResult {
         reply(self.tools.read_symbol(&args.name, args.target.as_deref()))
     }
 
     #[tool(
-        description = "Find code by what it does when you do not know its name: the 10 closest functions, methods and classes as path:start-end, kind, name and a similarity score. Then read only those lines."
+        description = "Find code by what it does when you do not know its name: the 10 closest functions, methods and classes as path:start-end, kind, name and a similarity score. Then read only those lines.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn search_code(&self, Parameters(args): Parameters<SearchCodeArgs>) -> CallToolResult {
         let Some(search) = self.search.clone() else {
