@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.8 - 2026-12-07
+
+- **`stats` counts the turns before the first edit.** For every prompt that
+  ends in an edit, it counts the looking turns before it (reads, greps,
+  codeglance lookups and nothing else), how many of them read the edited
+  file, its test or a file it imports, the seconds to the first edit and
+  the bytes read; it prints the median and p90 per model, main session and
+  subagents apart. Only counts, never a path or a command.
+
 ## 0.3.7 - 2026-12-07
 
 - **A read refusal carries the outline.** When the guard refuses a long
