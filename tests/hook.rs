@@ -1,5 +1,6 @@
 mod support;
 
+use codeglance::board::{BOARDS_DIR, Board, Seat, now as board_now};
 use codeglance::hook::{
     LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, RESEND_LIMIT, TOGETHER_LINES,
 };
@@ -1673,4 +1674,157 @@ fn claude_event_keeps_claude_answer_even_with_hook_event_name_field() {
         .to_string(),
     );
     assert_eq!(refused(&both), Some(expected));
+}
+
+#[test]
+fn when_envai_recall_hook_is_registered_after_compaction_steps_aside_and_other_notices_stay() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = TempRepo::new();
+    let transcript = compacted_session(home.path(), Some(BEFORE));
+    let mut text = std::fs::read_to_string(&transcript).unwrap();
+    text.push('\n');
+    text.push_str(
+        &json!({
+            "type": "assistant",
+            "message": {
+                "content": [{"type": "text", "text": "done"}],
+                "usage": {
+                    "input_tokens": 2_000,
+                    "cache_creation_input_tokens": 5_000,
+                    "cache_read_input_tokens": 180_000
+                }
+            }
+        })
+        .to_string(),
+    );
+    std::fs::write(&transcript, text).unwrap();
+    neighbour_beside(&transcript, &["/r/a.ts"]);
+
+    let board = Board::new(&home.path().join(BOARDS_DIR), repo.root());
+    Seat::named(board, repo.root().to_path_buf(), "peer")
+        .note("staging is locked", board_now())
+        .unwrap();
+
+    std::fs::write(
+        home.path().join(".claude/settings.json"),
+        json!({
+            "hooks": {
+                "PostCompact": [
+                    {"hooks": [{"type": "command", "command": "envai recall --event PostCompact"}]}
+                ]
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        hook_at_home(&compact_event(&transcript, "compact"), home.path()),
+        "",
+        "SessionStart after compaction prints no after-compaction note"
+    );
+    assert_eq!(
+        hook_at_home(&post_compact(&transcript, NOW), home.path()),
+        "",
+    );
+    assert!(
+        !kept_summary(home.path()).exists(),
+        "PostCompact writes no summary"
+    );
+
+    let startup = json!({
+        "hook_event_name": "SessionStart",
+        "source": "startup",
+        "session_id": "5e551on",
+        "cwd": repo.root(),
+        "transcript_path": transcript,
+    });
+    let start_context = added_context(&hook_at_home(&startup, home.path()), "SessionStart");
+    assert!(
+        start_context.contains("Other sessions of this project"),
+        "roster still appears: {start_context}"
+    );
+    assert!(
+        start_context.contains("staging is locked"),
+        "board still appears: {start_context}"
+    );
+
+    // A summary left from before envai took over is taken once and put back nowhere.
+    let summary_path = kept_summary(home.path());
+    std::fs::create_dir_all(summary_path.parent().unwrap()).unwrap();
+    std::fs::write(&summary_path, NOW).unwrap();
+
+    let prompt_event = json!({
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "go on",
+        "session_id": "5e551on",
+        "cwd": repo.root(),
+        "transcript_path": transcript,
+    });
+    let prompt_context = added_context(
+        &hook_at_home(&prompt_event, home.path()),
+        "UserPromptSubmit",
+    );
+    assert!(
+        prompt_context.contains("187k tokens of context"),
+        "context-size still appears: {prompt_context}"
+    );
+    assert!(
+        !prompt_context.contains("git clone"),
+        "put-back adds nothing: {prompt_context}"
+    );
+    assert!(
+        !summary_path.exists(),
+        "a stale summary is taken, not left for later"
+    );
+
+    let edit_context = added_context(
+        &hook_at_home(&edit_done(&transcript, "/r/a.ts"), home.path()),
+        "PostToolUse",
+    );
+    assert!(
+        edit_context.starts_with("Session ne1ghbou edited /r/a.ts"),
+        "same-file still appears: {edit_context}"
+    );
+    assert!(
+        !edit_context.contains("git clone"),
+        "put-back adds nothing on PostToolUse: {edit_context}"
+    );
+}
+
+#[test]
+fn without_envai_hook_or_with_malformed_settings_after_compaction_runs_with_move_sentence() {
+    let move_sentence = "This help moves to envai recall in the next codeglance release: \
+                         brew install rubilax84/tap/envai, then envai recall --set on.";
+    let other_hooks = json!({
+        "hooks": {
+            "SessionStart": [
+                {"hooks": [{"type": "command", "command": "codeglance hook"}]}
+            ]
+        }
+    })
+    .to_string();
+
+    for settings in [None, Some(other_hooks.as_str()), Some("{not valid json")] {
+        let home = tempfile::tempdir().unwrap();
+        let transcript = compacted_session(home.path(), Some(BEFORE));
+        if let Some(content) = settings {
+            std::fs::write(home.path().join(".claude/settings.json"), content).unwrap();
+        }
+        let context = added_context(
+            &hook_at_home(&compact_event(&transcript, "compact"), home.path()),
+            "SessionStart",
+        );
+        assert!(context.contains("the whole session is in"), "{context}");
+        assert!(context.ends_with(move_sentence), "{context}");
+
+        hook_at_home(&post_compact(&transcript, NOW), home.path());
+        assert!(kept_summary(home.path()).exists());
+        let put_back = added_context(
+            &hook_at_home(&prompt(&transcript), home.path()),
+            "UserPromptSubmit",
+        );
+        assert!(put_back.contains("command: git clone"), "{put_back}");
+        assert!(!kept_summary(home.path()).exists());
+    }
 }

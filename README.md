@@ -559,6 +559,14 @@ without thinking of the command.
 
 ## Recall: nothing lost after a compaction
 
+`codeglance recall` and its after-compaction hook pieces move to `envai recall`
+in the next release (`brew install rubilax84/tap/envai`, then
+`envai recall --set on`). When an `envai recall --event` hook command is
+registered in Claude Code's `settings.json`, `codeglance hook` steps aside for
+`SessionStart` (`compact`), `PostCompact` and the post-compaction put-back so
+the two do not repeat each other; the roster, board, context-size and same-file
+notices stay as they are.
+
 When a session's context fills up, Claude Code replaces the conversation
 with a summary. The summary keeps the story and drops the exact things: the
 command that worked, the path, the number, the error text. The session then

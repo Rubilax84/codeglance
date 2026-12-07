@@ -49,11 +49,16 @@ fn recall_lists_shows_and_refuses_what_is_no_transcript() {
     let run = |args: &[&str]| recall(&transcript, args);
     let listed = run(&["signing key"]);
     assert!(listed.status.success());
+    let move_notice = "codeglance recall moves to envai recall in the next release \
+                       (brew install rubilax84/tap/envai).\n";
+    assert_eq!(String::from_utf8_lossy(&listed.stderr), move_notice);
     assert!(
         String::from_utf8_lossy(&listed.stdout)
             .starts_with("#1  2026-12-03 09:00  user  rotate the signing key")
     );
     let shown = run(&["--show", "1"]);
+    assert!(shown.status.success());
+    assert_eq!(String::from_utf8_lossy(&shown.stderr), move_notice);
     assert_eq!(
         String::from_utf8_lossy(&shown.stdout),
         "#1  2026-12-03 09:00  user\nrotate the signing key\n"
@@ -145,6 +150,11 @@ fn recall_without_a_transcript_searches_the_sessions_of_the_project_it_runs_in()
             out.status.success(),
             "{}",
             String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            "codeglance recall moves to envai recall in the next release \
+             (brew install rubilax84/tap/envai).\n"
         );
         let text = stdout(&out);
         let firsts: Vec<&str> = text.lines().take(2).collect();

@@ -22,6 +22,7 @@ mod board_news;
 mod board_tool;
 mod context_size;
 mod edits;
+mod envai_recall;
 mod glob;
 mod grep_guard;
 mod keep_summary;
@@ -77,19 +78,26 @@ pub fn answer(event: &Value) -> Option<Value> {
             guard_refusal(event).map(|reason| refusal_output(&reason))
         }
         POST_COMPACT => {
-            KeepSummary::new(sessions_dir().unwrap_or_default()).keep(event);
+            if !envai_recall::is_registered(event) {
+                KeepSummary::new(sessions_dir().unwrap_or_default()).keep(event);
+            }
             None
         }
         SESSION_START => {
             let sessions = sessions_dir().unwrap_or_default();
             let roster = Roster.context(event, SystemTime::now());
             let board = board_news(&sessions).and_then(|news| news.at_start(event, board::now()));
-            let after_compact = AfterCompact::new(sessions).context(event);
+            let after_compact = (!envai_recall::is_registered(event))
+                .then(|| AfterCompact::new(sessions).context(event))
+                .flatten();
             joined(SESSION_START, [roster, board, after_compact])
         }
         name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
             let sessions = sessions_dir().unwrap_or_default();
-            let put_back = PutBack::due(event, &sessions).and_then(|due| due.context());
+            // settings.json is read only when a put-back is due, not on every tool call.
+            let put_back = PutBack::due(event, &sessions)
+                .filter(|_| !envai_recall::is_registered(event))
+                .and_then(|due| due.context());
             let board = board_news(&sessions).and_then(|news| news.notice(event, board::now()));
             let context_size = (name == USER_PROMPT_SUBMIT)
                 .then(|| ContextSize::new(sessions.clone()).notice(event))

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Recall and after-compaction help move to `envai recall`.** When
+  `envai recall --event` is registered in Claude Code's `settings.json`,
+  `codeglance hook` steps aside for `SessionStart` (`compact`), `PostCompact`
+  and the post-compaction put-back (leaving roster, board, context-size and
+  same-file notices intact); otherwise the after-compaction note and
+  `codeglance recall` (on stderr) point to `envai recall` for the next release.
+
 ## 0.3.8 - 2026-12-07
 
 - **`stats` counts the turns before the first edit.** For every prompt that
