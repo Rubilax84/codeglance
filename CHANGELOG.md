@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Every tool says how it acts.** The MCP listing now carries each tool's
+  annotations: the seven that read code (`list_projects`, `map_project`,
+  `map_file`, `find_symbol`, `read_symbol`, `search_code`, `review_diff`)
+  are read-only, idempotent and stay on this machine; the board's four
+  (`board`, `note`, `claim`, `release`) write only to the board, delete
+  nothing and stay on this machine too. A client can let the readers run
+  without asking.
+
 ## 0.3.10 - 2026-12-07
 
 - **The context note waits until 260k.** The hook's once-per-step note about a

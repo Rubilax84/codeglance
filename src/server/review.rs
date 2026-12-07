@@ -22,7 +22,13 @@ pub struct ReviewDiffArgs {
 #[tool_router(router = review_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Review a change since a git ref: for each definition it adds or rewrites, where it is used and which tests name it; then each type it grows measured whole (fields, deps, methods, every file it spans), asked whether it still does one job past the limits. Call it before reviewing a branch or giving a SOLID verdict, then read every part it lists."
+        description = "Review a change since a git ref: for each definition it adds or rewrites, where it is used and which tests name it; then each type it grows measured whole (fields, deps, methods, every file it spans), asked whether it still does one job past the limits. Call it before reviewing a branch or giving a SOLID verdict, then read every part it lists.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn review_diff(&self, Parameters(args): Parameters<ReviewDiffArgs>) -> CallToolResult {
         let Some(review) = self.review.clone() else {

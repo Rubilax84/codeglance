@@ -355,6 +355,49 @@ fn every_tool_but_review_diff_is_listed_as_always_loaded() {
     client.finish();
 }
 
+/// Every tool says how it acts, so a client can let the readers run
+/// without asking: they change nothing, the board's tools only write
+/// to the board, and none of them goes beyond this machine.
+#[test]
+fn every_tool_declares_how_it_acts() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let list = client.request(2, "tools/list", json!({}));
+    let mut acts: Vec<(String, Value)> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| {
+            (
+                tool["name"].as_str().unwrap().to_owned(),
+                tool["annotations"].clone(),
+            )
+        })
+        .collect();
+    acts.sort_by(|a, b| a.0.cmp(&b.0));
+    let reads = json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false});
+    let writes = |idempotent: bool| json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": idempotent, "openWorldHint": false});
+    let expected: Vec<(String, Value)> = [
+        ("board", writes(false)),
+        ("claim", writes(false)),
+        ("find_symbol", reads.clone()),
+        ("list_projects", reads.clone()),
+        ("map_file", reads.clone()),
+        ("map_project", reads.clone()),
+        ("note", writes(false)),
+        ("read_symbol", reads.clone()),
+        ("release", writes(true)),
+        ("review_diff", reads.clone()),
+    ]
+    .into_iter()
+    .map(|(name, act)| (name.to_owned(), act))
+    .collect();
+    assert_eq!(acts, expected);
+    client.finish();
+}
+
 /// review_diff answers what `review --diff` prints, refuses a ref git
 /// would read as an option, and a folder of repositories.
 #[test]
@@ -429,6 +472,17 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
             "review_diff",
             "search_code"
         ]
+    );
+    let listed = client.request(9, "tools/list", json!({}));
+    let search = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "search_code")
+        .unwrap();
+    assert_eq!(
+        search["annotations"],
+        json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})
     );
     assert!(
         client.always_loaded(6).contains(&"search_code".to_owned()),
