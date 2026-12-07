@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The context note waits until 260k.** The hook's once-per-step note about a
+  long conversation now starts at 260k tokens (then every 50k), not 180k:
+  at 180k it came while most tasks were still well in progress.
+
 ## 0.3.9 - 2026-12-07
 
 - **Recall and after-compaction help move to `envai recall`.** When

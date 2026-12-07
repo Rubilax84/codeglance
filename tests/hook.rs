@@ -1442,7 +1442,7 @@ fn a_long_context_nudges_on_prompt_submit_once_and_never_on_tool_use() {
                 "usage": {
                     "input_tokens": 2_000,
                     "cache_creation_input_tokens": 5_000,
-                    "cache_read_input_tokens": 180_000
+                    "cache_read_input_tokens": 260_000
                 }
             }
         })
@@ -1460,7 +1460,7 @@ fn a_long_context_nudges_on_prompt_submit_once_and_never_on_tool_use() {
         "UserPromptSubmit",
     );
     assert!(
-        context.contains("This conversation now holds about 187k tokens of context"),
+        context.contains("This conversation now holds about 267k tokens of context"),
         "{context}"
     );
     assert_eq!(
@@ -1691,7 +1691,7 @@ fn when_envai_recall_hook_is_registered_after_compaction_steps_aside_and_other_n
                 "usage": {
                     "input_tokens": 2_000,
                     "cache_creation_input_tokens": 5_000,
-                    "cache_read_input_tokens": 180_000
+                    "cache_read_input_tokens": 260_000
                 }
             }
         })
@@ -1766,7 +1766,7 @@ fn when_envai_recall_hook_is_registered_after_compaction_steps_aside_and_other_n
         "UserPromptSubmit",
     );
     assert!(
-        prompt_context.contains("187k tokens of context"),
+        prompt_context.contains("267k tokens of context"),
         "context-size still appears: {prompt_context}"
     );
     assert!(

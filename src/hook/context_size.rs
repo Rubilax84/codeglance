@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// Context size (in tokens) that triggers the first nudge.
-pub const FIRST_THRESHOLD: u64 = 180_000;
+pub const FIRST_THRESHOLD: u64 = 260_000;
 /// Every additional step of tokens above `FIRST_THRESHOLD` triggers one more nudge.
 pub const THRESHOLD_STEP: u64 = 50_000;
 /// How much of the transcript's end is read to find the latest usage entry.
@@ -160,41 +160,41 @@ mod tests {
     fn crossing_thresholds_notes_once_per_step_and_resets_below_first() {
         let session = Session::new();
 
-        // Crosses 180k: note with rounded token count.
-        session.write(&[assistant_usage(1_000, 6_000, 180_000)]);
+        // Crosses 260k: note with rounded token count.
+        session.write(&[assistant_usage(1_000, 6_000, 260_000)]);
         assert_eq!(
             session.check().as_deref(),
             Some(
-                "This conversation now holds about 187k tokens of context, and every further \
+                "This conversation now holds about 267k tokens of context, and every further \
                  step re-reads all of it. Unless the task is nearly done, compact it (/compact) \
                  or hand the rest to a new session with a short brief."
             )
         );
 
-        // Same threshold again (187k and 229,999): no note.
+        // Same threshold again (267k and 309,999): no note.
         assert_eq!(session.check(), None);
-        session.write(&[assistant_usage(999, 0, 229_000)]);
+        session.write(&[assistant_usage(999, 0, 309_000)]);
         assert_eq!(session.check(), None);
 
-        // Crosses 230k: new note with rounded count (235,600 -> 236k).
-        session.write(&[assistant_usage(600, 5_000, 230_000)]);
+        // Crosses 310k: new note with rounded count (315,600 -> 316k).
+        session.write(&[assistant_usage(600, 5_000, 310_000)]);
         let note = session.check().unwrap();
-        assert!(note.contains("about 236k tokens"), "{note}");
+        assert!(note.contains("about 316k tokens"), "{note}");
 
-        // Staying at 230k or dipping to 200k (still >= 180k): no note.
+        // Staying at 310k or dipping to 280k (still >= 260k): no note.
         assert_eq!(session.check(), None);
-        session.write(&[assistant_usage(0, 0, 200_000)]);
+        session.write(&[assistant_usage(0, 0, 280_000)]);
         assert_eq!(session.check(), None);
 
-        // Dropping below 180k forgets the remembered threshold.
+        // Dropping below 260k forgets the remembered threshold.
         session.write(&[assistant_usage(1_000, 0, 40_000)]);
         assert_eq!(session.check(), None);
         assert!(!session.sessions().join("s1").join(NOTED_FILE).exists());
 
-        // Growing past 180k again notes again.
-        session.write(&[assistant_usage(0, 0, 182_400)]);
+        // Growing past 260k again notes again.
+        session.write(&[assistant_usage(0, 0, 262_400)]);
         let again = session.check().unwrap();
-        assert!(again.contains("about 182k tokens"), "{again}");
+        assert!(again.contains("about 262k tokens"), "{again}");
     }
 
     #[test]
@@ -228,7 +228,7 @@ mod tests {
         let session = Session::new();
         let missing_fields = json!({
             "type": "assistant",
-            "message": {"usage": {"cache_read_input_tokens": 191_000}}
+            "message": {"usage": {"cache_read_input_tokens": 271_000}}
         })
         .to_string();
         let sidechain = json!({
@@ -252,13 +252,13 @@ mod tests {
             "{truncated last line".to_owned(),
         ]);
         let note = session.check().unwrap();
-        assert!(note.contains("about 191k tokens"), "{note}");
+        assert!(note.contains("about 271k tokens"), "{note}");
     }
 
     #[test]
     fn a_transcript_larger_than_the_tail_window_still_finds_the_last_usage() {
         let session = Session::new();
-        let early = assistant_usage(0, 0, 250_000);
+        let early = assistant_usage(0, 0, 330_000);
         let filler = json!({
             "type": "user",
             "message": {"content": "x".repeat(TAIL_BYTES as usize + 1024)}
@@ -270,17 +270,17 @@ mod tests {
         assert_eq!(session.check(), None);
 
         // Usage after the filler (inside the tail window) is found.
-        let late = assistant_usage(1_000, 2_000, 185_000);
+        let late = assistant_usage(1_000, 2_000, 265_000);
         session.write(&[early, filler, late, user_line("continue")]);
         let note = session.check().unwrap();
-        assert!(note.contains("about 188k tokens"), "{note}");
+        assert!(note.contains("about 268k tokens"), "{note}");
     }
 
     #[test]
     fn unwritable_state_folder_only_means_noting_again() {
         let session = Session::new();
         fs::write(session.sessions(), "a file where the folder should be").unwrap();
-        session.write(&[assistant_usage(0, 0, 185_000)]);
+        session.write(&[assistant_usage(0, 0, 265_000)]);
         assert!(session.check().is_some());
         assert!(session.check().is_some());
     }
