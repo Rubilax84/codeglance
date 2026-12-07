@@ -306,6 +306,10 @@ fn recall(
     sessions: usize,
     limit: usize,
 ) -> Result<()> {
+    eprintln!(
+        "codeglance recall moves to envai recall in the next release \
+         (brew install rubilax84/tap/envai)."
+    );
     let recall = Recall::standard();
     let answer = match (query, transcript) {
         (Some(query), Some(transcript)) => recall.search(transcript, query, limit)?,
