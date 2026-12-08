@@ -84,14 +84,38 @@ pub fn resolve(root: &Path, reference: &str) -> Result<String> {
 /// them (git ends a name holding a space with a tab); a deletion (`+c,0`)
 /// gains no line and a deleted file (`+++ /dev/null`) has no path.
 pub fn parse(diff: &str) -> Hunks {
+    read(diff, new_side, false)
+}
+
+/// The lines of the new side a unified diff touches, for a change that
+/// must not pass through someone's code unseen: a deletion (`+c,0`)
+/// touches the lines on both sides of where it was, and a deleted file
+/// (`+++ /dev/null`) is touched whole, under its old path.
+pub fn touched(diff: &str) -> Hunks {
+    read(diff, touched_side, true)
+}
+
+fn read(diff: &str, side: fn(&str) -> Option<Lines>, deleted_whole: bool) -> Hunks {
     let mut hunks = Hunks::new();
+    let mut old: Option<String> = None;
     let mut current: Option<String> = None;
     for line in diff.lines() {
-        if let Some(target) = line.strip_prefix("+++ ") {
+        if let Some(source) = line.strip_prefix("--- ") {
+            old = source
+                .trim_end_matches('\t')
+                .strip_prefix("a/")
+                .map(str::to_owned);
+        } else if let Some(target) = line.strip_prefix("+++ ") {
             let target = target.trim_end_matches('\t');
             current = target.strip_prefix("b/").map(str::to_owned);
+            if deleted_whole
+                && current.is_none()
+                && let Some(old) = old.take()
+            {
+                hunks.insert(old, vec![Lines::WHOLE]);
+            }
         } else if let (Some(path), Some(header)) = (&current, line.strip_prefix("@@ "))
-            && let Some(lines) = new_side(header)
+            && let Some(lines) = side(header)
         {
             hunks.entry(path.clone()).or_default().push(lines);
         }
@@ -101,13 +125,65 @@ pub fn parse(diff: &str) -> Hunks {
 
 /// `-a,b +c,d @@ ...` -> lines `c..c+d-1`; `d` is 1 when left out.
 fn new_side(header: &str) -> Option<Lines> {
-    let added = header.split(' ').find_map(|part| part.strip_prefix('+'))?;
-    let (start, count) = match added.split_once(',') {
-        Some((start, count)) => (start.parse().ok()?, count.parse().ok()?),
-        None => (added.parse().ok()?, 1usize),
-    };
+    let (start, count) = added(header)?;
     (count > 0).then(|| Lines {
         start,
         end: start + count - 1,
     })
+}
+
+/// `new_side`, and for a deletion after line `c` the lines `c` and `c+1`
+/// around the place it was (line 1 for one at the top).
+fn touched_side(header: &str) -> Option<Lines> {
+    match added(header)? {
+        (start, 0) => Some(Lines {
+            start: start.max(1),
+            end: start + 1,
+        }),
+        _ => new_side(header),
+    }
+}
+
+/// `c` and `d` of `+c,d`.
+fn added(header: &str) -> Option<(usize, usize)> {
+    let added = header.split(' ').find_map(|part| part.strip_prefix('+'))?;
+    match added.split_once(',') {
+        Some((start, count)) => Some((start.parse().ok()?, count.parse().ok()?)),
+        None => Some((added.parse().ok()?, 1)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIFF: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n\
+                        @@ -3,0 +4,2 @@\n+x\n+y\n@@ -9,2 +10,0 @@\n-p\n-q\n@@ -1 +0,0 @@\n-top\n\
+                        diff --git a/gone.rs b/gone.rs\n--- a/gone.rs\n+++ /dev/null\n@@ -1 +0,0 @@\n-z\n";
+
+    #[test]
+    fn the_lines_gained_leave_out_deletions_and_deleted_files() {
+        assert_eq!(
+            parse(DIFF),
+            Hunks::from([("a.rs".to_owned(), vec![Lines { start: 4, end: 5 }])])
+        );
+    }
+
+    #[test]
+    fn the_lines_touched_hold_each_deletion_s_place_and_a_deleted_file_whole() {
+        assert_eq!(
+            touched(DIFF),
+            Hunks::from([
+                (
+                    "a.rs".to_owned(),
+                    vec![
+                        Lines { start: 4, end: 5 },
+                        Lines { start: 10, end: 11 },
+                        Lines { start: 1, end: 1 },
+                    ]
+                ),
+                ("gone.rs".to_owned(), vec![Lines::WHOLE]),
+            ])
+        );
+    }
 }

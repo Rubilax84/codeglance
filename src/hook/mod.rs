@@ -6,7 +6,8 @@
 //! `same_file` tells one that edited a file that another working now
 //! changed it a moment ago. `diff_guard` answers a `git diff`, `git show`
 //! or `gh pr diff` that would print a large diff whole with the files it
-//! changes. `reread_guard` refuses reading again a file
+//! changes. `commit_guard` refuses once a `git commit` that takes changes
+//! in what another agent working now claimed on the board. `reread_guard` refuses reading again a file
 //! the context read already and that has not changed. `context_size`
 //! nudges a long session on `UserPromptSubmit` to compact or hand off once
 //! its context crosses a threshold. `board_news` brings the board to a session
@@ -19,8 +20,10 @@ mod board_memory;
 mod board_news;
 mod board_session;
 mod board_tool;
+mod commit_guard;
 mod context_size;
 pub(crate) mod diff_guard;
+mod edit_lines;
 mod edits;
 mod glob;
 mod grep_guard;
@@ -33,6 +36,7 @@ mod same_file;
 pub use board_caller::BoardCaller;
 pub use board_news::BoardNews;
 pub use board_session::BoardSession;
+pub use commit_guard::CommitGuard;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
@@ -124,6 +128,10 @@ fn guard_refusal(event: &Value) -> Option<String> {
         .or_else(|| GrepGuard.refusal(event))
         .or_else(|| DiffGuard::standard(sessions_dir()?).refusal(event))
         .or_else(|| RereadGuard::new(sessions_dir()?).refusal(event))
+        .or_else(|| {
+            let (sessions, boards) = board_places(&sessions_dir()?)?;
+            CommitGuard::standard(sessions, boards).refusal(event, board::now())
+        })
 }
 
 /// The board's news for the sessions in `sessions`, without a home none.

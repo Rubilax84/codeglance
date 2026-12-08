@@ -757,6 +757,17 @@ model:
   sooner when its agent releases it or its server ends. Whoever claims a
   file someone else holds is told who, and asked to agree first. Nothing is
   locked: a claim is a word to the others, not a lock.
+- **A symbol of a file** is claimed as `path#Symbol`, named as
+  `read_symbol` names it: `src/cart.ts#Cart.total`, `src/lib.rs#Parser.parse`
+  (or `Parser::parse`); the symbol is letters, digits and `_ . : $`, at most
+  128. Two agents in different functions of one file then claim apart: a
+  claim of the file meets every claim in it, a class meets its methods, and
+  releasing the file releases its symbols. Where a symbol stands is asked of
+  the outline when a change is judged, not when it was claimed, so a
+  function that moved is found at its new lines; one that is not found any
+  more counts as the whole file, said `(not found now)`. A name whose part
+  before `#` has a blank (`fix #12 in the parser`) is a task's name, as
+  before.
 - **`note`** leaves one or two sentences for the others: a decision, a
   warning, what was finished.
 - **`board`** shows who is here, the claims that hold and what was written
@@ -809,7 +820,26 @@ In Claude Code the hook brings the board to the session without the agent
 asking: at `SessionStart` (any source but `compact`) what is on it, when
 anything is; at each `UserPromptSubmit` or `PostToolUse` what others wrote
 since, at most five entries; and after an edit of a file another agent
-claimed, who and why, once for each claim. A subagent hears it apart from
+claimed, who and why, once for each claimed file or symbol. An `Edit` is
+placed where its new text now stands; a `Write`, a patch, or an edit that
+only removed text is the whole file. An edit in another function of a file
+whose symbol someone claimed says nothing.
+
+Before a commit, the hook (`PreToolUse` on Bash) reads the command line for
+`git commit` (`git -C dir commit`, after a `cd`, after `git add x &&`,
+`-a`/`-am`, paths named) and, when the repository's board holds open
+claims of other agents (not the session's own, by its name on the board or
+its session; not one whose time ran out or whose process ended), asks git
+what the commit would take: `git diff --cached -U0`, the working tree's
+`git diff HEAD -U0` for `-a`, named paths or what a `git add` in the line
+stages. A change that meets another's claim (the lines of a claimed symbol
+in the files as the commit has them: the index's for staged changes) is
+refused once, naming who claimed what and why: commit the rest without
+those files, or ask them on the board; the same call made again runs. A
+line that makes no commit, a repository without a board or without others'
+claims costs no git call; git runs with argv only, `--no-ext-diff
+--no-textconv`, `core.fsmonitor` off and four seconds at most, and
+whatever fails lets the commit run. A subagent hears it apart from
 its session, under a memory of its own. The session's own entries are
 left out by the name its board answers start with. A call that finds the
 board unchanged costs a few small reads and a stat.

@@ -1457,3 +1457,48 @@ fn a_file_read_again_unchanged_is_refused_until_a_compaction_or_a_clear() {
     hook_at_home(&start, home.path());
     assert_eq!(hook_at_home(&event("PreToolUse", sed), home.path()), "");
 }
+
+#[test]
+fn a_commit_into_a_symbol_another_agent_claimed_is_refused_once_and_another_runs() {
+    let repo = TempRepo::new();
+    let cart = "export class Cart {\n  add(x: number) {\n    return x;\n  }\n\n  total() {\n    return 1;\n  }\n}\n";
+    repo.write("a.ts", cart).commit();
+    let home = tempfile::tempdir().unwrap();
+    let claimed = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args([
+            "claim",
+            "a.ts#Cart.total",
+            "--why",
+            "totals",
+            "--as",
+            "codex",
+        ])
+        .env("HOME", home.path())
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    assert!(claimed.status.success());
+    let commit = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git commit -m x"},
+        "cwd": repo.root(),
+        "transcript_path": "/p/session-1.jsonl",
+    });
+    repo.write("a.ts", &cart.replace("return 1;", "return 2;"));
+    repo.git(&["add", "a.ts"]);
+    let refused = refused(&hook_at_home(&commit, home.path())).unwrap();
+    assert!(
+        refused.contains("codex claimed a.ts#Cart.total: \"totals\""),
+        "{refused}"
+    );
+    assert_eq!(
+        hook_at_home(&commit, home.path()),
+        "",
+        "made again, it runs"
+    );
+    repo.git(&["reset", "-q", "--hard"]);
+    repo.write("a.ts", &cart.replace("return x;", "return x + 1;"));
+    repo.git(&["add", "a.ts"]);
+    assert_eq!(hook_at_home(&commit, home.path()), "", "another function");
+}

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Claims of a symbol, and a word before a commit.** A claim may name
+  `path#Symbol` (`src/cart.ts#Cart.total`, as `read_symbol` names it;
+  letters, digits and `_ . : $`, at most 128), so two agents in different
+  functions of one file no longer warn each other. Where the symbol stands
+  is read from the outline when a change is judged; one not found any more
+  counts as the whole file, `(not found now)`. After an `Edit` the hook
+  places the edit by its new text, and tells of a claim only when the edit
+  is in the claimed symbol (a `Write` meets the whole file). A new
+  `PreToolUse` guard refuses once a `git commit` (`-C`, `cd`, `git add x
+  &&`, `-a`, paths) whose staged or taken changes meet another live agent's
+  claim, naming who, what and why; made again, the commit runs. No git
+  call is made unless the line commits and others hold open claims on that
+  repository's board. Old boards read as before: a claim's names were
+  strings already.
 - **The board names each seat's session.** The hook writes the
   `session_id` of `SessionStart`, `UserPromptSubmit` and a board tool's
   `PreToolUse` on the mark of its agent's server, and the server puts it

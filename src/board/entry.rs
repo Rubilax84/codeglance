@@ -2,6 +2,7 @@
 //! What an agent typed is cut to one short line, and what it claims is
 //! named relative to the repository, never a path outside it.
 
+use super::item::{SYMBOL_MARK, split};
 use super::session::{plain_or_none, session_id};
 use crate::neighbours::short;
 use anyhow::{Result, bail};
@@ -124,8 +125,9 @@ fn one_line(text: &str) -> String {
 }
 
 /// The files or tasks as the board names them: a path under `root`
-/// relative to it, anything else as given; refused when a path leaves the
-/// repository, a name is too long, or there are too many.
+/// relative to it, with its `#Symbol` when it names one, anything else as
+/// given; refused when a path leaves the repository, a name is too long, a
+/// symbol is not one a claim may name, or there are too many.
 pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
     let mut names: Vec<String> = Vec::new();
     for raw in given {
@@ -136,6 +138,7 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         if name.chars().count() > CLAIMED_CHARS {
             bail!("a claimed name is at most {CLAIMED_CHARS} characters");
         }
+        let (name, symbol) = split(name)?;
         let path = Path::new(name);
         let relative = match path.is_absolute() {
             true => match inside(root, path) {
@@ -150,7 +153,10 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         {
             bail!("{name} leaves the repository");
         }
-        let name = spelled_once(&relative);
+        let name = match (spelled_once(&relative), symbol) {
+            (file, Some(symbol)) if !file.is_empty() => format!("{file}{SYMBOL_MARK}{symbol}"),
+            (file, _) => file,
+        };
         if !name.is_empty() && !names.contains(&name) {
             names.push(name);
         }
@@ -334,6 +340,40 @@ mod tests {
             ["src/a.rs"],
             "one file, however it is spelled"
         );
+    }
+
+    #[test]
+    fn a_claimed_symbol_keeps_its_file_spelled_once_and_a_bad_one_is_refused() {
+        let root = Path::new("/repo");
+        let names = |given: &[&str]| {
+            claimed(
+                root,
+                &given.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            names(&[
+                "/repo/src/cart.ts#Cart.total",
+                "./src/cart.ts#Cart.total",
+                "src/lib.rs#Parser::parse",
+                "src/cart.ts",
+            ])
+            .unwrap(),
+            [
+                "src/cart.ts#Cart.total",
+                "src/lib.rs#Parser::parse",
+                "src/cart.ts"
+            ]
+        );
+        assert!(names(&["src/cart.ts#Cart total"]).is_err());
+        assert!(names(&["src/cart.ts#"]).is_err());
+        assert!(
+            names(&["/etc/passwd#root"]).is_err(),
+            "the path is checked as ever"
+        );
+        assert!(names(&["../a.ts#Cart"]).is_err());
+        assert_eq!(names(&["/repo#Cart"]).unwrap(), Vec::<String>::new());
+        assert_eq!(names(&["fix #12 now"]).unwrap(), ["fix #12 now"]);
     }
 
     #[test]
