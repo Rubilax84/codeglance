@@ -21,13 +21,13 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
     let mut found = Vec::new();
     let mut reads = Vec::new();
     for wanted in &all {
-        let before = found.len();
         let mut files = Vec::new();
         for path in &search.paths {
             let place = definitions(&cwd.join(path), wanted, &search.files)?;
-            let Some(lines) = place.found else {
-                continue;
-            };
+            // A path the name is not defined at may still hold the text
+            // the grep matches (`docs` beside `src`): an answer without it
+            // would drop that silently, so the grep runs.
+            let lines = place.found?;
             if place.file {
                 // A name defined in many files (`tests`, `new`) is not
                 // what a grep of one file is after: it runs.
@@ -48,9 +48,6 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
                 true => lines,
                 false => format!("paths from {}:\n{lines}", place.root.dir().display()),
             });
-        }
-        if found.len() == before {
-            return None;
         }
         reads.push(read_command(&wanted.name, &files));
     }
