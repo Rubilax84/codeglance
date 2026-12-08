@@ -65,7 +65,7 @@ fn read_prints_a_definition_and_fails_on_no_name() {
 fn review_maps_a_change_of_one_repository_and_leaves_documents_out() {
     let repo = TempRepo::new();
     repo.write("a.ts", "export function a() {}\n")
-        .write("b.ts", "a();\n")
+        .write("b.ts", "import { a } from './a';\na();\n")
         .write("guide.md", "# a\n")
         .commit();
     repo.write("a.ts", "export function a() { return 1; }\n")
@@ -80,7 +80,7 @@ fn review_maps_a_change_of_one_repository_and_leaves_documents_out() {
     let out = review(repo.root());
     assert!(out.status.success());
     assert!(
-        stdout(&out).starts_with("a.ts\n  1-1  function  a\n    used   1: b.ts:1\n"),
+        stdout(&out).starts_with("a.ts\n  1-1  function  a\n    used   1: b.ts:2\n"),
         "{}",
         stdout(&out)
     );

@@ -549,12 +549,18 @@ libs/orders/src/lib/order.ts
 ```
 
 Of a class it lists the members the change touched, and the class itself
-when only its own lines or its constructor changed. Uses are found by
-name, as whole identifiers, with comment and one-line import lines (and
-Rust's `use` and `mod x;`) left out; a Rust `#[test]`, or a module under
-`#[cfg(test)]`, is a test where it stands, and is not reviewed itself: a method shares its name with the methods of that name in other
-classes, which the reviewer judges (a language server's references are
-exact, but take a project load to start). It reads every file of code
+when only its own lines or its constructor changed. A use is the name as
+an identifier in code, read with the language's grammar: not in a comment,
+a string, an import, an object key or a local binding, and not in a file
+that declares its own symbol of the name without importing the defining
+one. A method needs its type (`Type::m`, `Type.m`, `Self::m` in its
+`impl`, or a call on a value in a file that names the type), so `Arc::new`
+is not a use of `Session::new`. Uses in the defining file or a file that
+imports it are listed as `used`; the rest, which may be another symbol of
+the name or a use the import rules cannot follow, after them as `used by
+name`. A language without a grammar is matched by name, as before. A Rust
+`#[test]`, or a module under `#[cfg(test)]`, is a test where it stands, and
+is not reviewed itself. It reads every file of code
 once, about a second for 7,000 files and 37 MB, and needs no model; for a
 second implementation of what the change adds, run `codeglance similar`
 beside it.

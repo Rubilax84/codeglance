@@ -110,6 +110,9 @@ impl Outliner for Counting {
         self.parses.fetch_add(1, Ordering::SeqCst);
         self.inner.outline(source)
     }
+    fn grammar(&self) -> Option<tree_sitter::Language> {
+        self.inner.grammar()
+    }
 }
 
 pub fn counting_outlines(parses: &Arc<AtomicUsize>) -> Outlines {

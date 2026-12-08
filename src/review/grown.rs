@@ -3,7 +3,7 @@
 //! A change that reads clean as a diff can still add the twentieth method
 //! to a type that already does several jobs; only the whole type shows it.
 
-use super::uses::Place;
+use super::uses::{Found, Hit};
 use crate::find::Definition;
 use crate::outline::{Symbol, SymbolKind};
 use crate::outlines::Outlines;
@@ -91,7 +91,7 @@ pub fn shapes(
     repo: &Repo,
     outlines: &Outlines,
     grown: &BTreeSet<(String, String)>,
-    found: &BTreeMap<String, Vec<Place>>,
+    found: &Found,
 ) -> Result<Vec<Shape>> {
     let mut by_name: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (name, path) in grown {
@@ -99,7 +99,7 @@ pub fn shapes(
     }
     let mut shapes: Vec<Shape> = Vec::new();
     for (name, grown_in) in by_name {
-        let pieces = Pieces::read(repo, outlines, name, found.get(name))?;
+        let pieces = Pieces::read(repo, outlines, name, found.hits.get(name))?;
         for path in grown_in {
             let Some(home) = nearest(&pieces.homes, path) else {
                 continue;
@@ -132,12 +132,12 @@ impl Pieces {
         repo: &Repo,
         outlines: &Outlines,
         name: &str,
-        places: Option<&Vec<Place>>,
+        places: Option<&Vec<Hit>>,
     ) -> Result<Pieces> {
         let paths: BTreeSet<&str> = places
             .into_iter()
             .flatten()
-            .map(|place| place.path.as_str())
+            .map(|hit| hit.place.path.as_str())
             .collect();
         let mut pieces = Pieces {
             homes: Vec::new(),
@@ -192,7 +192,7 @@ fn methods(symbol: &Symbol) -> usize {
 }
 
 /// `Cart` of `Display for Cart`: the type an `impl` adds to.
-fn own_type(name: &str) -> &str {
+pub(super) fn own_type(name: &str) -> &str {
     name.rsplit(TRAIT_SEPARATOR).next().unwrap_or(name)
 }
 

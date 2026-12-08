@@ -146,6 +146,12 @@ pub trait Outliner: Send + Sync {
     fn is_code(&self) -> bool {
         true
     }
+    /// The tree-sitter grammar it reads with, so the code of a file can be
+    /// told from its comments and strings; `None` leaves a name found by
+    /// its spelling alone.
+    fn grammar(&self) -> Option<tree_sitter::Language> {
+        None
+    }
 }
 
 pub struct Outliners(Vec<Box<dyn Outliner>>);
@@ -173,6 +179,11 @@ impl Outliners {
     pub fn code() -> Self {
         let Outliners(all) = Outliners::standard();
         Outliners::new(all.into_iter().filter(|o| o.is_code()).collect())
+    }
+
+    /// The grammar of the outliner that reads `path`, when it has one.
+    pub fn grammar(&self, path: &str) -> Option<tree_sitter::Language> {
+        self.for_path(path).and_then(Outliner::grammar)
     }
 
     pub fn for_path(&self, path: &str) -> Option<&dyn Outliner> {
