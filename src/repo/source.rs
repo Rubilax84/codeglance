@@ -4,6 +4,7 @@
 //! blob's content, not its path.
 
 use super::{Folder, Repo};
+use crate::shown::echoed;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -103,6 +104,6 @@ impl RepoSource for NoRepository {
 fn not_here(start: &Path) -> String {
     format!(
         "`{}` is not inside a git repository, and no directory right under it is one",
-        start.display()
+        echoed(&start.to_string_lossy())
     )
 }

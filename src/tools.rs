@@ -11,6 +11,7 @@ use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
 use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
+use crate::shown::echoed;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -93,7 +94,7 @@ impl Tools {
                     None => outline,
                 })
             }
-            Target::Dir(_) => bail!("`{path}` is a directory: map_project shows it"),
+            Target::Dir(_) => bail!("`{}` is a directory: map_project shows it", echoed(path)),
         }
     }
 

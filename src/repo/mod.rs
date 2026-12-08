@@ -17,7 +17,7 @@ pub use lone::LoneFile;
 pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 
 use crate::hash::blob_sha1;
-use crate::shown::is_plain;
+use crate::shown::{echoed, is_plain};
 use anyhow::{Context, Result, bail};
 use real_dirs::RealDirs;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -207,7 +207,7 @@ impl Repo {
         match self.blob(path) {
             Some(Blob::Indexed(sha)) => Ok(sha.clone()),
             Some(Blob::Changed) => Ok(blob_sha1(&self.read(path)?)),
-            None => bail!("`{path}` is not a file git knows here"),
+            None => bail!("`{}` is not a file git knows here", echoed(path)),
         }
     }
 
@@ -215,10 +215,13 @@ impl Repo {
     /// an ignored secret or a path outside the root is never read.
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {
         if !self.files.contains_key(path) {
-            bail!("`{path}` is not a file git knows here");
+            bail!("`{}` is not a file git knows here", echoed(path));
         }
         if !RealDirs::new(&self.root).holds_file(path) {
-            bail!("`{path}` is not a regular file inside the repository");
+            bail!(
+                "`{}` is not a regular file inside the repository",
+                echoed(path)
+            );
         }
         fs::read(self.root.join(path)).with_context(|| format!("reading `{path}`"))
     }

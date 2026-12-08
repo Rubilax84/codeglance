@@ -2,6 +2,7 @@
 //! starting git: every hook call asks, and a git process cost as much as
 //! the rest of the hook.
 
+use crate::shown::echoed;
 use anyhow::{Result, anyhow};
 use std::fs::{self, File};
 use std::io::Read;
@@ -18,7 +19,10 @@ const GITDIR_LINE: &[u8] = b"gitdir:";
 /// worktree and a submodule have. Inside a `.git` directory there is none,
 /// as git says too.
 pub fn find(start: &Path) -> Result<PathBuf> {
-    let outside = || anyhow!("`{}` is not inside a git repository", start.display());
+    let outside = || {
+        let start = start.to_string_lossy();
+        anyhow!("`{}` is not inside a git repository", echoed(&start))
+    };
     let real = fs::canonicalize(start).map_err(|_| outside())?;
     if real.components().any(|part| part.as_os_str() == GIT_DIR) {
         return Err(outside());

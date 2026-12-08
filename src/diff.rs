@@ -6,7 +6,7 @@
 use crate::repo::git;
 use crate::repo::neutral_git::DIFF_OPTIONS;
 use crate::repo::quoted::unquoted;
-use crate::shown::is_plain;
+use crate::shown::{echoed, is_plain};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -69,7 +69,10 @@ pub fn untracked_whole(listed: &[u8]) -> Hunks {
 pub fn resolve(root: &Path, reference: &str) -> Result<String> {
     let reference = reference.trim();
     if reference.is_empty() || reference.starts_with('-') {
-        bail!("`{reference}` is not a git ref: give a branch, tag or commit such as origin/dev");
+        bail!(
+            "`{}` is not a git ref: give a branch, tag or commit such as origin/dev",
+            echoed(reference)
+        );
     }
     let spec = format!("{reference}^{{commit}}");
     let out = git::run(
@@ -82,7 +85,7 @@ pub fn resolve(root: &Path, reference: &str) -> Result<String> {
             &spec,
         ],
     )
-    .with_context(|| format!("`{reference}` is not a commit in this repository"))?;
+    .with_context(|| format!("`{}` is not a commit in this repository", echoed(reference)))?;
     Ok(String::from_utf8_lossy(&out).trim().to_owned())
 }
 

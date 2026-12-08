@@ -6,6 +6,7 @@
 use crate::embed::Embedder;
 use crate::repo::Root;
 use crate::search::Search;
+use crate::shown::echoed;
 use crate::tools::Tools;
 use anyhow::{Context, Result, bail};
 use std::path::{Component, Path, PathBuf};
@@ -140,13 +141,13 @@ fn promote(others: &mut Vec<(PathBuf, Chosen)>, at: usize) -> Chosen {
 fn canonical_absolute(repo: &str) -> Result<PathBuf> {
     let path = Path::new(repo);
     if !path.is_absolute() {
-        bail!("`repo` must be an absolute path, not `{repo}`");
+        bail!("`repo` must be an absolute path, not `{}`", echoed(repo));
     }
     if path.components().any(|part| part == Component::ParentDir) {
-        bail!("`repo` must not contain `..`: `{repo}`");
+        bail!("`repo` must not contain `..`: `{}`", echoed(repo));
     }
     path.canonicalize()
-        .with_context(|| format!("`repo` `{repo}` does not exist"))
+        .with_context(|| format!("`repo` `{}` does not exist", echoed(repo)))
 }
 
 fn canonical(dir: &Path) -> PathBuf {

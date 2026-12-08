@@ -16,6 +16,12 @@
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.
+- **What a caller sent comes back cut short.** Every error that repeats a
+  path, a ref or a `repo` shows at most 200 characters of it, on one
+  line, however long it was or whatever it held.
+- **A path with blanks around it is taken as written first.** A file
+  whose name starts or ends with a blank is found; the trimmed name is
+  tried only when the name as written is not there.
 - **TypeScript namespaces and nested Python classes are outlined.** A
   `namespace`, `declare namespace`, `module 'x'`, `declare module 'x'` and
   `declare global` are modules holding what they declare, 32 deep at
