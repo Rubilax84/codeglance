@@ -151,7 +151,7 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
 /// committed (or the ignore taken away): outlines the repository may have
 /// chosen. Such a cache is neither read nor written.
 pub(crate) fn commits_a_cache(repo: &Repo) -> bool {
-    repo.files_under(CACHE_DIR).next().is_some()
+    repo.tracks_under(CACHE_DIR)
 }
 
 fn is_binary(bytes: &[u8]) -> bool {

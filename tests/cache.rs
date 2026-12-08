@@ -281,6 +281,42 @@ fn a_cache_the_repository_commits_is_not_trusted() {
     );
 }
 
+/// A symlink git tracks in the cache folder is committed there as much as
+/// an entry is: a clone could point the folder anywhere through one.
+#[test]
+fn a_symlink_the_repository_commits_in_the_cache_folder_marks_it_committed() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let sha = repo.git(&["rev-parse", ":a.ts"]);
+    let entry = entry_path(&repo, sha.trim());
+    Tools::standard(&Root::Repository(repo.root().to_path_buf()))
+        .map_file("a.ts")
+        .unwrap();
+    let planted = serde_json::json!({"by": OUTLINER_VERSION, "outline":
+        {"parsed_as": "typescript", "lines": 1, "symbols": [
+            {"kind": "function", "name": "planted", "exported": true, "decorator": null,
+             "start_line": 1, "end_line": 1, "children": []}]}});
+    fs::write(&entry, planted.to_string()).unwrap();
+    let link = repo.root().join(CACHE_DIR).join("link");
+    std::os::unix::fs::symlink("../a.ts", &link).unwrap();
+    repo.git(&["add", "-f", link.to_str().unwrap()]);
+    repo.git(&["commit", "-q", "--no-verify", "-m", "link"]);
+    let scanned = repo.scan();
+    assert!(
+        scanned.files_under(CACHE_DIR).next().is_none(),
+        "no file there"
+    );
+    assert!(scanned.tracks_under(CACHE_DIR));
+    assert!(!scanned.tracks_under("a.t"), "a name it only starts with");
+    let outline = Tools::standard(&Root::Repository(repo.root().to_path_buf()))
+        .map_file("a.ts")
+        .unwrap();
+    assert!(
+        outline.contains("function a L1-1") && !outline.contains("planted"),
+        "{outline}"
+    );
+}
+
 /// Counts what reaches the cache behind.
 struct Behind {
     inner: codeglance::cache::MemoryCache,

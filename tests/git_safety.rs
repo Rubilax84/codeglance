@@ -322,3 +322,189 @@ fn a_watched_file_is_still_answered_from_its_blob() {
         "{scanned:?}"
     );
 }
+
+/// Git was told not to watch `x/id.rs`, and `x` became a symlink out of the
+/// repository: the file there is neither listed nor read.
+#[test]
+fn an_unwatched_file_past_a_symlinked_folder_is_not_read() {
+    let repo = TempRepo::new();
+    repo.write("x/id.rs", "fn placeholder() {}\n")
+        .write("main.rs", "fn main() {}\n")
+        .commit();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(
+        outside.path().join("id.rs"),
+        "pub fn secret_outside() -> &'static str { \"value\" }\n",
+    )
+    .unwrap();
+    repo.git(&["update-index", "--assume-unchanged", "x/id.rs"]);
+    std::fs::remove_dir_all(repo.root().join("x")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), repo.root().join("x")).unwrap();
+    let scanned = repo.scan();
+    assert!(scanned.blob("x/id.rs").is_none(), "{scanned:?}");
+    assert!(scanned.blob("main.rs").is_some());
+    let (tools, _) = repo.tools();
+    assert!(tools.map_file("x/id.rs").is_err());
+    let found = tools.find_symbol("secret_outside", None).unwrap();
+    assert!(!found.contains("x/id.rs"), "{found}");
+}
+
+/// A file listed when the repository was scanned, whose folder turned into
+/// a symlink out of it since, is not read through the symlink.
+#[test]
+fn a_folder_symlinked_away_after_the_scan_is_not_read_through() {
+    let repo = TempRepo::new();
+    repo.write("main.rs", "fn main() {}\n").commit();
+    repo.write("x/new.rs", "fn new() {}\n");
+    let scanned = repo.scan();
+    assert_eq!(scanned.read("x/new.rs").unwrap(), b"fn new() {}\n");
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("new.rs"), "secret\n").unwrap();
+    std::fs::remove_dir_all(repo.root().join("x")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), repo.root().join("x")).unwrap();
+    let error = scanned
+        .read("x/new.rs")
+        .expect_err("read through a symlink");
+    assert!(
+        error.to_string().contains("inside the repository"),
+        "{error}"
+    );
+}
+
+/// Plain git, its status not asked: for a trap the command fails on.
+fn plain_git(dir: &std::path::Path, args: &[&str]) {
+    let _ = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+}
+
+/// An executable script at `path` that leaves `mark` behind.
+fn trap_script(path: &std::path::Path, mark: &std::path::Path) {
+    std::fs::write(path, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+/// A partial clone fetches an object it lacks from its promisor remote,
+/// and the repository's config names the program that serves the fetch.
+#[test]
+fn a_missing_object_is_never_fetched_from_a_promisor_remote() {
+    let repo = TempRepo::new();
+    repo.write("main.rs", "fn main() {}\n").commit();
+    let tree = repo.git(&["rev-parse", "HEAD^{tree}"]);
+    let tree = tree.trim();
+    let marks = tempfile::tempdir().unwrap();
+    let mark = marks.path().join("uploadpack");
+    let url = repo.root().display().to_string();
+    let serve = format!("touch '{}'; false", mark.display());
+    for (key, value) in [
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.url", url.as_str()),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.uploadpack", serve.as_str()),
+    ] {
+        repo.git(&["config", key, value]);
+    }
+    std::fs::remove_file(
+        repo.root()
+            .join(".git/objects")
+            .join(&tree[..2])
+            .join(&tree[2..]),
+    )
+    .unwrap();
+    plain_git(repo.root(), &["status", "--porcelain"]);
+    assert!(mark.exists(), "git itself runs it");
+    std::fs::remove_file(&mark).unwrap();
+    let (tools, _) = repo.tools();
+    let _ = tools.map_file("main.rs");
+    let _ = codeglance::diff::since(repo.root(), "HEAD");
+    hook(
+        json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": repo.root(),
+        "tool_input": {"command": "grep -rn 'fn main' ."}}),
+    );
+    assert!(!mark.exists());
+}
+
+/// Git writes the index it refreshed, and a write runs `post-index-change`.
+#[test]
+fn a_refreshed_index_runs_no_hook_the_repository_holds() {
+    let repo = TempRepo::new();
+    repo.write("main.rs", "fn main() {}\n").commit();
+    let marks = tempfile::tempdir().unwrap();
+    let mark = marks.path().join("hook");
+    trap_script(&repo.root().join(".git/hooks/post-index-change"), &mark);
+    let stat_dirty = || {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(repo.root().join("main.rs"))
+            .unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        file.set_modified(later).unwrap();
+    };
+    stat_dirty();
+    plain_git(repo.root(), &["diff", "HEAD"]);
+    assert!(mark.exists(), "git itself runs it");
+    std::fs::remove_file(&mark).unwrap();
+    stat_dirty();
+    codeglance::diff::since(repo.root(), "HEAD").unwrap();
+    let (tools, _) = repo.tools();
+    tools.map_file("main.rs").unwrap();
+    assert!(!mark.exists());
+}
+
+/// With `diff.submodule=diff` a diff of a moved submodule is the
+/// submodule's own diff, made by git started in it under its config.
+#[test]
+fn a_moved_submodule_is_not_diffed_with_its_external_diff() {
+    let sub = TempRepo::new();
+    sub.write("a.rs", "fn a() {}\n").commit();
+    let repo = TempRepo::new();
+    repo.write("main.rs", "fn main() {}\n").commit();
+    let from = sub.root().display().to_string();
+    repo.git(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        &from,
+        "sub",
+    ]);
+    repo.git(&["commit", "-q", "-m", "sub"]);
+    let inside = repo.root().join("sub");
+    std::fs::write(inside.join("a.rs"), "fn a() {}\nfn b() {}\n").unwrap();
+    support::git_in(&inside, &["commit", "-qam", "two"]);
+    repo.git(&["add", "sub"]);
+    let marks = tempfile::tempdir().unwrap();
+    let mark = marks.path().join("external");
+    let external = marks.path().join("external.sh");
+    trap_script(&external, &mark);
+    repo.git(&["config", "diff.submodule", "diff"]);
+    support::git_in(
+        &inside,
+        &["config", "diff.external", &external.display().to_string()],
+    );
+    plain_git(repo.root(), &["diff", "HEAD"]);
+    assert!(mark.exists(), "git itself runs it");
+    std::fs::remove_file(&mark).unwrap();
+    let hunks = codeglance::diff::since(repo.root(), "HEAD").unwrap();
+    assert!(
+        hunks.contains_key("sub"),
+        "the move is still seen: {hunks:?}"
+    );
+    let review = codeglance::review::Review::standard(repo.root().to_path_buf());
+    let rows = review
+        .rows("HEAD")
+        .expect("a moved submodule is no file to outline");
+    assert!(rows.is_empty());
+    let home = tempfile::tempdir().unwrap();
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+        "cwd": repo.root(), "transcript_path": "/p/session-1.jsonl",
+        "tool_input": {"command": "git diff HEAD"}});
+    hook_at_home(&event, home.path());
+    assert!(!mark.exists());
+}

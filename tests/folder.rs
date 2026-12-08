@@ -1,6 +1,6 @@
 mod support;
 
-use codeglance::repo::{Folder, Root};
+use codeglance::repo::{Folder, RepoSource, Root};
 use codeglance::tools::Tools;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -98,6 +98,27 @@ fn a_folder_of_repositories_is_one_whose_paths_start_with_each_repository() {
             .unwrap()
             .contains("addToCart")
     );
+}
+
+/// What a repository tracks that is no file, a symlink here, is still
+/// tracked in the folder its paths are joined into.
+#[test]
+fn a_symlink_one_repository_tracks_is_tracked_in_the_folder() {
+    let folder = product();
+    fs::create_dir_all(folder.path("web/links")).unwrap();
+    std::os::unix::fs::symlink("../cart.ts", folder.path("web/links/cart")).unwrap();
+    git_in(&folder.path("web"), &["add", "links/cart"]);
+    git_in(
+        &folder.path("web"),
+        &["commit", "-q", "--no-verify", "-m", "link"],
+    );
+    let scanned = Folder::at(&folder.root).unwrap().scan().unwrap();
+    assert!(
+        scanned.files_under("web/links").next().is_none(),
+        "no file there"
+    );
+    assert!(scanned.tracks_under("web/links"));
+    assert!(!scanned.tracks_under("api/links"));
 }
 
 #[test]

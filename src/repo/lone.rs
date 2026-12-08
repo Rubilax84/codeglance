@@ -2,7 +2,8 @@
 //! alone: it is the only path listed and the only one read, so nothing
 //! beside it (an ignored secret, a folder's other files) is ever touched.
 
-use super::{Blob, Repo, RepoSource, is_regular_file};
+use super::real_dirs::is_regular_file;
+use super::{Blob, Repo, RepoSource};
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,7 @@ impl RepoSource for LoneFile {
             root: self.dir.clone(),
             files: BTreeMap::from([(self.name.clone(), Blob::Changed)]),
             copies: BTreeSet::new(),
+            unread: BTreeSet::new(),
         })
     }
 }
