@@ -44,11 +44,14 @@ const INCLUDE_FLAG: char = 'i';
 /// `git add`'s options that stage every tracked file's changes, and those
 /// that stage every file's, new ones too.
 const ADD_TRACKED: &[&str] = &["-u", "--update"];
+const ADD_TRACKED_FLAG: char = 'u';
+const ADD_EVERY_FLAG: char = 'A';
 const ADD_EVERY: &[&str] = &["-A", "--all"];
 /// Short options whose value is the rest of the cluster or the next word,
 /// and those whose value, if any, is only the rest of the cluster.
 const SHORT_VALUED: &[char] = &['m', 'F', 'C', 'c', 't'];
 const SHORT_ATTACHED: &[char] = &['u', 'S'];
+const PWD_FORMS: &[&str] = &["$PWD", "${PWD}"];
 const END_OF_OPTIONS: &str = "--";
 
 /// One git command of the line that matters to a commit: a `git add`
@@ -181,7 +184,11 @@ fn add(args: &[&String], dir: &Path) -> Step {
             END_OF_OPTIONS => paths.extend(args.by_ref().map(|path| absolute(dir, path))),
             option if ADD_TRACKED.contains(&option) => tracked = true,
             option if ADD_EVERY.contains(&option) => every = true,
-            option if option.starts_with('-') => {}
+            option if option.starts_with("--") => {}
+            short if short.starts_with('-') && short.len() > 1 => {
+                tracked |= short.contains(ADD_TRACKED_FLAG);
+                every |= short.contains(ADD_EVERY_FLAG);
+            }
             path => paths.push(absolute(dir, path)),
         }
     }
@@ -195,8 +202,22 @@ fn add(args: &[&String], dir: &Path) -> Step {
     }
 }
 
+/// `path` from `dir`; a leading `$PWD` or `${PWD}` is `dir` itself, the
+/// one variable whose value is known here.
 fn absolute(dir: &Path, path: &str) -> String {
-    dir.join(path).to_string_lossy().into_owned()
+    let rest = PWD_FORMS.iter().find_map(|form| path.strip_prefix(form));
+    match rest {
+        Some("") => dir
+            .components()
+            .collect::<PathBuf>()
+            .to_string_lossy()
+            .into_owned(),
+        Some(rest) if rest.starts_with('/') => dir
+            .join(rest.trim_start_matches('/'))
+            .to_string_lossy()
+            .into_owned(),
+        _ => dir.join(path).to_string_lossy().into_owned(),
+    }
 }
 
 /// What a cluster of short options (`am`, `ia`, `mfix`) says: the flags
@@ -375,6 +396,41 @@ mod tests {
             ]
         );
         assert!(!read("git commit -m i a.ts")[0].include, "a message");
+    }
+
+    #[test]
+    fn a_short_option_cluster_of_add_is_split_like_commits_are() {
+        for cluster in ["-Av", "-vA", "-fA", "-A"] {
+            let line = format!("git add {cluster} && git commit -m x");
+            assert!(read(&line)[0].added_every, "{cluster}");
+        }
+        for cluster in ["-uv", "-fu", "-u"] {
+            let line = format!("git add {cluster} && git commit -m x");
+            let commit = &read(&line)[0];
+            assert!(commit.all && !commit.added_every, "{cluster}");
+        }
+        let plain = &read("git add -vf x.ts && git commit -m x")[0];
+        assert!(!plain.all && !plain.added_every, "no -u, no -A");
+        assert_eq!(plain.added, strings(&["/repo/x.ts"]));
+    }
+
+    #[test]
+    fn pwd_in_a_path_is_the_directory_the_command_runs_in_and_no_other_variable() {
+        let added = |line: &str| read(line)[0].added.clone();
+        let line = |path: &str| format!("git add {path} && git commit -m x");
+        assert_eq!(added(&line("\"$PWD/b.ts\"")), strings(&["/repo/b.ts"]));
+        assert_eq!(added(&line("\"${PWD}/b.ts\"")), strings(&["/repo/b.ts"]));
+        assert_eq!(added(&line("$PWD")), strings(&["/repo"]));
+        assert_eq!(
+            added("cd sub && git add \"$PWD/b.ts\" && git commit -m x"),
+            strings(&["/repo/sub/b.ts"]),
+            "after a cd"
+        );
+        assert_eq!(
+            added(&line("\"$PWDX/b.ts\"")),
+            strings(&["/repo/$PWDX/b.ts"])
+        );
+        assert_eq!(added(&line("'$HOME/b.ts'")), strings(&["/repo/$HOME/b.ts"]));
     }
 
     #[test]

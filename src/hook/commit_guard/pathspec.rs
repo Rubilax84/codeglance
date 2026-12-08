@@ -49,7 +49,12 @@ impl List {
             return None;
         }
         let mut text = Vec::new();
-        let opened = std::fs::File::open(dir.join(file)).ok()?;
+        let path = dir.join(file);
+        // A FIFO or a device blocks the open and never ends: not a list.
+        if !std::fs::metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        let opened = std::fs::File::open(path).ok()?;
         opened.take(MAX_BYTES + 1).read_to_end(&mut text).ok()?;
         if text.len() as u64 > MAX_BYTES {
             return None;
@@ -94,6 +99,26 @@ mod tests {
             ["a b.ts", "c.ts"]
         );
         assert_eq!(List::default().paths(dir.path()), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_list_that_is_not_a_regular_file_is_not_known_and_never_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(made.unwrap().success());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let root = dir.path().to_path_buf();
+        std::thread::spawn(move || {
+            let known = |words: &[&str]| list(words).paths(&root);
+            let _ = sender.send((
+                known(&["--pathspec-from-file=pipe"]),
+                known(&["--pathspec-from-file=/dev/stdin"]),
+                known(&["--pathspec-from-file=."]),
+            ));
+        });
+        let verdict = receiver.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(verdict.expect("the open blocked"), (None, None, None));
     }
 
     #[test]
