@@ -18,6 +18,10 @@ const SHOWING_PIPES: &[&str] = &["head", "tail", "sort", "cat"];
 const GIT: &str = "git";
 const GIT_GREP: &str = "grep";
 const END_OF_OPTIONS: &str = "--";
+/// What joins the patterns of several `-e`: a line matching any of them is
+/// matched, which is what an alternation says.
+const ALTERNATION: &str = "|";
+
 /// The options that give the pattern, and the ones that take it from a file.
 const PATTERN_OPTIONS: &[&str] = &["-e", "--regexp"];
 const PATTERN_FILE_OPTIONS: &[&str] = &["-f", "--file"];
@@ -210,8 +214,8 @@ fn shows_lines(segment: &Segment) -> bool {
             .is_some_and(|program| SHOWING_PIPES.contains(&shell::program(program)))
 }
 
-/// The one pattern, the paths and the files kept of a grep's arguments;
-/// `None` for several patterns, a pattern file, an inverted match, a filter
+/// The pattern (the `-e`s joined), the paths and the files kept of a
+/// grep's arguments; `None` for a pattern file, an inverted match, a filter
 /// on the files it cannot keep or another output than the lines matched.
 fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>, Files)> {
     let mut patterns = Vec::new();
@@ -278,8 +282,8 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>, Fil
     }
     let pattern = match patterns.len() {
         0 if !positional.is_empty() => positional.remove(0),
-        1 => patterns.remove(0),
-        _ => return None,
+        0 => return None,
+        _ => patterns.join(ALTERNATION),
     };
     Some((pattern, positional, files))
 }
@@ -314,6 +318,14 @@ mod tests {
         let cases = [
             (r#"grep -rn "class Cart" src"#, found("class Cart", "src")),
             ("rg 'fn total'", found("fn total", "")),
+            (
+                "grep -rn -e 'fn a' -e 'fn b' src",
+                found("fn a|fn b", "src"),
+            ),
+            (
+                "rg --regexp 'fn a' -e 'fn b' src",
+                found("fn a|fn b", "src"),
+            ),
             ("egrep -r 'class Cart' .", found("class Cart", ".")),
             ("ag 'class Cart' lib", found("class Cart", "lib")),
             (
@@ -471,7 +483,6 @@ mod tests {
             "grep --file=patterns src",
             "grep -rv 'class Cart' src",
             "grep --invert-match 'class Cart' src",
-            "grep -e 'class Cart' -e 'class Basket' src",
             "cd - && grep 'class Cart'",
             "cd a b && grep 'class Cart'",
             "cd $HOME && grep 'class Cart'",

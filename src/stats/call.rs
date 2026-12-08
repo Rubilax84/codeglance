@@ -1,10 +1,10 @@
 //! What one tool call of a session was, as far as looking things up goes:
 //! a codeglance tool or command, a grep (the Grep tool, or `grep`/`rg`
-//! starting a shell command, not filtering another's output), a language
+//! starting a shell command, not filtering another's output nor reading a log or one file that is not source), a language
 //! server call, or a file read whole or by range. A picture or a PDF the
 //! Read tool shows is looked at, not looked up, so it is not a read here.
 
-use super::other;
+use super::{grep_target, other};
 use crate::shell::{self, GREPS, Segment};
 use serde_json::Value;
 
@@ -91,6 +91,7 @@ fn shell(command: &str) -> Call {
             && program_of(segment)
                 .first()
                 .is_some_and(|word| GREPS.contains(&shell::program(word)))
+            && grep_target::searches_code(segment)
     });
     match searched {
         true => Call::GrepInBash,
@@ -204,6 +205,8 @@ mod tests {
             "x <<< 'y'; grep x y",
             "cat <<-END\n\tbody\n\tEND\ngrep y z",
             "cat <<< 'x'\ngrep y z",
+            "cargo test | tee log; grep -rn x src",
+            "grep -rn x /tmp/a.log src",
         ] {
             assert_eq!(bash(search), Call::GrepInBash, "{search}");
         }
@@ -218,6 +221,14 @@ mod tests {
             "cat <<-END | wc -l\n\tgrep x\n\tEND",
             "cat <<< 'grep x'",
             "cat <<EOF\ngrep x never closed",
+            "cargo test --all 2>&1 | grep -E FAILED",
+            "git log --oneline | grep fix",
+            "ps aux | grep node",
+            "grep ERROR server.log",
+            "grep -n FAILED /tmp/out",
+            "rg x /private/tmp/s/scratch/notes.rs",
+            "grep version package.json",
+            "ls; grep -n Added CHANGELOG.md",
         ] {
             assert_eq!(bash(filter).kind(), "other", "{filter}");
         }

@@ -9,6 +9,7 @@
 
 mod call;
 mod episodes;
+mod grep_target;
 mod json;
 mod other;
 mod reads;

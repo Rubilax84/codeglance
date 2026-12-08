@@ -52,45 +52,59 @@ impl GrepGuard {
 }
 
 /// The refusal for one search of the command: the definitions it looks
-/// for, when the tools know them at every path it names.
+/// for, when the tools know every name it looks for at some path it names.
 fn answer(search: &Search, cwd: &Path) -> Option<String> {
-    let wanted = pattern::wanted(&search.pattern)?;
-    let name = &wanted.name;
+    let all = pattern::wanted(&search.pattern)?;
     let here = std::fs::canonicalize(cwd).ok()?;
-    let mut places = Vec::new();
+    let mut places: Vec<String> = Vec::new();
     let mut found = Vec::new();
-    for path in &search.paths {
-        let place = definitions(&cwd.join(path), &wanted, &search.files)?;
-        let Some(lines) = place.found else {
-            continue;
-        };
-        places.extend(place.target);
-        found.push(match place.root == here {
-            true => lines,
-            false => format!("paths from {}:\n{lines}", place.root.display()),
-        });
-    }
-    if found.is_empty() {
-        return None;
+    for wanted in &all {
+        let before = found.len();
+        for path in &search.paths {
+            let place = definitions(&cwd.join(path), wanted, &search.files)?;
+            let Some(lines) = place.found else {
+                continue;
+            };
+            let target = place.target.filter(|target| !places.contains(target));
+            places.extend(target);
+            found.push(match place.root == here {
+                true => lines,
+                false => format!("paths from {}:\n{lines}", place.root.display()),
+            });
+        }
+        if found.len() == before {
+            return None;
+        }
     }
     let found = found.join("\n");
     let under = match places.is_empty() {
         true => String::new(),
         false => format!(" under {}", places.join(", ")),
     };
+    let names: Vec<String> = all
+        .iter()
+        .map(|wanted| format!("`{}`", wanted.name))
+        .collect();
+    let reads: Vec<String> = all
+        .iter()
+        .map(|wanted| format!("`codeglance read {}`", wanted.name))
+        .collect();
+    let (names, reads) = (names.join(", "), reads.join(", "));
+    let (is, it) = match all.len() {
+        1 => ("is", "it"),
+        _ => ("are", "they"),
+    };
     let next = match search.alone {
-        true => format!(
-            "Read those lines, or the source in one call with read_symbol (`codeglance read {name}`)."
-        ),
+        true => format!("Read those lines, or the source in one call with read_symbol ({reads})."),
         false => format!(
-            "Run the command again with `codeglance read {name}` in place of this grep: \
+            "Run the command again with {reads} in place of this grep: \
              it prints the source, and the rest of the command runs as you wrote it."
         ),
     };
     Some(format!(
-        "codeglance knows where `{name}` is defined{under}, which this grep looks for:\n\
+        "codeglance knows where {names} {is} defined{under}, which this grep looks for:\n\
          {found}\n\
-         {next} For every place it is used, grep the name alone."
+         {next} For every place {it} {is} used, grep the name alone."
     ))
 }
 
