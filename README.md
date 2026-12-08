@@ -162,6 +162,16 @@ The outline comes first, but the refused call made again right after runs (the
 refusal says so; `read-refused` in the session's folder keeps the call refused
 last, and a third call is refused again); without a sessions folder there is no
 way past it.
+Outline first is the rule, not never whole: once a file's outline was shown to
+the context, a later whole or most-of-the-file read of it runs, without a second
+call, while the file is unchanged (same size and modification time; an edit
+may have moved the outline, so it is shown again). An outline is shown by a
+refusal that carried it, or by a successful `codeglance file <path>` in Bash or
+the MCP `map_file`, which the `PostToolUse` hook records; a refusal without one
+(binary, no symbols, several files together) records nothing, and files read
+together are judged as before. Only the path, size and time are kept, in
+`outlined-files` of the session's (or subagent's) folder, the last 256; a
+compaction or `/clear` forgets them with the reads.
 
 It also refuses reading again what the same context already read. After
 a Read, or a Bash call that does nothing but plain `cat` and `sed -n A,Bp`

@@ -23,12 +23,14 @@ mod tests;
 
 use super::board_memory::Memory;
 use super::hatch::Hatch;
-use super::read_guard::{git_ignores, only_file_reads, repository_of};
+use super::read_guard::{Outlined, git_ignores, only_file_reads, repository_of};
 use judge::covering;
-use record::Record;
 use serde_json::Value;
 use std::path::PathBuf;
-use store::Store;
+
+pub(super) use record::{Record, Stamp};
+pub(super) use recorder::bash_whole;
+pub(super) use store::Store;
 
 /// The `SessionStart` sources after which the context holds no reads.
 const EMPTIED_SOURCES: &[&str] = &["compact", "clear"];
@@ -87,6 +89,8 @@ impl RereadGuard {
         if let Some(memory) = self.memory(event) {
             Store::new(&memory).clear();
             Hatch::new(&memory, REFUSED_FILE).clear();
+            // The outlines left the context with the reads.
+            Outlined::new(&memory).forget();
         }
     }
 

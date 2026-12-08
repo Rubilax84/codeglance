@@ -8,16 +8,24 @@
 //! Several files read whole in one call are judged together too: past
 //! `TOGETHER_LINES` between them they cost what a long file does.
 //!
+//! "Outline first" is the rule, not "never whole": once the outline of a
+//! file was shown to the context (by a refusal that carried it, or by
+//! `codeglance file` or `map_file`), a whole read of that file runs while
+//! it is unchanged. Files read together are judged as before.
+//!
 //! It only ever refuses or stays silent: whatever it cannot judge (another
 //! tool, a range over a part of the file, a language without an outliner,
 //! a file outside git or ignored by it, input it cannot parse) runs as
 //! asked. A refused call made again right after runs, so a whole file an
 //! agent needs is one call away; the outline still comes first.
 
+mod call;
+mod outlined;
 mod reads;
 mod source;
 mod together;
 
+pub(super) use outlined::{Outlined, record as record_outlines};
 pub(super) use reads::{FileRead, READ_TOOL, only_file_reads};
 pub(super) use source::{git_ignores, repository_of};
 pub use together::TOGETHER_LINES;
@@ -82,6 +90,21 @@ impl ReadGuard {
             .filter_map(|read| SourceRead::of(&self.outliners, read))
             .collect();
         let long: Vec<&SourceRead> = reads.iter().filter(|read| is_long(read)).collect();
+        let memory = self
+            .sessions
+            .is_absolute()
+            .then(|| Memory::of(&self.sessions, event))
+            .flatten();
+        let outlined = memory.as_ref().map(Outlined::new);
+        let unseen: Vec<&SourceRead> = long
+            .iter()
+            .copied()
+            .filter(|read| !outlined.as_ref().is_some_and(|seen| seen.has(&read.file)))
+            .collect();
+        if unseen.is_empty() && !long.is_empty() {
+            return None;
+        }
+        let long = unseen;
         let (refused, together) = match long.is_empty() {
             false => (long, false),
             true => (together::read_whole_together(&reads)?, true),
@@ -124,14 +147,9 @@ impl ReadGuard {
                 false => "",
             }
         );
-        let hatch_memory = self
-            .sessions
-            .is_absolute()
-            .then(|| Memory::of(&self.sessions, event))
-            .flatten();
-        let message = match hatch_memory {
+        let message = match &memory {
             Some(memory) => {
-                let hatch = Hatch::new(&memory, REFUSED_FILE);
+                let hatch = Hatch::new(memory, REFUSED_FILE);
                 if hatch.take(event) {
                     return None;
                 }
@@ -145,7 +163,12 @@ impl ReadGuard {
             _ => None,
         };
         Some(match outline {
-            Some(outline) => format!("{message}\n\n{outline}"),
+            Some(outline) => {
+                if let (Some(seen), [one]) = (&outlined, refused.as_slice()) {
+                    seen.add(std::slice::from_ref(&one.file));
+                }
+                format!("{message}\n\n{outline}")
+            }
             None => message,
         })
     }
@@ -274,6 +297,13 @@ mod tests {
             .into_bytes()
     }
 
+    /// A long file the outliner finds nothing in: its refusal shows no outline.
+    fn no_symbols() -> Vec<u8> {
+        "// just a comment\n"
+            .repeat(LONG_FILE_LINES + 1)
+            .into_bytes()
+    }
+
     #[test]
     fn a_refused_read_made_again_runs_once_and_is_then_refused_again() {
         let (_dir, file) = temp_repo_with("src/long.ts", &long_ts());
@@ -285,12 +315,23 @@ mod tests {
         assert!(first.contains("\n\n"), "the outline stays: {first}");
         assert!(first.find(WAY_PAST) < first.find("\n\n"));
         assert_eq!(guard.refusal(&event), None);
+        assert_eq!(guard.refusal(&event), None, "its outline was shown");
+    }
+
+    #[test]
+    fn the_way_past_of_a_file_with_no_outline_is_used_up_by_one_call() {
+        let (_dir, file) = temp_repo_with("src/long.ts", &no_symbols());
+        let sessions = tempfile::tempdir().unwrap();
+        let guard = ReadGuard::standard().with_sessions(sessions.path().to_path_buf());
+        let event = session_event(&file, Path::new("/t/abc.jsonl"));
+        assert!(guard.refusal(&event).unwrap().contains(WAY_PAST));
+        assert_eq!(guard.refusal(&event), None);
         assert!(guard.refusal(&event).is_some(), "the way past is used up");
     }
 
     #[test]
     fn a_different_read_is_still_refused_and_takes_the_way_past_of_the_last() {
-        let (_dir, file) = temp_repo_with("src/long.ts", &long_ts());
+        let (_dir, file) = temp_repo_with("src/long.ts", &no_symbols());
         let sessions = tempfile::tempdir().unwrap();
         let guard = ReadGuard::standard().with_sessions(sessions.path().to_path_buf());
         let event = session_event(&file, Path::new("/t/abc.jsonl"));
@@ -368,3 +409,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod outlined_tests;

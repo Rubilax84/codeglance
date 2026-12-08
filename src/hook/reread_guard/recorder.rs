@@ -51,7 +51,7 @@ fn read_tool_lines(response: &Value, record: Record) -> Option<Record> {
 
 /// Whether a Bash answer came back whole: not interrupted, nothing on
 /// stderr (a file it could not read), not too long to show.
-fn bash_whole(response: &Value) -> bool {
+pub fn bash_whole(response: &Value) -> bool {
     response["stdout"].is_string()
         && response["interrupted"] != true
         && response["isImage"] != true
