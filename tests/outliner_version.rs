@@ -129,6 +129,25 @@ func (c *Cart) Total() int {
 func (c Cart) reset() {}
 "#;
 
+const JAVA: &str = r#"package shop;
+
+@Entity
+public class Cart<T> {
+    public static final int LIMIT = 10;
+    private int count;
+    public Cart(Repo repo) {}
+    @Override
+    public int total() { return 0; }
+    enum Color { RED }
+    record Point(int x) {}
+}
+interface Priced { int price(); }
+"#;
+
+const VUE: &str = "<template><p /></template>\n<script setup lang=\"ts\">\nexport function total(a: number) { return a; }\n</script>\n";
+
+const ASTRO: &str = "---\ninterface Props { title: string }\n---\n<h1 />\n<script>\nfunction track() {}\n</script>\n";
+
 const MARKDOWN: &str = "# Title\n\nIntro.\n\n## Steps\n\n1. First step\n   goes on here.\n2. Second\n\n### Deep\n\nText.\n";
 
 fn samples() -> Vec<(&'static str, Vec<u8>)> {
@@ -139,6 +158,10 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
         ("sample.rs", RUST.into()),
         ("sample.py", PYTHON.into()),
         ("sample.go", GO.into()),
+        ("Sample.java", JAVA.into()),
+        ("sample.vue", VUE.into()),
+        ("sample.svelte", VUE.into()),
+        ("sample.astro", ASTRO.into()),
         ("sample.md", MARKDOWN.into()),
         ("notes.txt", b"one\ntwo\nthree".to_vec()),
         ("image.ts", b"\x89PNG\x00\x01".to_vec()),

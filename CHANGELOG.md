@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Java, Vue, Svelte and Astro files are outlined.** Java (tree-sitter,
+  +0.5 MB): classes, interfaces, enums, records (as classes), annotation
+  types (as interfaces), constructors, methods and `static final` constants,
+  nested types under their parent, annotations as the decorator, `public` as
+  `export`, and field and injected-dependency counts for a review. In `.vue`,
+  `.svelte` and `.astro` the `<script>` blocks (and Astro's frontmatter) are
+  outlined at their real lines; the file has no grammar, so a review reads
+  names in it by their spelling. Cached outlines are made again
+  (`outliners-3`).
 - **`review --pr <N>` reviews the checked out pull or merge request.** It
   asks `gh` (GitHub) or `glab` (GitLab), picked by the `origin` URL, for the
   target branch and head commit, refuses unless `HEAD` is that head and

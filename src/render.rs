@@ -9,6 +9,9 @@ use crate::scope::Scope;
 use crate::search::Hit;
 use crate::similar::{FLOOR, Report};
 
+/// The languages whose code is outlined, named when there is none to answer about.
+pub const OUTLINED: &str = "TypeScript, JavaScript, Rust, Python, Go, Java, Vue, Svelte or Astro";
+
 /// No answer is longer than this many lines plus one saying what is left.
 pub const MAX_LINES: usize = 400;
 const INDENT: &str = "  ";
@@ -175,7 +178,7 @@ pub fn search_hits(hits: &[Hit], unindexed: usize) -> String {
         ));
     }
     if lines.is_empty() {
-        return "no code to search here (TypeScript, JavaScript, Rust, Python or Go)".to_owned();
+        return format!("no code to search here ({OUTLINED})");
     }
     lines.join("\n")
 }
@@ -203,8 +206,7 @@ pub fn similar(report: &Report) -> String {
     }
     if lines.is_empty() {
         lines.push(match findings.len() {
-            0 => "no chunk of code to compare (TypeScript, JavaScript, Rust, Python or Go)"
-                .to_owned(),
+            0 => format!("no chunk of code to compare ({OUTLINED})"),
             1 => format!("nothing similar (cos {FLOOR:.2} or more) to the 1 chunk"),
             n => format!("nothing similar (cos {FLOOR:.2} or more) to any of {n} chunks"),
         });

@@ -271,7 +271,7 @@ fn a_scope_without_source_says_so() {
     let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
     assert_eq!(
         search.search("anything", None).unwrap(),
-        "no code to search here (TypeScript, JavaScript, Rust, Python or Go)"
+        "no code to search here (TypeScript, JavaScript, Rust, Python, Go, Java, Vue, Svelte or Astro)"
     );
 }
 

@@ -237,3 +237,32 @@ fn the_board_commands_write_under_a_name_and_refuse_a_bad_one_or_no_home() {
     assert!(!homeless.status.success());
     assert!(String::from_utf8_lossy(&homeless.stderr).contains("set HOME"));
 }
+
+#[test]
+fn find_and_file_read_java_and_single_file_components() {
+    let repo = TempRepo::new();
+    repo.write(
+        "src/Cart.java",
+        "package shop;\n\npublic class Cart {\n    public int total() { return 0; }\n}\n",
+    )
+    .write(
+        "src/Cart.vue",
+        "<template><p /></template>\n<script setup lang=\"ts\">\nexport function addLine(a: number) {\n  return a;\n}\n</script>\n",
+    )
+    .commit();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(args)
+            .current_dir(repo.root())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        stdout(&out)
+    };
+    assert!(run(&["find", "Cart"]).contains("src/Cart.java:3  class  Cart"));
+    assert!(run(&["find", "addLine"]).contains("src/Cart.vue:3"));
+    let java = run(&["file", "src/Cart.java"]);
+    assert!(java.contains("export method total L4-4"), "{java}");
+    let vue = run(&["file", "src/Cart.vue"]);
+    assert!(vue.contains("export function addLine L3-5"), "{vue}");
+}

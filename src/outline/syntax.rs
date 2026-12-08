@@ -216,9 +216,7 @@ impl Walker<'_> {
 
     /// `@Component({...})` is shown as `@Component`.
     fn decorator(&self, node: Node) -> String {
-        let text = self.text(node);
-        let end = text.find(['(', ' ', '\n', '<']).unwrap_or(text.len());
-        text[..end].to_owned()
+        decorator_name(self.text(node))
     }
 
     fn mark_exported_later(&mut self) {
@@ -246,6 +244,12 @@ fn method_kind(member: Node, name: &str) -> SymbolKind {
         (_, CONSTRUCTOR) => SymbolKind::Constructor,
         _ => SymbolKind::Method,
     }
+}
+
+/// `@Component({...})` as `@Component`: the text up to its arguments.
+pub(super) fn decorator_name(text: &str) -> String {
+    let end = text.find(['(', ' ', '\n', '<']).unwrap_or(text.len());
+    text[..end].to_owned()
 }
 
 pub(super) fn joined(decorators: Vec<String>) -> Option<String> {
