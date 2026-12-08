@@ -10,7 +10,10 @@
 //!
 //! It only ever refuses or stays silent: a call that does more than read,
 //! a file outside a repository or ignored by git, a range not wholly read
-//! before, a changed file, all run as asked. A refused call made again
+//! before, a changed file, a range of a few lines, all run as asked. So
+//! does a Read after a view Claude Code does not count as the read an Edit
+//! needs (a `cat` of several files, a command with a `cd`, a pipe or a
+//! redirection, a Read cut short): refused, the agent could not edit. A refused call made again
 //! runs, so an output lost or cut short never blocks an agent.
 
 mod judge;
@@ -21,9 +24,12 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod before_edit_tests;
+
 use super::board_memory::Memory;
 use super::hatch::Hatch;
-use super::read_guard::{Outlined, ignored_by_git, only_file_reads, repository_of};
+use super::read_guard::{Outlined, READ_TOOL, ignored_by_git, only_file_reads, repository_of};
 use judge::covering;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -58,9 +64,10 @@ impl RereadGuard {
             .collect::<Option<_>>()?;
         let memory = self.memory(event)?;
         let kept = Store::new(&memory).records();
+        let by_read_tool = event["tool_name"].as_str() == Some(READ_TOOL);
         let held: Vec<&Record> = asked
             .iter()
-            .map(|read| covering(&kept, read))
+            .map(|read| covering(&kept, read, by_read_tool))
             .collect::<Option<_>>()?;
         let ignored = ignored_by_git(held.iter().map(|record| record.path.as_path()));
         let untracked = |record: &&Record| {

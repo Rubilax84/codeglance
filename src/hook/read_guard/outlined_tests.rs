@@ -240,32 +240,27 @@ fn a_failing_outliner_records_nothing() {
 }
 
 #[test]
-fn files_read_together_stay_refused_though_one_was_outlined() {
+fn a_file_outlined_does_not_count_in_the_lines_of_files_read_together() {
     let ctx = Context::new();
-    for name in ["a.ts", "b.ts", "c.ts"] {
-        ctx.file(name, 120);
+    let names = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"];
+    for name in names {
+        ctx.file(name, 125);
     }
+    let cat = |command: &str| ctx.event("Bash", json!({"command": command}), TRANSCRIPT, None);
+    let reason = ctx
+        .guard()
+        .refusal(&cat("cat a.ts b.ts c.ts d.ts e.ts"))
+        .unwrap();
+    assert!(reason.contains("625 lines together"), "{reason}");
     ctx.outlined_by_bash("codeglance file a.ts");
-    ctx.post(
-        "mcp__codeglance__map_file",
-        json!({"path": "a.ts"}),
-        mcp_ok(),
+    assert!(
+        !ctx.refused(&cat("cat  a.ts b.ts c.ts d.ts e.ts")),
+        "the rest are 500 lines"
     );
-    let cat = ctx.event(
-        "Bash",
-        json!({"command": "cat a.ts b.ts c.ts"}),
-        TRANSCRIPT,
-        None,
+    assert!(
+        ctx.refused(&cat("cat b.ts c.ts d.ts e.ts b.ts")),
+        "the others still count"
     );
-    let reason = ctx.guard().refusal(&cat).unwrap();
-    assert!(reason.contains("360 lines together"), "{reason}");
-    let again = ctx.event(
-        "Bash",
-        json!({"command": "cat  a.ts b.ts c.ts"}),
-        TRANSCRIPT,
-        None,
-    );
-    assert!(ctx.refused(&again));
 }
 
 #[test]

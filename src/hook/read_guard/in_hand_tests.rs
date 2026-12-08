@@ -162,24 +162,35 @@ fn without_boards_only_the_transcript_tells() {
 }
 
 #[test]
-fn files_read_together_are_judged_as_before_even_when_in_hand() {
+fn a_file_in_hand_does_not_count_in_the_lines_of_files_read_together() {
     let ctx = Context::new();
-    let file = ctx.repo.path().join("src/short.ts");
-    fs::write(
-        &file,
-        "export const x = 1;\n".repeat(TOGETHER_LINES / 3 + 1),
-    )
-    .unwrap();
-    let file = fs::canonicalize(file).unwrap();
-    ctx.edited_in(&ctx.transcript(), "Edit", &file);
-    let cat = json!({
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Bash",
-        "tool_input": {"command": format!("cat {0} {0} {0}", file.display())},
-        "cwd": ctx.repo.path(),
-        "transcript_path": ctx.transcript(),
-    });
-    assert!(ctx.refused(&cat));
+    let count = TOGETHER_LINES / LONG_FILE_LINES + 1;
+    let files: Vec<PathBuf> = (0..count)
+        .map(|at| {
+            let file = ctx.repo.path().join(format!("src/f{at}.ts"));
+            fs::write(&file, "export const x = 1;\n".repeat(LONG_FILE_LINES)).unwrap();
+            fs::canonicalize(file).unwrap()
+        })
+        .collect();
+    let names: Vec<String> = files
+        .iter()
+        .map(|file| file.display().to_string())
+        .collect();
+    let cat = |command: String| {
+        json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": ctx.repo.path(),
+            "transcript_path": ctx.transcript(),
+        })
+    };
+    assert!(ctx.refused(&cat(format!("cat {}", names.join(" ")))));
+    ctx.edited_in(&ctx.transcript(), "Edit", &files[0]);
+    assert!(
+        !ctx.refused(&cat(format!("cat  {}", names.join(" ")))),
+        "the rest stay under the lines together"
+    );
 }
 
 #[test]

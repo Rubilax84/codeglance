@@ -1,3 +1,4 @@
+use super::judge::NARROW_LINES;
 use super::store::RECORDS_CAP;
 use super::*;
 use serde_json::json;
@@ -6,13 +7,13 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 /// A repository with files and a sessions folder, for one session.
-struct Session {
+pub(super) struct Session {
     repo: tempfile::TempDir,
     sessions: tempfile::TempDir,
 }
 
 impl Session {
-    fn new() -> Session {
+    pub(super) fn new() -> Session {
         let repo = tempfile::tempdir().unwrap();
         fs::create_dir(repo.path().join(".git")).unwrap();
         Session {
@@ -21,18 +22,18 @@ impl Session {
         }
     }
 
-    fn guard(&self) -> RereadGuard {
+    pub(super) fn guard(&self) -> RereadGuard {
         RereadGuard::new(self.sessions.path().to_path_buf())
     }
 
     /// `name` in the repository, of `lines` lines.
-    fn file(&self, name: &str, lines: usize) -> String {
+    pub(super) fn file(&self, name: &str, lines: usize) -> String {
         let path = self.repo.path().join(name);
         fs::write(&path, "line\n".repeat(lines)).unwrap();
         path.to_str().unwrap().to_owned()
     }
 
-    fn event(&self, name: &str, tool: &str, input: Value, agent: Option<&str>) -> Value {
+    pub(super) fn event(&self, name: &str, tool: &str, input: Value, agent: Option<&str>) -> Value {
         let mut event = json!({
             "hook_event_name": name,
             "tool_name": tool,
@@ -46,52 +47,52 @@ impl Session {
         event
     }
 
-    fn pre(&self, tool: &str, input: Value) -> Option<String> {
+    pub(super) fn pre(&self, tool: &str, input: Value) -> Option<String> {
         self.pre_in(tool, input, None)
     }
 
-    fn pre_in(&self, tool: &str, input: Value, agent: Option<&str>) -> Option<String> {
+    pub(super) fn pre_in(&self, tool: &str, input: Value, agent: Option<&str>) -> Option<String> {
         self.guard()
             .refusal(&self.event("PreToolUse", tool, input, agent))
     }
 
-    fn post(&self, tool: &str, input: Value, response: Value) {
+    pub(super) fn post(&self, tool: &str, input: Value, response: Value) {
         self.post_in(tool, input, response, None);
     }
 
-    fn post_in(&self, tool: &str, input: Value, response: Value, agent: Option<&str>) {
+    pub(super) fn post_in(&self, tool: &str, input: Value, response: Value, agent: Option<&str>) {
         let mut event = self.event("PostToolUse", tool, input, agent);
         event["tool_response"] = response;
         self.guard().record(&event);
     }
 
     /// A Bash call's answer, shown whole.
-    fn bash(&self, command: &str) {
+    pub(super) fn bash(&self, command: &str) {
         self.post("Bash", json!({"command": command}), shown_whole());
     }
 
     /// A Read call of `file` that returned lines `first` to `last` of `total`.
-    fn read(&self, file: &str, input: Value, (first, last, total): (u64, u64, u64)) {
+    pub(super) fn read(&self, file: &str, input: Value, (first, last, total): (u64, u64, u64)) {
         let mut input = input;
         input["file_path"] = json!(file);
         self.post("Read", input, read_answer(file, first, last, total));
     }
 }
 
-fn shown_whole() -> Value {
+pub(super) fn shown_whole() -> Value {
     json!({"stdout": "line\n", "stderr": "", "interrupted": false, "isImage": false})
 }
 
-fn read_answer(file: &str, first: u64, last: u64, total: u64) -> Value {
+pub(super) fn read_answer(file: &str, first: u64, last: u64, total: u64) -> Value {
     json!({"type": "text", "file": {"filePath": file, "content": "line",
         "startLine": first, "numLines": last + 1 - first, "totalLines": total}})
 }
 
-fn read_of(file: &str, offset: u64, limit: u64) -> Value {
+pub(super) fn read_of(file: &str, offset: u64, limit: u64) -> Value {
     json!({"file_path": file, "offset": offset, "limit": limit})
 }
 
-fn whole(file: &str) -> Value {
+pub(super) fn whole(file: &str) -> Value {
     json!({"file_path": file})
 }
 
@@ -110,12 +111,12 @@ fn a_file_not_read_before_runs() {
 #[test]
 fn a_whole_file_read_again_unchanged_is_refused_and_named() {
     let session = Session::new();
-    let file = session.file("a.rs", 10);
-    session.read(&file, json!({}), (1, 10, 10));
+    let file = session.file("a.rs", 100);
+    session.read(&file, json!({}), (1, 100, 100));
     let refusal = session.pre("Bash", json!({"command": "cat a.rs"})).unwrap();
     assert!(refusal.contains("a.rs the whole file, in the earlier read of the whole file"));
     assert!(refusal.contains("make this same call again and it runs"));
-    assert!(session.pre("Read", read_of(&file, 5, 3)).is_some());
+    assert!(session.pre("Read", read_of(&file, 5, 30)).is_some());
     assert!(
         session
             .pre("Read", json!({"file_path": file, "offset": 4}))
@@ -129,17 +130,17 @@ fn only_a_range_wholly_inside_one_earlier_read_is_refused() {
     let session = Session::new();
     let file = session.file("a.rs", 100);
     session.bash("sed -n 10,50p a.rs");
-    let inside = session.pre("Read", read_of(&file, 20, 10)).unwrap();
-    assert!(inside.contains("a.rs lines 20-29, in the earlier read of lines 10-50"));
+    let inside = session.pre("Read", read_of(&file, 20, 25)).unwrap();
+    assert!(inside.contains("a.rs lines 20-44, in the earlier read of lines 10-50"));
     assert!(
         session.pre("Read", read_of(&file, 10, 41)).is_some(),
         "edges"
     );
     let refused = |offset, limit| session.pre("Read", read_of(&file, offset, limit)).is_some();
-    assert!(refused(45, 6), "ends at 50, the last line read");
-    assert!(!refused(45, 7), "ends at 51, one past it");
-    assert!(refused(10, 5), "starts at 10, the first line read");
-    assert!(!refused(9, 5), "starts at 9, one before it");
+    assert!(refused(30, 21), "ends at 50, the last line read");
+    assert!(!refused(30, 22), "ends at 51, one past it");
+    assert!(refused(10, 21), "starts at 10, the first line read");
+    assert!(!refused(9, 21), "starts at 9, one before it");
     assert!(
         session.pre("Read", read_of(&file, 60, 10)).is_none(),
         "outside"
@@ -208,23 +209,23 @@ fn a_compaction_or_a_clear_forgets_the_reads_and_another_start_does_not() {
 #[test]
 fn the_refused_call_made_again_runs_once() {
     let session = Session::new();
-    let file = session.file("a.rs", 10);
+    let file = session.file("a.rs", 100);
     session.bash("cat a.rs");
     assert!(session.pre("Read", whole(&file)).is_some());
     assert!(session.pre("Read", whole(&file)).is_none(), "made again");
-    session.read(&file, json!({}), (1, 10, 10));
+    session.read(&file, json!({}), (1, 100, 100));
     assert!(session.pre("Read", whole(&file)).is_some(), "used up");
 
-    assert!(session.pre("Read", read_of(&file, 1, 2)).is_some());
+    assert!(session.pre("Read", read_of(&file, 1, 30)).is_some());
     assert!(
-        session.pre("Read", read_of(&file, 3, 2)).is_some(),
+        session.pre("Read", read_of(&file, 31, 30)).is_some(),
         "another"
     );
     assert!(
-        session.pre("Read", read_of(&file, 1, 2)).is_none(),
+        session.pre("Read", read_of(&file, 1, 30)).is_none(),
         "each refused call runs again, one refused after it too"
     );
-    assert!(session.pre("Read", read_of(&file, 3, 2)).is_none());
+    assert!(session.pre("Read", read_of(&file, 31, 30)).is_none());
 }
 
 #[test]
@@ -252,7 +253,12 @@ fn an_output_cut_short_or_failed_is_not_kept() {
         session.pre("Read", whole(&file)).is_none(),
         "stopped at 2000"
     );
-    assert!(session.pre("Read", read_of(&file, 1500, 500)).is_some());
+    assert!(
+        session.pre("Read", read_of(&file, 1500, 500)).is_none(),
+        "a Read cut short is no read for an Edit"
+    );
+    let again = json!({"command": "sed -n 1500,1999p a.rs"});
+    assert!(session.pre("Bash", again).is_some(), "printed again");
 }
 
 #[test]
@@ -297,10 +303,8 @@ fn another_tool_or_a_call_that_does_more_than_read_runs_and_is_not_kept() {
     session.bash("cat a.rs && touch a.rs");
     assert!(session.pre("Read", whole(&file)).is_none(), "not kept");
     session.bash("cd . && cat a.rs");
-    assert!(
-        session.pre("Read", whole(&file)).is_some(),
-        "a cd is no more"
-    );
+    let cat = json!({"command": "cat a.rs"});
+    assert!(session.pre("Bash", cat).is_some(), "a cd is no more");
     let mixed = json!({"command": "cat a.rs && cargo test"});
     assert!(session.pre("Bash", mixed).is_none(), "not refused");
 }
@@ -349,17 +353,23 @@ fn a_subagents_reads_are_its_own() {
 #[test]
 fn only_the_last_reads_up_to_the_cap_are_kept() {
     let session = Session::new();
-    let file = session.file("a.rs", RECORDS_CAP + 1);
+    let wide = NARROW_LINES + 1;
+    let file = session.file("a.rs", RECORDS_CAP + wide);
     for line in 1..=RECORDS_CAP + 1 {
-        session.bash(&format!("sed -n {line},{line}p a.rs"));
+        let end = line + wide - 1;
+        session.bash(&format!("sed -n {line},{end}p a.rs"));
     }
+    let wide = wide as u64;
     assert!(
-        session.pre("Read", read_of(&file, 1, 1)).is_none(),
+        session.pre("Read", read_of(&file, 1, wide)).is_none(),
         "dropped"
     );
-    assert!(session.pre("Read", read_of(&file, 2, 1)).is_some(), "kept");
+    assert!(
+        session.pre("Read", read_of(&file, 2, wide)).is_some(),
+        "kept"
+    );
     let last = RECORDS_CAP as u64 + 1;
-    assert!(session.pre("Read", read_of(&file, last, 1)).is_some());
+    assert!(session.pre("Read", read_of(&file, last, wide)).is_some());
 }
 
 #[test]

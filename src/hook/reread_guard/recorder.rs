@@ -6,6 +6,7 @@
 use super::record::Record;
 use crate::hook::BASH_TOOL;
 use crate::hook::read_guard::{READ_TOOL, only_file_reads, repository_of};
+use crate::shell;
 use serde_json::Value;
 
 /// Set on a Bash answer too long to show: the agent saw a part of it.
@@ -22,9 +23,26 @@ pub fn shown(event: &Value) -> Vec<Record> {
             .first()
             .and_then(Record::of)
             .and_then(|record| read_tool_lines(response, record))
+            .map(|record| Record {
+                opens_edit: !cut_short(&event["tool_input"], &record),
+                ..record
+            })
             .into_iter()
             .collect(),
-        Some(BASH_TOOL) if bash_whole(response) => reads.iter().filter_map(Record::of).collect(),
+        Some(BASH_TOOL) if bash_whole(response) => {
+            let opens_edit = reads.len() == 1
+                && event["tool_input"]["command"]
+                    .as_str()
+                    .is_some_and(views_one_file);
+            reads
+                .iter()
+                .filter_map(Record::of)
+                .map(|record| Record {
+                    opens_edit,
+                    ..record
+                })
+                .collect()
+        }
         _ => Vec::new(),
     };
     records
@@ -50,6 +68,19 @@ fn read_tool_lines(response: &Value, record: Record) -> Option<Record> {
         last: (last < total).then_some(last),
         ..record
     })
+}
+
+/// Whether a Read asked with no `limit` stopped short of the file's end:
+/// Claude Code's `PARTIAL view`, which it does not count for an Edit.
+fn cut_short(input: &Value, record: &Record) -> bool {
+    input["limit"].is_null() && record.last.is_some()
+}
+
+/// Whether a command reading one file is one Claude Code counts as the
+/// read an Edit needs: one simple command, no pipe, no redirection, no
+/// expansion (<https://code.claude.com/docs/en/tools-reference>, Edit).
+fn views_one_file(command: &str) -> bool {
+    shell::segments(command).len() == 1 && shell::is_plain(command)
 }
 
 /// Whether a Bash answer came back whole: not interrupted, nothing on

@@ -12,8 +12,8 @@
 //! file was shown to the context (by a refusal that carried it, or by
 //! `codeglance file` or `map_file`), a whole read of that file runs while
 //! it is unchanged. So does one of a file the context works on (`in_hand`:
-//! it changed it, or its session claimed it on the board). Files read
-//! together are judged as before.
+//! it changed it, or its session claimed it on the board). Such files do
+//! not count in the lines of files read together either.
 //!
 //! It only ever refuses, adds context or stays silent: whatever it cannot
 //! judge (another tool, a range over a part of the file, a language
@@ -53,7 +53,7 @@ use reads::file_reads;
 use serde_json::Value;
 use source::SourceRead;
 use std::cell::OnceCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A file up to this many lines is cheaper to read than to outline first.
 pub const LONG_FILE_LINES: usize = 150;
@@ -133,24 +133,11 @@ impl ReadGuard {
             .then(|| Memory::of(&self.sessions, event))
             .flatten();
         let outlined = memory.as_ref().map(Outlined::new);
-        let unseen: Vec<&SourceRead> = long
-            .iter()
-            .copied()
-            .filter(|read| !outlined.as_ref().is_some_and(|seen| seen.has(&read.file)))
-            .collect();
         // Finding the folder asks git: only for a call about to be refused.
         let folder = OnceCell::new();
         let folder = || folder.get_or_init(|| folder_of(event)).as_deref();
-        let unseen = match (&memory, unseen.is_empty()) {
-            (Some(memory), false) => InHand {
-                memory,
-                event,
-                boards: self.boards.as_ref(),
-                folder: folder(),
-            }
-            .others(unseen),
-            _ => unseen,
-        };
+        let new_to = |reads| self.new_to_context(reads, event, memory.as_ref(), &folder);
+        let unseen = new_to(long.clone());
         if unseen.is_empty() && !long.is_empty() {
             // A refused call made again that runs for its outline shown is
             // still one made again: the hatch counts it.
@@ -161,7 +148,10 @@ impl ReadGuard {
         }
         let (refused, together) = match unseen.is_empty() {
             false => (unseen, false),
-            true => (together::read_whole_together(whole)?, true),
+            true if together::too_many_lines(&whole) => {
+                (together::read_whole_together(new_to(whole))?, true)
+            }
+            true => return None,
         };
         let names: Vec<String> = refused.iter().map(|read| name_of(read, folder())).collect();
         let bash = event["tool_name"].as_str() == Some(BASH_TOOL);
@@ -192,6 +182,36 @@ impl ReadGuard {
             Some(outline) => format!("{reason}\n\n{outline}"),
             None => reason,
         }))
+    }
+
+    /// The reads of `reads` whose outline the context of `event` was not
+    /// shown and whose file it does not work on; all of them without a
+    /// `memory` of the context. `folder` asks git, only when one is left.
+    fn new_to_context<'r, 'f>(
+        &self,
+        reads: Vec<&'r SourceRead>,
+        event: &Value,
+        memory: Option<&Memory>,
+        folder: &impl Fn() -> Option<&'f Path>,
+    ) -> Vec<&'r SourceRead> {
+        let Some(memory) = memory else {
+            return reads;
+        };
+        let outlined = Outlined::new(memory);
+        let unseen: Vec<&SourceRead> = reads
+            .into_iter()
+            .filter(|read| !outlined.has(&read.file))
+            .collect();
+        if unseen.is_empty() {
+            return unseen;
+        }
+        InHand {
+            memory,
+            event,
+            boards: self.boards.as_ref(),
+            folder: folder(),
+        }
+        .others(unseen)
     }
 
     /// The file's outline as `codeglance file <name>` prints it, capped to

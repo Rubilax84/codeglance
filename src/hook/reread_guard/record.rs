@@ -1,5 +1,6 @@
-//! One read as the guard keeps it: the file, the lines it took and the
-//! file's size and modification time then. No content is kept.
+//! One read as the guard keeps it: the file, the lines it took, the
+//! file's size and modification time then, and whether Claude Code counts
+//! it as the read an Edit needs. No content is kept.
 
 use crate::hook::read_guard::FileRead;
 use std::path::PathBuf;
@@ -7,7 +8,10 @@ use std::time::UNIX_EPOCH;
 
 /// How a read that takes the file to its end writes its last line.
 const TO_THE_END: &str = "end";
-const FIELDS: usize = 5;
+const FIELDS: usize = 6;
+/// How a line writes `opens_edit`.
+const OPENS_EDIT: &str = "edit";
+const VIEW_ONLY: &str = "view";
 
 /// The size and modification time of a file: while both stay, its lines
 /// are taken to stay.
@@ -36,6 +40,9 @@ pub struct Record {
     pub first: usize,
     pub last: Option<usize>,
     pub stamp: Stamp,
+    /// Whether Claude Code lets the Edit tool change the file after it:
+    /// a Read shown whole, or a Bash view of the one file it counts.
+    pub opens_edit: bool,
 }
 
 impl Record {
@@ -47,6 +54,7 @@ impl Record {
             path,
             first: read.first,
             last: read.last_asked(),
+            opens_edit: false,
         })
     }
 
@@ -78,16 +86,21 @@ impl Record {
         let last = self
             .last
             .map_or(TO_THE_END.to_owned(), |last| last.to_string());
+        let edit = match self.opens_edit {
+            true => OPENS_EDIT,
+            false => VIEW_ONLY,
+        };
         Some(format!(
-            "{}\t{last}\t{}\t{}\t{path}",
+            "{}\t{last}\t{}\t{}\t{edit}\t{path}",
             self.first, self.stamp.size, self.stamp.modified
         ))
     }
 
-    /// A line `to_line` wrote; `None` for any other.
+    /// A line `to_line` wrote; `None` for any other, one an older version
+    /// wrote among them: a read forgotten is only one not refused.
     pub fn from_line(line: &str) -> Option<Record> {
         let fields: Vec<&str> = line.splitn(FIELDS, '\t').collect();
-        let [first, last, size, modified, path] = fields.as_slice() else {
+        let [first, last, size, modified, edit, path] = fields.as_slice() else {
             return None;
         };
         Some(Record {
@@ -100,6 +113,11 @@ impl Record {
             stamp: Stamp {
                 size: size.parse().ok()?,
                 modified: modified.parse().ok()?,
+            },
+            opens_edit: match *edit {
+                OPENS_EDIT => true,
+                VIEW_ONLY => false,
+                _ => return None,
             },
         })
     }

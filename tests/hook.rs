@@ -437,58 +437,73 @@ fn added_context(out: &str, event: &str) -> String {
 /// the hooks of the next one run.
 const BEFORE: &str = "1. Earlier:\n x\n2. Current Work:\n the weather\n3. Next Step:\n the weather";
 
-/// Three files of a third of `TOGETHER_LINES` and one line more each, and
-/// `src/d.ts` of `D_LINES`, whose `D_MOST` lines are most of it.
+/// The fewest short files whose lines pass `TOGETHER_LINES`, of `SHARE`
+/// lines each, and `src/d.ts` of `D_LINES`, whose `D_MOST` lines are most
+/// of it.
+const FILES: usize = TOGETHER_LINES / LONG_FILE_LINES + 1;
+const SHARE: usize = TOGETHER_LINES / FILES + 1;
 const D_LINES: usize = LONG_FILE_LINES;
 const D_MOST: usize = D_LINES * MOST_OF_A_FILE_PERCENT / 100;
 
-fn three_files() -> TempRepo {
+/// `src/f1.ts` to `src/f<FILES>.ts`, from the `first`.
+fn shares(first: usize) -> String {
+    (first..=FILES)
+        .map(|at| format!("src/f{at}.ts"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn several_files() -> TempRepo {
     let repo = TempRepo::new();
-    let third = TOGETHER_LINES / 3 + 1;
     repo.write(".gitignore", "vendor/\n")
-        .write("src/a.ts", &source(third))
-        .write("src/b.ts", &source(third))
-        .write("src/c.ts", &source(third))
         .write("src/d.ts", &source(D_LINES))
-        .write("vendor/v.ts", &source(third))
-        .write("notes.md", &"a line\n".repeat(third))
-        .commit();
+        .write("vendor/v.ts", &source(SHARE))
+        .write("notes.md", &"a line\n".repeat(SHARE));
+    for at in 1..=FILES {
+        repo.write(&format!("src/f{at}.ts"), &source(SHARE));
+    }
+    repo.commit();
     repo
 }
 
 #[test]
 fn files_read_whole_in_one_call_are_refused_past_their_lines_together() {
-    let repo = three_files();
-    let third = TOGETHER_LINES / 3 + 1;
+    let repo = several_files();
+    const { assert!(SHARE <= LONG_FILE_LINES, "none of them is long alone") };
     let reason = refused(&bash(
         repo.root(),
-        "cat src/a.ts src/b.ts src/c.ts; git status",
+        &format!("cat {}; git status", shares(1)),
     ))
-    .expect("three files over the lines together");
+    .expect("the files over the lines together");
+    let named: Vec<String> = (1..=FILES)
+        .map(|at| format!("src/f{at}.ts ({SHARE} lines)"))
+        .collect();
     assert_eq!(
         reason,
         format!(
-            "src/a.ts ({third} lines), src/b.ts ({third} lines), src/c.ts ({third} lines) \
-             are {} lines together, read whole. Outline them first: map_file from the \
-             codeglance MCP server, or `codeglance file src/a.ts` in Bash. Then read only \
+            "{} are {} lines together, read whole. Outline them first: map_file from the \
+             codeglance MCP server, or `codeglance file src/f1.ts` in Bash. Then read only \
              the line range you need (Read with offset and limit, or sed -n), or one \
              definition by its name with read_symbol (`codeglance read <name>`), and run \
              the rest of the command without reading the whole file.",
-            3 * third
+            named.join(", "),
+            FILES * SHARE
         )
     );
     let reason = refused(&bash(repo.root(), "cat src/*.ts")).expect("a glob reads them too");
     assert!(
-        reason.contains(&format!("are {} lines together", 3 * third + D_LINES)),
+        reason.contains(&format!("are {} lines together", FILES * SHARE + D_LINES)),
         "{reason}"
     );
-    assert!(
-        2 * third + D_MOST > TOGETHER_LINES,
-        "the case below is over"
-    );
+    const {
+        assert!(
+            (FILES - 1) * SHARE + D_MOST > TOGETHER_LINES,
+            "the case below is over"
+        )
+    };
     let reason = refused(&bash(
         repo.root(),
-        &format!("sed -n 1,{D_MOST}p src/d.ts; cat src/b.ts src/c.ts"),
+        &format!("sed -n 1,{D_MOST}p src/d.ts; cat {}", shares(2)),
     ))
     .expect("a range over most of a file is a whole read");
     assert!(
@@ -499,56 +514,65 @@ fn files_read_whole_in_one_call_are_refused_past_their_lines_together() {
 
 #[test]
 fn files_read_whole_together_up_to_the_limit_run() {
-    let repo = three_files();
+    let repo = several_files();
     let part = D_MOST - 1;
+    let rest = shares(2);
     for (command, why) in [
         (
-            "cat src/a.ts src/b.ts",
-            "two of them stay under the lines together",
+            format!("cat {}", shares(1).rsplit_once(' ').unwrap().0),
+            "one file fewer stays under the lines together",
         ),
         (
-            &format!("sed -n 1,{part}p src/d.ts; cat src/b.ts src/c.ts") as &str,
+            format!("sed -n 1,{part}p src/d.ts; cat {rest}"),
             "a range over a part of a file is not a whole read",
         ),
         (
-            "cat vendor/v.ts src/b.ts src/c.ts",
+            format!("cat vendor/v.ts {rest}"),
             "a file git ignores is not counted",
         ),
         (
-            "cat notes.md src/b.ts src/c.ts",
+            format!("cat notes.md {rest}"),
             "nor is a file with no outline",
         ),
         (
-            "cat src/a.ts src/b.ts | head -50",
+            format!("cat {} | head -50", shares(1)),
             "nor a read cut short by a pipe",
         ),
     ] {
         assert_eq!(
-            refused(&bash(repo.root(), command)),
+            refused(&bash(repo.root(), &command)),
             None,
             "{why}: {command}"
         );
     }
     let exact = TempRepo::new();
-    exact
-        .write("a.ts", &source(TOGETHER_LINES / 2))
-        .write("b.ts", &source(TOGETHER_LINES - TOGETHER_LINES / 2))
-        .write("c.ts", &source(1))
-        .commit();
+    // Four short files, the most a call reads together and is never refused.
+    let full = 4;
+    assert_eq!(full * LONG_FILE_LINES, TOGETHER_LINES);
+    let names: Vec<String> = (1..=full).map(|at| format!("f{at}.ts")).collect();
+    for name in &names {
+        exact.write(name, &source(LONG_FILE_LINES));
+    }
+    exact.write("one.ts", &source(1)).commit();
     assert_eq!(
-        refused(&bash(exact.root(), "cat a.ts b.ts")),
+        refused(&bash(exact.root(), &format!("cat {}", names.join(" ")))),
         None,
         "exactly the lines together"
     );
     assert!(
-        refused(&bash(exact.root(), "cat a.ts b.ts c.ts")).is_some(),
+        refused(&bash(
+            exact.root(),
+            &format!("cat {} one.ts", names.join(" "))
+        ))
+        .is_some(),
         "one line past them"
     );
     let one = TempRepo::new();
     one.write("a.ts", &source(LONG_FILE_LINES)).commit();
+    let printed = vec!["a.ts"; full + 1].join(" ");
     assert!(
-        refused(&bash(one.root(), "cat a.ts a.ts a.ts")).is_some(),
-        "the same file read three times is printed three times"
+        refused(&bash(one.root(), &format!("cat {printed}"))).is_some(),
+        "the same file read again is printed again"
     );
     assert_eq!(
         refused(&bash(one.root(), "cat a.ts")),
@@ -1282,10 +1306,10 @@ fn a_file_read_again_unchanged_is_refused_until_a_compaction_or_a_clear() {
                "tool_input": {"command": command}, "transcript_path": transcript,
                "tool_response": {"stdout": "fn a() {}\n", "stderr": "", "interrupted": false}})
     };
-    let (cat, sed) = ("cat a.rs", "sed -n 1,1p a.rs");
+    let (cat, again) = ("cat a.rs", "cat -n a.rs");
     assert_eq!(hook_at_home(&event("PreToolUse", cat), home.path()), "");
     hook_at_home(&event("PostToolUse", cat), home.path());
-    let refused = hook_at_home(&event("PreToolUse", sed), home.path());
+    let refused = hook_at_home(&event("PreToolUse", again), home.path());
     assert!(refused.contains("\"deny\"") && refused.contains("Already read"));
     hook_at_home(&event("PostCompact", cat), home.path());
     // Another call than the one refused, which would run again anyway.
@@ -1294,7 +1318,7 @@ fn a_file_read_again_unchanged_is_refused_until_a_compaction_or_a_clear() {
     let mut start = event("SessionStart", cat);
     start["source"] = json!("clear");
     hook_at_home(&start, home.path());
-    assert_eq!(hook_at_home(&event("PreToolUse", sed), home.path()), "");
+    assert_eq!(hook_at_home(&event("PreToolUse", again), home.path()), "");
 }
 
 #[test]
