@@ -81,7 +81,13 @@ impl Tools {
     pub fn map_file(&self, path: &str) -> Result<String> {
         let repo = self.scan()?;
         match repo.resolve(path)? {
-            Target::File(path) => Ok(render::file_outline(&self.outlines.of(&repo, &path)?)),
+            Target::File(path) => {
+                let outline = render::file_outline(&self.outlines.of(&repo, &path)?);
+                Ok(match self.outlines.missing(&path) {
+                    Some(missing) => format!("{outline}\n{missing}"),
+                    None => outline,
+                })
+            }
             Target::Dir(_) => bail!("`{path}` is a directory: map_project shows it"),
         }
     }

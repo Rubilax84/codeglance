@@ -33,22 +33,26 @@ impl Definition {
     }
 }
 
-/// The definitions in `symbols` (children included) whose name equals
-/// `name`, or starts with it ignoring case.
+/// The definitions in `symbols` (children at any depth included, each a
+/// member of the one it is under) whose name equals `name`, or starts with
+/// it ignoring case: a C# method sits under its class under a namespace.
 pub fn matches(name: &str, path: &str, symbols: &[Symbol]) -> Vec<Definition> {
-    let wanted = name.to_lowercase();
-    let mut found = Vec::new();
-    let mut visit = |symbol: &Symbol, parent: Option<&str>| {
-        if symbol.name.to_lowercase().starts_with(&wanted) {
-            found.push(Definition::of(path, symbol, parent));
-        }
-    };
-    for symbol in symbols {
-        visit(symbol, None);
-        for child in &symbol.children {
-            visit(child, Some(&symbol.name));
+    fn visit(
+        wanted: &str,
+        path: &str,
+        symbols: &[Symbol],
+        parent: Option<&str>,
+        found: &mut Vec<Definition>,
+    ) {
+        for symbol in symbols {
+            if symbol.name.to_lowercase().starts_with(wanted) {
+                found.push(Definition::of(path, symbol, parent));
+            }
+            visit(wanted, path, &symbol.children, Some(&symbol.name), found);
         }
     }
+    let mut found = Vec::new();
+    visit(&name.to_lowercase(), path, symbols, None, &mut found);
     found
 }
 
@@ -59,4 +63,49 @@ pub fn rank(name: &str, mut found: Vec<Definition>) -> (Vec<Definition>, usize) 
     let total = found.len();
     found.truncate(FIND_MAX);
     (found, total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn symbol(kind: SymbolKind, name: &str, line: usize, children: Vec<Symbol>) -> Symbol {
+        Symbol {
+            kind,
+            name: name.to_owned(),
+            exported: false,
+            decorator: None,
+            start_line: line,
+            end_line: line,
+            name_line: None,
+            children,
+            fields: 0,
+            deps: 0,
+        }
+    }
+
+    #[test]
+    fn a_member_is_found_at_any_depth_under_its_own_parent() {
+        let total = symbol(SymbolKind::Method, "Total", 3, vec![]);
+        let cart = symbol(SymbolKind::Class, "Cart", 2, vec![total]);
+        let tally = symbol(SymbolKind::Function, "tally", 5, vec![]);
+        let shop = symbol(SymbolKind::Module, "Shop", 1, vec![cart]);
+        let found = matches("t", "a.cs", &[shop, tally]);
+        let named: Vec<_> = found
+            .iter()
+            .map(|d| (d.name.as_str(), d.parent.as_deref()))
+            .collect();
+        assert_eq!(named, [("Total", Some("Cart")), ("tally", None)]);
+        let cart = matches(
+            "CART",
+            "a.cs",
+            &[symbol(
+                SymbolKind::Module,
+                "Shop",
+                1,
+                vec![symbol(SymbolKind::Class, "Cart", 2, vec![])],
+            )],
+        );
+        assert_eq!(cart[0].parent.as_deref(), Some("Shop"));
+    }
 }

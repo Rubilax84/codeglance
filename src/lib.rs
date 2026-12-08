@@ -4,7 +4,8 @@
 //!
 //! `repo` knows which files git knows and guards every path; `outline`
 //! turns source into symbols; `outlines` and `cache` make that cheap;
-//! `scope` and `nx` turn a target into files; `render` writes text;
+//! `grammar` loads, installs and checks the grammars that are not compiled
+//! in (C#); `scope` and `nx` turn a target into files; `render` writes text;
 //! `body` cuts a definition's source out of its file;
 //! `tools` joins them for the CLI and the MCP `server`, which
 //! answers about other local repositories through `roots`. Semantic search:
@@ -28,8 +29,10 @@ pub mod body;
 pub mod cache;
 pub mod chunk;
 pub mod diff;
+pub mod download;
 pub mod embed;
 pub mod find;
+pub mod grammar;
 pub mod hash;
 pub mod hook;
 pub mod index;

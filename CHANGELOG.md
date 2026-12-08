@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **C# is outlined, with a grammar installed apart.** `codeglance grammar
+  add csharp` (or `--from` a library `scripts/build-grammars.sh` built)
+  installs C#'s tree-sitter grammar as a shared library, loaded the first
+  time a `.cs` file is outlined; the binary grows by 0.1 MB instead of 7.
+  It is loaded only if its SHA-256 is the one the binary pins for this
+  platform, it and its folder belong to you or root and nobody else may
+  write them, and its ABI is one tree-sitter reads. `grammar list` and
+  `grammar remove`; without the grammar `codeglance file` and `map_file`
+  say how to install it. Namespaces (block and file-scoped) hold their
+  types; classes, structs, interfaces, enums, records, delegates,
+  constructors, methods, properties and constants, with attributes and
+  field and dependency counts. `find_symbol` and `read_symbol` now find a
+  member at any depth (a C# method under its class under its namespace, a
+  Java nested type's methods), under its own parent. The model download
+  follows redirects to HTTPS only, and its sum is computed in-process.
 - **A file outlined once is read whole without a second call.** The read
   guard still refuses a long file read whole and shows its outline, but once
   the context was shown that outline (by the refusal, `codeglance file` in

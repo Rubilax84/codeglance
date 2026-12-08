@@ -4,6 +4,7 @@ use codeglance::board::{self, Board, Seat};
 use codeglance::cache::{FileCache, PRUNE_AGE};
 use codeglance::embed::Embedder;
 use codeglance::embed::{self, ModelLocation, SETUP};
+use codeglance::grammar;
 use codeglance::hook;
 use codeglance::lexical::DiskTerms;
 use codeglance::regions::DiskRegions;
@@ -175,6 +176,12 @@ enum Command {
     /// Download the semantic search model once (macOS, 252 MB): checked
     /// against its pinned checksum, unpacked into ~/.cache/codeglance/coreml.
     Model,
+    /// The grammars of languages not compiled in (C#): list, add or remove
+    /// one, a shared library checked against its pinned SHA-256.
+    Grammar {
+        #[command(subcommand)]
+        action: grammar::Action,
+    },
     /// Claude Code and Codex hooks (the event on stdin): PreToolUse refuses
     /// reading a long source file whole, pointing to its outline; the board
     /// comes to the session, with word of others' claims on a file it
@@ -200,6 +207,7 @@ fn main() {
             Ok(())
         }
         Command::Model => model(),
+        Command::Grammar { action } => grammar::run(action),
         Command::Stats {
             sessions,
             config_dir,
@@ -342,7 +350,7 @@ fn run(cli: Cli) -> Result<()> {
                 review,
             ));
         }
-        Command::Hook | Command::Model | Command::Stats { .. } => {
+        Command::Hook | Command::Model | Command::Grammar { .. } | Command::Stats { .. } => {
             unreachable!("main runs these before looking for a repository")
         }
         Command::Projects => Tools::standard(&root).list_projects()?,

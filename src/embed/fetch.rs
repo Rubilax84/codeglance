@@ -1,9 +1,11 @@
 //! `codeglance model`: the ready Core ML model downloaded once, checked
 //! against its pinned checksum before anything is unpacked, and moved into
-//! the folder codeglance looks in by default. macOS's own `curl`, `shasum`
-//! and `unzip` do the work, so the crate takes no HTTP or zip dependency.
+//! the folder codeglance looks in by default. The system's `curl` and
+//! `unzip` do the work, so the crate takes no HTTP or zip dependency.
 
 use super::location::ModelLocation;
+use crate::download::{download, run};
+use crate::hash::sha256_file;
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -69,14 +71,8 @@ fn fetch_into(package: &Package, dir: &Path, staging: &Path) -> Result<()> {
     let _ = fs::remove_dir_all(staging);
     fs::create_dir_all(staging).with_context(|| format!("cannot create {}", staging.display()))?;
     let zip = staging.join(ZIP_FILE);
-    run(
-        Command::new("curl")
-            .args(["--fail", "--location", "--progress-bar", "--output"])
-            .arg(&zip)
-            .arg(&package.url),
-        "download the model",
-    )?;
-    let sum = sha256(&zip)?;
+    download(&package.url, &zip, "download the model")?;
+    let sum = sha256_file(&zip).with_context(|| format!("cannot read {}", zip.display()))?;
     if !sum.eq_ignore_ascii_case(&package.sha256) {
         bail!(
             "the download's checksum is {sum}, not {}: nothing was unpacked",
@@ -95,22 +91,6 @@ fn fetch_into(package: &Package, dir: &Path, staging: &Path) -> Result<()> {
     move_entries(&unpacked, dir)
 }
 
-fn sha256(file: &Path) -> Result<String> {
-    let output = Command::new("shasum")
-        .args(["-a", "256"])
-        .arg(file)
-        .output()
-        .context("cannot run shasum")?;
-    if !output.status.success() {
-        bail!("shasum failed on {}", file.display());
-    }
-    String::from_utf8_lossy(&output.stdout)
-        .split_whitespace()
-        .next()
-        .map(str::to_string)
-        .context("shasum printed no checksum")
-}
-
 /// Each unpacked entry replaces one of the same name in `dir`: a model left
 /// without its tokenizer is not found, so it is taken over whole.
 fn move_entries(from: &Path, dir: &Path) -> Result<()> {
@@ -124,19 +104,6 @@ fn move_entries(from: &Path, dir: &Path) -> Result<()> {
         }
         fs::rename(entry.path(), &target)
             .with_context(|| format!("cannot move the model into {}", target.display()))?;
-    }
-    Ok(())
-}
-
-fn run(command: &mut Command, what: &str) -> Result<()> {
-    let status = command
-        .status()
-        .with_context(|| format!("cannot {what}: {:?} did not start", command.get_program()))?;
-    if !status.success() {
-        bail!(
-            "cannot {what}: {:?} exited with {status}",
-            command.get_program()
-        );
     }
     Ok(())
 }

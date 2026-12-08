@@ -35,6 +35,12 @@ impl Outlines {
         self.outliners.for_path(path).is_some()
     }
 
+    /// Why `path` is not outlined when an outliner would read it: its
+    /// language's grammar is not installed, say.
+    pub fn missing(&self, path: &str) -> Option<String> {
+        self.outliners.missing(path)
+    }
+
     /// Whether `path` is code an outliner reads, where definitions are.
     pub fn defines(&self, path: &str) -> bool {
         self.outliners
