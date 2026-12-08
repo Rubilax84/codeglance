@@ -27,11 +27,9 @@ mod tests;
 
 use super::board_memory::Memory;
 use super::hatch::Hatch;
+use super::own_claims::{Own, open_on};
 use super::{BASH_TOOL, home};
-use crate::board::{
-    Board, Entry, ORIENTATION, Outlined, Symbols, Worktree, alive, hits, in_file, open_claims,
-    session_id,
-};
+use crate::board::{Entry, ORIENTATION, Outlined, Symbols, Worktree, hits, in_file};
 use crate::repo::Repo;
 use changes::Git;
 use command::commits;
@@ -44,7 +42,6 @@ use std::path::{Path, PathBuf};
 const COMMIT_WORD: &str = "commit";
 /// Where the call refused last is kept.
 const REFUSED_FILE: &str = "commit-refused";
-const SESSION_ID: &str = "session_id";
 /// As much of a claim's why as the refusal shows.
 const WHY_CHARS: usize = 200;
 
@@ -54,19 +51,6 @@ pub struct CommitGuard {
     /// The folder of every repository's board.
     boards: PathBuf,
     git: Git,
-}
-
-/// Who makes the call, as the board knows the claims that are its own.
-struct Own {
-    name: Option<String>,
-    session: Option<String>,
-}
-
-impl Own {
-    fn holds(&self, claim: &Entry) -> bool {
-        self.name.as_deref() == Some(claim.by.as_str())
-            || (self.session.is_some() && claim.session == self.session)
-    }
 }
 
 impl CommitGuard {
@@ -102,10 +86,7 @@ impl CommitGuard {
             .sessions
             .is_absolute()
             .then(|| Memory::of(&self.sessions, event))??;
-        let own = Own {
-            name: memory.own_name(),
-            session: event[SESSION_ID].as_str().and_then(session_id),
-        };
+        let own = Own::of(&memory, event);
         let held: Vec<(&Commit, PathBuf, Vec<Entry>)> = commits
             .iter()
             .filter_map(|commit| {
@@ -140,11 +121,7 @@ impl CommitGuard {
     /// The open claims on the board of the repository at `root` that are
     /// not `own`; none without a board.
     fn others_claims(&self, root: &Path, own: &Own, now: u64) -> Vec<Entry> {
-        let board = Board::new(&self.boards, root);
-        if !board.dir().is_dir() {
-            return Vec::new();
-        }
-        open_claims(&board.entries(), now, alive)
+        open_on(&self.boards, root, now)
             .into_iter()
             .filter(|claim| !own.holds(claim))
             .collect()

@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **A file the context works on reads whole.** The read guard no longer
+  refuses a long file the session's (or subagent's own) transcript shows
+  an `Edit`, `MultiEdit`, `Write` or `NotebookEdit` of, nor one an open
+  board claim of the session's holds (by `session_id` or by its board
+  name). The transcript is read from where the last look stopped, at most
+  its last 4 MiB at once, and the files found are kept in `edited-files`;
+  it is looked at only for a long file about to be refused. Files read
+  together are judged as before; Codex's transcript is not read.
+- **A context that makes every refused call again stops being refused.**
+  Each refused call made again is counted in `retried-read-refused`; after
+  two, the context's whole reads of long files run, with the outline added
+  as `additionalContext` and no `permissionDecision`, so nothing is
+  approved that the permission rules would not approve.
+- **A grep that asks for lines around a match gets the source.** `-A`,
+  `-B`, `-C` (and their long forms) with more than 0 lines are answered
+  with each definition's body as `codeglance read` prints it, capped the
+  same way, instead of only where it is. The command is not rewritten
+  (`updatedInput`): it would cost the same round trip and be judged by the
+  permission rules as a different command.
+- **A subagent starts with an orientation.** On `SubagentStart` the hook
+  adds at most 25 lines: the top directories, the number of projects and
+  which tool answers which question; cached per repository until its index
+  changes or a day passes. It never blocks the start.
+- **The board's "is this claim mine" is shared** by the commit guard and
+  the read guard.
+
 - **Git runs nothing a repository configures.** Every git call a hook, the
   board, `diff` or a review makes goes through one builder: no pager,
   `core.fsmonitor` and `log.showSignature` off, every `filter.<name>`

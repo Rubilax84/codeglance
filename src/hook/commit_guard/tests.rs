@@ -3,6 +3,7 @@ mod silent_git;
 mod staged_in_the_line;
 
 use super::*;
+use crate::board::Board;
 use crate::board::{Seat, alive};
 use crate::hook::board_memory::SELF_FILE;
 use serde_json::json;

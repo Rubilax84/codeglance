@@ -1,7 +1,9 @@
 use super::outlined::OUTLINED_CAP;
 use super::*;
 use crate::hook::reread_guard::RereadGuard;
+use serde_json::json;
 use std::fs;
+use std::path::Path;
 
 const TRANSCRIPT: &str = "/t/abc.jsonl";
 

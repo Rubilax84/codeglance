@@ -92,6 +92,9 @@ Then the hook, one command for every event it answers, in
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 60 }] }
     ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
+    ],
     "PostCompact": [
       { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
     ],
@@ -187,6 +190,32 @@ together are judged as before. Only the path, size and time are kept, in
 `outlined-files` of the session's (or subagent's) folder, the last 256; a
 compaction or `/clear` forgets them with the reads.
 
+A long file the context works on reads whole without a refusal too: the
+agent reads it to edit it or to check its edit, and refused, it only makes
+the same call again. A file is in hand when the context's transcript shows
+an `Edit`, `MultiEdit`, `Write` or `NotebookEdit` of it (a subagent's own
+transcript, beside its session's, for a subagent), or when an open claim
+on the board of its repository holds it and is the session's (by its
+`session_id`, or by the name a board answer gave it). The transcript is
+read on from where the last look stopped, at most its last 4 MiB in one
+look (an edit further back, in a long transcript looked at for the first
+time, is not seen); how far and the files found (the last 256) are kept
+in `edited-files` of the session's (or subagent's) folder. This is looked
+up only for a long file about to be refused: the new part of the
+transcript and one read of each board, a few milliseconds even on a
+200 MB transcript. Codex's transcript is not read. Files read together
+are judged as before.
+
+A context that ignores the refusals stops being refused. Each refused call
+made again is counted (`retried-read-refused` in its folder, never cleared
+by a compaction); once a context made two of them, its whole reads of long
+files run from then on, and a file's outline comes with the call as
+`additionalContext`, added beside the result without approving anything:
+the answer carries no `permissionDecision`, so the call goes through the
+permission rules as it would without the hook. Refusing an agent that
+makes every refused call again costs it a round trip each time and saves
+nothing. Below two, it is refused as before.
+
 It also refuses reading again what the same context already read. After
 a Read, or a Bash call that does nothing but plain `cat` and `sed -n A,Bp`
 reads (and `cd`s), shown whole, the `PostToolUse` hook keeps each file of a
@@ -230,9 +259,25 @@ when every choice names a definition, the same one or several:
 `export (function|const) total` and `class Cart\|interface Cart` with the
 definitions of either kind, `fn a\|fn b` and `rg 'class (Cart|Basket)'`
 with both names; one choice that is text, more than 16 choices or groups
-nested deeper than 32 let it run. The answer lists what the outlines
-hold, so a definition they miss (a class declared inside a function) is
-not in it: a refused grep made again right after runs, once.
+nested deeper than 32 let it run. A grep that asks for the lines around
+each match (`-A`, `-B` or `-C` with more than 0 lines, or
+`--after-context`, `--before-context`, `--context`) wants the body, not
+the place: its answer is the source of each definition, as `codeglance
+read <name>` (with `--in <path>` for each path the grep names) prints it,
+capped as `read` is (3 definitions, 120 lines each), so no read has to
+follow; one among other commands asks for the rest of the command again
+without the grep. The answer lists what the outlines hold, so a
+definition they miss (a class declared inside a function) is not in it: a
+refused grep made again right after runs, once.
+
+The refusal is the answer rather than a rewrite of the command. A
+`PreToolUse` hook may return `updatedInput` to run `codeglance read`
+in the grep's place, and without a `permissionDecision` the permission
+rules judge the command it returns, so nothing would be approved behind
+the user's back; but the call would cost the same one round trip, the
+rules could ask about `codeglance` where they allowed `grep`, it needs
+`codeglance` on the agent's `PATH`, and auto mode may deny a call a hook
+changed after its review.
 
 It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and `git grep` anywhere in
 a chained command (`cd ~/shop && sed -n 1,40p a.ts; grep -n -A20 "export function total" b.ts; git status`), under the plain
@@ -717,6 +762,26 @@ Once the context passes 260k tokens — and at every 50k step above that
 the rest to a new session, remembering the highest threshold in the
 session's folder and forgetting it when the context drops below 260k again.
 
+## Orientation for a subagent
+
+The `SubagentStart` entry of [the hook](#add-it-to-claude-code).
+
+A subagent starts knowing nothing of the repository it works in. When one
+starts, the hook adds at most 25 lines to the start of its conversation:
+the repository's name, its top directories (18 at most, each with up to 8
+of the folders in it), how many projects it has when there are
+`project.json` files, and one line on which tool answers which question
+(`find_symbol` for where a name is defined, `read_symbol` for its code,
+`map_file` before a long file, `map_project` for a directory,
+`search_code` when the name is unknown, each with its command, and the
+board before changing files). The words are kept in
+`~/.cache/codeglance/orientation/`, one file per repository, until its
+`.git/index` changes or a day passes: about 60 ms for the first subagent
+in an 11,000-file repository, a few after. Outside a repository it adds
+nothing. A `SubagentStart` hook cannot stop a subagent, and a failure
+here (no cache folder, a cache that cannot be written) still gives the
+words or nothing, never an error.
+
 ## Sessions beside each other
 
 Several sessions often work in one project at once, and a new one knows
@@ -982,7 +1047,14 @@ so every path goes through one guard:
   guard keeps its own as `diff-refused`), 0600,
   per session and per subagent (`<session>-agent-<id>`): the paths, line
   ranges, sizes and modification times of the last 200 reads, no text,
-  removed at a compaction or `/clear`.
+  removed at a compaction or `/clear`. Beside them, per session and per
+  subagent: `edited-files` (how far the transcript was read, then the
+  paths of the last 256 files it edited) and `retried-<guard>` (how many
+  refused calls were made again, a number).
+- The orientation a subagent is given is kept in
+  `~/.cache/codeglance/orientation/<the sha256 of the repository's path>`,
+  0600 in a 0700 folder: the stamp it was made for and the words (directory
+  names, no file contents).
 - The board of a repository is kept in
   `~/.cache/codeglance/board/<the first 16 hex of the sha1 of its path>/`,
   0700 with its files 0600: `board.jsonl`, the entries (who, when, the note
