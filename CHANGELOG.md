@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A committed cache is told by the disk, not by its spelling.** A clone
+  committing `.Agent-Cache/codeglance/...` on a disk that ignores case
+  filled the cache folder with outlines it chose, and they were served and
+  written beside. Whether git tracks anything in the cache folder is now
+  decided by comparing the entries the disk holds (device and inode) of
+  every top-level folder with tracked paths against `.agent-cache`'s, once
+  a scan. The word counts and the vectors of such a cache are no longer
+  read or written either; before, only the outlines and the regions
+  stopped. An outline read back from the cache is taken only when its
+  symbols' lines lie inside the file and in order and its names hold no
+  control character.
 - **The reread guard never stands between an agent and its Edit.** A Read
   is refused only after a read Claude Code counts as the one an Edit needs:
   a Read shown whole, or a Bash view of one file in one command with no

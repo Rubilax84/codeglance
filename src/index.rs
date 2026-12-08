@@ -4,7 +4,7 @@
 use crate::chunk::{self, CHUNKER_VERSION, Chunk};
 use crate::embed::Embedder;
 use crate::hash::blob_sha1;
-use crate::outlines::Outlines;
+use crate::outlines::{Outlines, commits_a_cache};
 use crate::repo::{Blob, Repo};
 use crate::vectors::{FileVectors, VectorCache};
 use anyhow::{Context, Result};
@@ -44,13 +44,17 @@ impl Index {
     }
 
     /// The cached vectors of `path`; a changed file is read to hash it.
+    /// A cache the repository commits holds none.
     pub fn cached(&self, repo: &Repo, path: &str) -> Result<Option<FileVectors>> {
+        if commits_a_cache(repo) {
+            return Ok(None);
+        }
         let hit = self.cache.get(&self.space, &repo.blob_id(path)?);
         Ok(hit.filter(|vectors| vectors.dims() == self.embedder.dims()))
     }
 
     /// Embeds every chunk of `path` and keeps them under the id of the
-    /// bytes that were read.
+    /// bytes that were read, unless the repository commits the cache.
     pub fn build(&self, repo: &Repo, path: &str) -> Result<FileVectors> {
         let (sha, chunks) = chunks_of(&self.outlines, repo, path)?;
         let texts: Vec<&str> = chunks.iter().map(|chunk| chunk.text.as_str()).collect();
@@ -64,7 +68,9 @@ impl Index {
         let spans = chunks.into_iter().map(|chunk| chunk.span).collect();
         let file = FileVectors::new(self.embedder.dims(), spans, &vectors)
             .context("the embedder returned vectors that do not fit the chunks")?;
-        self.cache.put(&self.space, &sha, &file);
+        if !commits_a_cache(repo) {
+            self.cache.put(&self.space, &sha, &file);
+        }
         Ok(file)
     }
 

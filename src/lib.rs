@@ -55,6 +55,7 @@ pub mod search;
 pub mod server;
 pub mod sessions;
 pub mod shell;
+pub mod shown;
 pub mod similar;
 pub mod stats;
 pub mod store;

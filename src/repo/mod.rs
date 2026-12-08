@@ -5,6 +5,7 @@ pub(crate) mod git;
 mod guard;
 mod lone;
 pub(crate) mod neutral_git;
+mod on_disk;
 mod real_dirs;
 mod source;
 mod toplevel;
@@ -17,10 +18,11 @@ pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 use crate::hash::blob_sha1;
 use anyhow::{Context, Result, bail};
 use real_dirs::RealDirs;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::thread;
 
 /// How the content of a known file is identified.
@@ -44,6 +46,9 @@ pub struct Repo {
     /// What git tracks that is not a regular file - a symlink, a
     /// submodule: known, so a folder holding one is not empty, never read.
     unread: BTreeSet<String>,
+    /// What the disk knows the top-level folders holding tracked paths by,
+    /// looked at on the first question (`tracks_on_disk`).
+    top_entries: OnceLock<HashSet<on_disk::EntryId>>,
 }
 
 impl Repo {
@@ -106,6 +111,7 @@ impl Repo {
             files,
             copies: BTreeSet::new(),
             unread,
+            top_entries: OnceLock::new(),
         })
     }
 
@@ -128,6 +134,7 @@ impl Repo {
             files,
             copies: BTreeSet::new(),
             unread,
+            top_entries: OnceLock::new(),
         }
     }
 

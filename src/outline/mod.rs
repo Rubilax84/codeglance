@@ -9,6 +9,7 @@ mod markdown;
 mod python;
 mod rust;
 mod sfc;
+mod sound;
 mod state;
 mod syntax;
 
@@ -21,6 +22,7 @@ pub use markdown::Markdown;
 pub use python::Python;
 pub use rust::Rust;
 pub use sfc::Sfc;
+pub(crate) use sound::shown_symbols;
 
 use serde::{Deserialize, Serialize};
 

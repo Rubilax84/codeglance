@@ -1018,11 +1018,15 @@ and there is nothing to invalidate.
 - `.agent-cache/.gitignore` (`*`) is written when it is missing, so the
   cache is never committed. Entries neither written nor read for 30 days
   are removed when the server starts; a read keeps an entry, with at most
-  one write a day. A corrupt entry is a miss and is written again.
+  one write a day. A corrupt entry is a miss and is written again, and so
+  is one the outliners could not have made: a symbol's lines outside the
+  file or out of order, or a name with a control character in it.
 - An outline outlives a release: it is made again only when the outliners
   read the same source differently.
 - A cache the repository commits - any file or symlink git tracks under
-  `.agent-cache` - is neither read nor written, and a symlink anywhere on
+  `.agent-cache`, or under any spelling the disk takes for it (a disk that
+  ignores case takes `.Agent-Cache` for it) - is neither read nor written,
+  for outlines, vectors and word counts alike, and a symlink anywhere on
   the way to an entry (`.agent-cache`, `codeglance`, `v5`, a shard, the
   entry) leaves the cache alone: nothing is read, written or pruned
   through it.
