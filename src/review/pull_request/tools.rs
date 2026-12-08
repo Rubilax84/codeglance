@@ -2,11 +2,12 @@
 //! wait. Their stderr is never read: it may name an account.
 
 use super::{PullRequest, PullRequests};
-use crate::hook::diff_guard::process::{self, Failure};
+use crate::process::{self, Failure};
 use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 /// How long a forge's tool may take: it talks to the network.
@@ -27,17 +28,16 @@ impl Tool {
     fn json(&self, args: &[String]) -> Result<Value> {
         let name = self.name;
         let fix = self.fix;
-        let answer =
-            process::run(&self.program, args, &self.dir, self.timeout).map_err(|failure| {
-                match failure {
-                    Failure::NotStarted => anyhow!("`{name}` could not be run: {fix}"),
-                    Failure::Failed => anyhow!("`{name}` failed: check the number, then {fix}"),
-                    Failure::TimedOut => anyhow!(
-                        "`{name}` took over {} s and was stopped: check the network, then {fix}",
-                        self.timeout.as_secs()
-                    ),
-                }
-            })?;
+        let mut tool = Command::new(&self.program);
+        tool.args(args).current_dir(&self.dir);
+        let answer = process::run(tool, self.timeout).map_err(|failure| match failure {
+            Failure::NotStarted => anyhow!("`{name}` could not be run: {fix}"),
+            Failure::Failed => anyhow!("`{name}` failed: check the number, then {fix}"),
+            Failure::TimedOut => anyhow!(
+                "`{name}` took over {} s and was stopped: check the network, then {fix}",
+                self.timeout.as_secs()
+            ),
+        })?;
         serde_json::from_str(&answer)
             .map_err(|_| anyhow!("`{name}` did not print JSON: update it, then {fix}"))
     }

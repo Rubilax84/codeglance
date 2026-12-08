@@ -119,6 +119,20 @@ fn a_large_diff_is_refused_with_its_stat_and_the_ways_in() {
     assert!(text.contains("`git diff HEAD~1 -- <path>`"), "{text}");
     assert!(text.contains("codeglance review --diff <base>"), "{text}");
     assert!(text.contains("same call again"), "{text}");
+    for printed in [
+        "git diff -U3 HEAD~1",
+        "git diff --unified=1 -p --color HEAD~1",
+    ] {
+        let again = session.run(printed).unwrap();
+        assert!(
+            again.contains("(2 files changed, 1000 insertions(+), 2 deletions(-))"),
+            "{again}"
+        );
+        assert!(
+            !again.contains("@@"),
+            "{printed}: no patch line in it: {again}"
+        );
+    }
     let shown = session.run("git show HEAD").unwrap();
     assert!(shown.contains("`git show HEAD -- <path>`"), "{shown}");
     assert!(

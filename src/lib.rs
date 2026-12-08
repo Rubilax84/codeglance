@@ -42,6 +42,7 @@ pub mod neighbours;
 pub mod nx;
 pub mod outline;
 pub mod outlines;
+pub mod process;
 pub mod regions;
 pub mod regular_file;
 pub mod render;

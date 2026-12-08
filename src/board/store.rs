@@ -5,11 +5,12 @@
 //! runs (`marks`); `root` names the repository for whoever looks at the folders.
 //! Everything 0600 in folders 0700: agents write what they decided there.
 
-use super::entry::Entry;
+use super::entry::{Entry, Kind};
 use super::marks::Marks;
 use super::presence::{Mark, MarkGuard, parent};
 use crate::sessions::session_dir::{PRIVATE_FILE_MODE, create_private_dir};
 use anyhow::{Context, Result};
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -108,29 +109,55 @@ impl Board {
 
     /// Keeps what is newer than `KEPT` before `now`, and of that the newest
     /// half of `PRUNE_BYTES`, so a busy board is not rewritten at every
-    /// entry. Best effort: another writer's line appended while it rewrites
-    /// may be lost, once in a quarter megabyte of notes.
+    /// entry, and whatever older still holds a claim (`held`). Best effort:
+    /// another writer's line appended while it rewrites may be lost, once
+    /// in a quarter megabyte of notes.
     fn prune(&self, now: u64) {
         let cutoff = now.saturating_sub(KEPT.as_micros() as u64);
-        let lines: Vec<String> = self
+        let entries: Vec<(Entry, String)> = self
             .entries()
-            .iter()
+            .into_iter()
             .filter(|entry| entry.at >= cutoff)
-            .filter_map(|entry| serde_json::to_string(entry).ok())
-            .map(|line| line + "\n")
+            .filter_map(|entry| {
+                let line = serde_json::to_string(&entry).ok()? + "\n";
+                Some((entry, line))
+            })
             .collect();
         let mut size = 0;
-        let newest = lines
+        let newest = entries
             .iter()
             .rev()
-            .take_while(|line| {
+            .take_while(|(_, line)| {
                 size += line.len() as u64;
                 size <= PRUNE_BYTES / 2
             })
             .count();
-        let kept: String = lines[lines.len() - newest..].concat();
+        let held = held(entries.iter().map(|(entry, _)| entry), now);
+        let kept: String = entries
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| *at >= entries.len() - newest || held[*at])
+            .map(|(_, (_, line))| line.as_str())
+            .collect();
         let _ = crate::atomic::write_private(&self.dir.join(ENTRIES_FILE), kept.as_bytes());
     }
+}
+
+/// For each entry, whether pruning must keep it: a claim that has not run
+/// out by `now`, and a later release by its writer, which ends it - dropped
+/// alone, the claim would hold again.
+fn held<'a>(entries: impl Iterator<Item = &'a Entry>, now: u64) -> Vec<bool> {
+    let mut claiming: HashSet<&str> = HashSet::new();
+    entries
+        .map(|entry| match entry.kind {
+            Kind::Claim if entry.until.is_some_and(|until| until > now) => {
+                claiming.insert(&entry.by);
+                true
+            }
+            Kind::Release => claiming.contains(entry.by.as_str()),
+            _ => false,
+        })
+        .collect()
 }
 
 /// The first `KEY_CHARS` of the sha1 of the repository's real path.
@@ -158,7 +185,6 @@ fn private_file(file: &Path, append: bool) -> Result<fs::File> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::entry::Kind;
     use crate::board::marks::PRESENT_DIR;
 
     fn board() -> (tempfile::TempDir, Board, PathBuf) {
@@ -283,6 +309,47 @@ mod tests {
         assert_eq!(entries.last().unwrap().text, "the newest");
         assert!(!board.dir().join(format!("{ENTRIES_FILE}.tmp")).exists());
         assert_eq!(entries[0].kind, Kind::Note);
+    }
+
+    /// A claim that has not run out outlives any number of notes after it,
+    /// and so does a release that ended it; a claim that ran out does not.
+    #[test]
+    fn a_grown_board_keeps_the_claims_still_open_and_their_releases() {
+        let (_dir, board, root) = board();
+        let hour = 60 * 60 * 1_000_000u64;
+        let now = 1000 * hour;
+        let claim = |by: &str, file: &str, until: u64| {
+            Entry::claim(by, vec![file.to_owned()], "work", now - hour, until, None).unwrap()
+        };
+        board
+            .append(&claim("a 1", "open.ts", now + hour), &root)
+            .unwrap();
+        board
+            .append(&claim("b 2", "ran-out.ts", now - 1), &root)
+            .unwrap();
+        board
+            .append(&claim("c 3", "ended.ts", now + hour), &root)
+            .unwrap();
+        let ended = Entry::release("c 3", vec!["ended.ts".to_owned()], now - hour);
+        board.append(&ended, &root).unwrap();
+        let stray = Entry::release("d 4", vec![], now - hour);
+        board.append(&stray, &root).unwrap();
+        let text = "x".repeat(400);
+        for _ in 0..(PRUNE_BYTES / 400) {
+            board
+                .append(&Entry::note("e 5", &text, now).unwrap(), &root)
+                .unwrap();
+        }
+        let entries = board.entries();
+        let files = |kind: Kind| -> Vec<String> {
+            let of = entries.iter().filter(|entry| entry.kind == kind);
+            of.flat_map(|entry| entry.files.clone()).collect()
+        };
+        assert_eq!(files(Kind::Claim), ["open.ts", "ended.ts"]);
+        assert_eq!(files(Kind::Release), ["ended.ts"], "d 4 held nothing");
+        let open = crate::board::open_claims(&entries, now, |_| true);
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0].files, ["open.ts"]);
     }
 
     #[test]

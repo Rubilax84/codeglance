@@ -27,7 +27,7 @@ mod together;
 
 pub(super) use outlined::{Outlined, record as record_outlines};
 pub(super) use reads::{FileRead, READ_TOOL, only_file_reads};
-pub(super) use source::{git_ignores, repository_of};
+pub(super) use source::{ignored_by_git, repository_of};
 pub use together::TOGETHER_LINES;
 
 use super::BASH_TOOL;
@@ -89,7 +89,12 @@ impl ReadGuard {
             .iter()
             .filter_map(|read| SourceRead::of(&self.outliners, read))
             .collect();
-        let long: Vec<&SourceRead> = reads.iter().filter(|read| is_long(read)).collect();
+        let whole = tracked_whole(&reads);
+        let long: Vec<&SourceRead> = whole
+            .iter()
+            .copied()
+            .filter(|read| read.lines > LONG_FILE_LINES)
+            .collect();
         let memory = self
             .sessions
             .is_absolute()
@@ -107,7 +112,7 @@ impl ReadGuard {
         let long = unseen;
         let (refused, together) = match long.is_empty() {
             false => (long, false),
-            true => (together::read_whole_together(&reads)?, true),
+            true => (together::read_whole_together(whole)?, true),
         };
         let folder = folder_of(event);
         let names: Vec<String> = refused
@@ -201,10 +206,23 @@ fn cap_outline(text: &str, name: &str) -> String {
     kept
 }
 
-/// Whether `read` takes most of a file longer than `LONG_FILE_LINES` that
-/// git does not ignore.
-fn is_long(read: &SourceRead) -> bool {
-    read.lines > LONG_FILE_LINES && read.takes_most() && !read.ignored()
+/// The reads of `reads` that take most of their file, those git ignores
+/// left out. Git is asked once, each file once however often it is read,
+/// and only when one of the reads is long or they are long together: what
+/// no rule would refuse needs no answer. A file read twice still counts
+/// twice in the lines together: the call prints it twice.
+fn tracked_whole(reads: &[SourceRead]) -> Vec<&SourceRead> {
+    let whole: Vec<&SourceRead> = reads.iter().filter(|read| read.takes_most()).collect();
+    let judged =
+        whole.iter().any(|read| read.lines > LONG_FILE_LINES) || together::too_many_lines(&whole);
+    if !judged {
+        return whole;
+    }
+    let ignored = ignored_by_git(whole.iter().map(|read| read.file.as_path()));
+    whole
+        .into_iter()
+        .filter(|read| !ignored.contains(&read.file))
+        .collect()
 }
 
 fn describe_long(read: &SourceRead, name: &str) -> String {

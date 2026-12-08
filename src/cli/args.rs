@@ -1,0 +1,181 @@
+//! What the command line says: the options every command takes and the
+//! commands, as clap reads them.
+
+use clap::{ArgGroup, Parser, Subcommand};
+use codeglance::{grammar, sessions};
+use std::path::PathBuf;
+
+/// The shape of a repository for an AI coding agent: projects, file maps,
+/// outlines and definitions, read through git; and code found by what it does.
+#[derive(Parser)]
+#[command(name = "codeglance", version, about)]
+pub struct Cli {
+    /// The repository to look at, or a folder of repositories (default: the current directory).
+    #[arg(long, global = true, value_name = "DIR")]
+    pub repo: Option<PathBuf>,
+    /// The Core ML embedding model (default: $CODEGLANCE_MODEL, then ~/.cache/codeglance/coreml/).
+    #[arg(long, global = true, value_name = "MLPACKAGE")]
+    pub model: Option<PathBuf>,
+    /// The model's tokenizer.json (default: beside the model, then ~/.cache/codeglance/models/).
+    #[arg(long, global = true, value_name = "FILE")]
+    pub tokenizer: Option<PathBuf>,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Serve the tools over MCP on stdio.
+    Serve,
+    /// List the projects (project.json files).
+    Projects,
+    /// One line per file of a project, directory or file.
+    Map { target: String },
+    /// The outline of one file with line ranges.
+    File { path: String },
+    /// Where a symbol is defined.
+    Find {
+        name: String,
+        /// A project, alias or directory to search in.
+        #[arg(long = "in", value_name = "TARGET")]
+        target: Option<String>,
+    },
+    /// The source of a definition: its name, or Class.method.
+    Read {
+        name: String,
+        /// A project, alias, directory or file to search in.
+        #[arg(long = "in", value_name = "TARGET")]
+        target: Option<String>,
+    },
+    /// Embed every file of the repository (or of a target) not embedded yet.
+    Index { target: Option<String> },
+    /// Find code by what it does.
+    Search {
+        query: String,
+        /// A project, alias, directory or file to search in.
+        #[arg(long, visible_alias = "in", value_name = "TARGET")]
+        target: Option<String>,
+    },
+    /// For each function a change adds or rewrites, the 3 closest chunks
+    /// elsewhere in the repository: is it a second implementation?
+    #[command(
+        override_usage = "codeglance similar --diff <REF>\n       codeglance similar <PATH>..."
+    )]
+    Similar {
+        /// The functions touched between this git ref and the working tree.
+        #[arg(
+            long,
+            value_name = "REF",
+            conflicts_with = "paths",
+            required_unless_present = "paths"
+        )]
+        diff: Option<String>,
+        /// Every function of these files or directories (a file outside
+        /// any git repository is read as it is, to try a snippet).
+        paths: Vec<String>,
+    },
+    /// For each definition a change since a git ref, or of the checked out
+    /// pull request, adds or rewrites: where it is used and which tests name it.
+    #[command(group(ArgGroup::new("since").required(true).args(["diff", "pr"])))]
+    Review {
+        /// The git ref the change is measured from: a branch, a tag, a commit.
+        #[arg(long, value_name = "REF")]
+        diff: Option<String>,
+        /// The open pull request (GitHub) or merge request (GitLab) of this
+        /// number, checked out here: measured from where its branch left its
+        /// target. Asks `gh` or `glab`; fetches and checks out nothing.
+        #[arg(
+            long,
+            value_name = "N",
+            value_parser = clap::builder::RangedU64ValueParser::<u32>::new().range(1..)
+        )]
+        pr: Option<u32>,
+        /// Exit with status 2 when a type the change grows is past a limit
+        /// (methods, fields, deps), each named on stderr: a gate for CI.
+        #[arg(long)]
+        strict: bool,
+    },
+    /// How the latest sessions of the project in the current directory (and
+    /// their subagents) looked things up: codeglance, grep, a language
+    /// server, files read whole or by range; with --config-dir, the sessions
+    /// of the latest days in that configuration. Only counts are printed.
+    Stats {
+        /// How many of the project's latest sessions to count.
+        #[arg(
+            long,
+            value_name = "COUNT",
+            default_value_t = sessions::LATEST_SESSIONS,
+            conflicts_with = "config_dir",
+            value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+        )]
+        sessions: usize,
+        /// Count every project's sessions in this Claude Code configuration
+        /// directory (what CLAUDE_CONFIG_DIR names) instead.
+        #[arg(long, value_name = "DIR")]
+        config_dir: Option<PathBuf>,
+        /// With --config-dir: the sessions written in this many latest days.
+        #[arg(
+            long,
+            value_name = "N",
+            default_value_t = STATS_DAYS,
+            requires = "config_dir",
+            value_parser = clap::builder::RangedU64ValueParser::<u64>::new().range(1..)
+        )]
+        days: u64,
+        /// All the sessions together as one JSON object.
+        #[arg(long)]
+        json: bool,
+    },
+    /// The board the agents in this repository share: who is here, which
+    /// files are claimed, what was noted in the latest day.
+    Board {
+        /// Your name on the board, for agents without the MCP server.
+        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        name: String,
+    },
+    /// Leave a note on the board for the other agents.
+    Note {
+        text: String,
+        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        name: String,
+    },
+    /// Claim files (or a task by name) on the board while you change them.
+    Claim {
+        #[arg(required = true)]
+        files: Vec<String>,
+        /// Why, in a few words.
+        #[arg(long, default_value = "")]
+        why: String,
+        /// How long the claim holds (default 120, at most 480).
+        #[arg(long)]
+        minutes: Option<u64>,
+        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        name: String,
+    },
+    /// Release your claims of these files, of all of them when none is named.
+    Release {
+        files: Vec<String>,
+        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        name: String,
+    },
+    /// Download the semantic search model once (macOS, 252 MB): checked
+    /// against its pinned checksum, unpacked into ~/.cache/codeglance/coreml.
+    Model,
+    /// The grammars of languages not compiled in (C#): list, add or remove
+    /// one, a shared library checked against its pinned SHA-256.
+    Grammar {
+        #[command(subcommand)]
+        action: grammar::Action,
+    },
+    /// Claude Code and Codex hooks (the event on stdin): PreToolUse refuses
+    /// reading a long source file whole, pointing to its outline; the board
+    /// comes to the session, with word of others' claims on a file it
+    /// changed.
+    Hook,
+}
+
+/// How many latest days `stats --config-dir` counts when not told.
+const STATS_DAYS: u64 = 7;
+
+/// The name the command line writes on the board under when none is given.
+const CLI_SEAT: &str = "cli";

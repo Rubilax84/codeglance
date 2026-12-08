@@ -2,6 +2,7 @@
 //! `git diff -U0` reports them, and the untracked files, whole.
 
 use crate::repo::git;
+use crate::repo::neutral_git::DIFF_OPTIONS;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -33,23 +34,18 @@ pub type Hunks = BTreeMap<String, Vec<Lines>>;
 /// nothing a caller typed reaches `git diff` as an option.
 pub fn since(root: &Path, reference: &str) -> Result<Hunks> {
     let commit = resolve(root, reference)?;
-    let out = git::run_hashing(
-        root,
-        &[
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "-U0",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-renames",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            &commit,
-            "--",
-        ],
-    )?;
+    let mut args = vec!["-c", "core.quotePath=false", "diff"];
+    args.extend(DIFF_OPTIONS);
+    args.extend([
+        "-U0",
+        "--no-color",
+        "--no-renames",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        &commit,
+        "--",
+    ]);
+    let out = git::run(root, &args)?;
     let mut hunks = parse(&String::from_utf8_lossy(&out));
     let untracked = git::run(root, &["ls-files", "-z", "--others", "--exclude-standard"])?;
     for path in git::records(&untracked) {

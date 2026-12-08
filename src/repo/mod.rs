@@ -4,6 +4,7 @@ mod folder;
 pub(crate) mod git;
 mod guard;
 mod lone;
+pub(crate) mod neutral_git;
 mod source;
 mod toplevel;
 

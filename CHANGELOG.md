@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+- **Git runs nothing a repository configures.** Every git call a hook, the
+  board, `diff` or a review makes goes through one builder: no pager,
+  `core.fsmonitor` and `log.showSignature` off, every `filter.<name>`
+  emptied and not required, `--no-ext-diff --no-textconv
+  --ignore-submodules=dirty` on a diff, no optional locks. A cloned
+  repository's config can no longer run a program when the hook measures
+  a diff, judges a commit or asks what git ignores.
+- **A grep is read in its own dialect.** `grep "a|b"` looks for the text
+  `a|b` (a basic expression); `\|` and `\(` are choices and groups there,
+  `|` and `(` with `-E`, `-P`, `egrep`, ripgrep and ag; `-F`, `fgrep` and
+  ag's `-Q` take the pattern as text. Each `-e` is a choice of its own.
+  Groups nested past 32 end the parse (50,000 `(` used to overflow the
+  stack).
+- **Several names in one grep.** `grep "fn a\|fn b"`, `-E "fn (a|b)"`,
+  `rg "fn a|fn b"` and several `-e` are split into their choices; when
+  every choice looks for a definition the index has, the answer names each
+  of them; one choice that is text lets the grep run.
+- **A refused grep made again runs.** Like the other guards, the grep guard
+  keeps the call it refused, and the same call made again right after runs
+  once: the answer lists what the outlines hold, and a definition they miss
+  (a class inside a function) is found by the grep.
+- **A grep of one file is answered with `read <name> --in <file>`**; when
+  the name is defined in more files than `read` shows (`mod tests`), the
+  grep runs. `read` lists the definitions it hid past its cap, with
+  `path:line`, and says how to narrow (`--in`, `Class.method`).
+- **`stats` counts a grep as a code lookup only when it searches source**:
+  greps over logs, temporary folders and other files are left out.
+- **More reads are judged.** `cat -n f`, `cat -- f`, `cat f 2>/dev/null`,
+  `cat f 2>&1`, `sed -n -e 1,400p f`, `sed -ne 1,400p f`, `sed -n '1,$p' f`
+  and `sed -n p f` count like `cat f` and `sed -n 1,400p f`.
+- **One git call for the files a call reads.** The read and reread guards
+  ask `git check-ignore --stdin -z` once per repository for all the files
+  of a call (each path once), and only when a file is long enough to judge;
+  40 files used to be 40 git processes.
+- **A diff's context does not change its measure.** `git diff -U3 HEAD`,
+  `--unified=1`, `-p`, `--color` and other options that only print the
+  patch otherwise are left out when the diff is measured, so the summary
+  is the stat's and not the patch's last line.
+- **Open claims outlive the board's pruning.** A board past its size keeps
+  every claim not yet expired, and the releases of those who hold one.
+- **Antigravity: a way past a refusal, and the command's own `Cwd`.** Agy's
+  hashed `conversationId` names the folder the guards keep a session's
+  refusals and outlines in, so a refused call made again runs once as in
+  Claude Code; `run_command` is judged in its `Cwd`.
+- **`$PWD` and `${PWD}`** outside single quotes are the directory the
+  command runs in, for the commit guard (`git -C "$PWD"`, a path).
+- **No hang on a FIFO.** The hooks read a path from a tool's input only
+  when it is a regular file of bounded size.
+- The command line is split by job (`src/cli/`), each part under 300 lines.
+
 - **Claims of a symbol, and a word before a commit.** A claim may name
   `path#Symbol` (`src/cart.ts#Cart.total`, as `read_symbol` names it;
   letters, digits and `_ . : $`, at most 128), so two agents in different

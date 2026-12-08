@@ -1,0 +1,161 @@
+//! The commands that look at a repository: found from `--repo` or the
+//! current directory, then answered by the tools, the search, the review
+//! or the board.
+
+use super::args::{Cli, Command};
+use super::model::embedder;
+use anyhow::{Context, Result};
+use codeglance::board::{self, Board, Seat};
+use codeglance::cache::{FileCache, PRUNE_AGE};
+use codeglance::embed::SETUP;
+use codeglance::lexical::DiskTerms;
+use codeglance::regions::DiskRegions;
+use codeglance::repo::{ONE_REPOSITORY, Root};
+use codeglance::review::{Review, pull_request};
+use codeglance::search::{Search, progress::index_on_stderr};
+use codeglance::sessions;
+use codeglance::similar::{Changes, Similar};
+use codeglance::vectors::DiskVectors;
+use codeglance::{
+    server,
+    tools::{self, Tools},
+};
+use std::io::Write;
+
+fn block_on(serving: impl std::future::Future<Output = Result<()>>) -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(serving)
+}
+
+pub fn run(cli: Cli) -> Result<()> {
+    let start = match cli.repo {
+        Some(dir) => dir,
+        None => std::env::current_dir()?,
+    };
+    // A server lives as long as its session, and a session that never
+    // compacts would otherwise never tidy the sessions' folders.
+    if let (Command::Serve, Some(sessions)) = (&cli.command, sessions::sessions_dir()) {
+        sessions::tidy(&sessions);
+    }
+    let root = match (Root::find(&start), &cli.command) {
+        (Ok(root), _) => root,
+        // An agent started outside every repository still gets its tools,
+        // and each of them says why it has nothing to answer.
+        (Err(_), Command::Serve) => {
+            return block_on(server::serve(Tools::nowhere(start), None, None, None, None));
+        }
+        (Err(error), Command::File { path }) => {
+            println!("{}", tools::outline_alone(&start.join(path)).ok_or(error)??);
+            return Ok(());
+        }
+        (Err(error), _) => return Err(error),
+    };
+    let (model, tokenizer) = (cli.model, cli.tokenizer);
+    let embedder = || embedder(&model, &tokenizer);
+    let search = || embedder().map(|embedder| Search::standard(&root, embedder));
+    let answer = match cli.command {
+        Command::Serve => {
+            FileCache::new(root.dir()).prune(PRUNE_AGE);
+            DiskVectors::new(root.dir()).prune(PRUNE_AGE);
+            DiskTerms::new(root.dir()).prune(PRUNE_AGE);
+            DiskRegions::new(root.dir()).prune(PRUNE_AGE);
+            let review = root
+                .repository()
+                .map(|repository| Review::standard(repository.to_path_buf()));
+            let embedder = embedder();
+            let search = embedder
+                .clone()
+                .map(|embedder| Search::standard(&root, embedder));
+            return block_on(server::serve(
+                Tools::standard(&root),
+                search,
+                embedder,
+                Some(root.dir()),
+                review,
+            ));
+        }
+        Command::Hook | Command::Model | Command::Grammar { .. } | Command::Stats { .. } => {
+            unreachable!("main runs these before looking for a repository")
+        }
+        Command::Projects => Tools::standard(&root).list_projects()?,
+        Command::Map { target } => Tools::standard(&root).map_project(&target)?,
+        Command::File { path } => Tools::standard(&root).map_file(&path)?,
+        Command::Find { name, target } => {
+            Tools::standard(&root).find_symbol(&name, target.as_deref())?
+        }
+        Command::Read { name, target } => {
+            Tools::standard(&root).read_symbol(&name, target.as_deref())?
+        }
+        Command::Index { target } => index_on_stderr(&search().context(SETUP)?, target.as_deref())?,
+        Command::Search { query, target } => {
+            search().context(SETUP)?.search(&query, target.as_deref())?
+        }
+        Command::Review { diff, pr, strict } => return review(&root, diff, pr, strict),
+        Command::Board { name } => seat(&root, &name)?.look(board::now()),
+        Command::Note { text, name } => seat(&root, &name)?.note(&text, board::now())?,
+        Command::Claim {
+            files,
+            why,
+            minutes,
+            name,
+        } => seat(&root, &name)?.claim(&files, &why, minutes, board::now())?,
+        Command::Release { files, name } => seat(&root, &name)?.release(&files, board::now())?,
+        Command::Similar { diff, paths } => {
+            let changes = match diff {
+                Some(reference) => Changes::Since(reference),
+                None => Changes::Files(paths),
+            };
+            let repository = root.repository().context(ONE_REPOSITORY)?;
+            let embedder = embedder().context(SETUP)?;
+            Similar::standard(repository.to_path_buf(), embedder).similar(&changes)?
+        }
+    };
+    println!("{answer}");
+    Ok(())
+}
+
+/// `review --strict` exits with this when a type the change grows is past
+/// a limit; 1 stays an error, so a gate tells the two apart.
+const PAST_A_LIMIT: i32 = 2;
+
+/// The review on stdout; with `strict`, each limit a grown type is past on
+/// stderr, and the exit status says so.
+fn review(root: &Root, diff: Option<String>, pr: Option<u32>, strict: bool) -> Result<()> {
+    let repository = root.repository().context(ONE_REPOSITORY)?;
+    let reference = match (diff, pr) {
+        (Some(reference), _) => reference,
+        (None, Some(number)) => pull_request::checked_out(repository, number)?,
+        (None, None) => unreachable!("clap requires --diff or --pr"),
+    };
+    let verdict = Review::standard(repository.to_path_buf()).verdict(&reference)?;
+    println!("{}", verdict.text);
+    if strict && !verdict.breaches.is_empty() {
+        for breach in &verdict.breaches {
+            eprintln!("{breach}");
+        }
+        std::io::stdout().flush()?;
+        std::process::exit(PAST_A_LIMIT);
+    }
+    Ok(())
+}
+
+/// A seat at the board of `root` under `name`, held by no process.
+fn seat(root: &Root, name: &str) -> Result<Seat> {
+    let name = name.trim();
+    anyhow::ensure!(
+        !name.is_empty() && name.chars().count() <= SEAT_NAME_CHARS && !name.contains(['\n', '"']),
+        "a name on the board is one line of at most {SEAT_NAME_CHARS} characters, without quotes"
+    );
+    let boards = Board::boards_dir().context("no board without a home directory: set HOME")?;
+    let board = Board::new(&boards, root.dir());
+    anyhow::ensure!(
+        !board.marks().is_running_seat(name),
+        "`{name}` is the seat of an agent at the board now: give a name of your own"
+    );
+    Ok(Seat::named(board, root.dir().to_path_buf(), name))
+}
+
+/// The longest name the command line takes for the board.
+const SEAT_NAME_CHARS: usize = 40;

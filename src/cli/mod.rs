@@ -1,0 +1,9 @@
+//! The command line, by job: what it says (`args`), the hook, the stats,
+//! the model's download, and the commands that look at a repository
+//! (`dispatch`).
+
+pub mod args;
+pub mod dispatch;
+pub mod hook;
+pub mod model;
+pub mod stats;
