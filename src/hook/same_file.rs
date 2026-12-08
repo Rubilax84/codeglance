@@ -5,7 +5,7 @@
 //! a comparison of its name.
 
 use crate::neighbours::{Neighbour, SCANNED, Tail, WORKING, beside, describe, edited_path};
-use crate::recall::{session_dir, session_name};
+use crate::sessions::{session_dir, session_name};
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};

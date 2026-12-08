@@ -7,7 +7,7 @@
 
 use super::entry::Entry;
 use super::presence::{Mark, MarkGuard, alive, parent};
-use crate::recall::session_dir::{PRIVATE_FILE_MODE, create_private_dir};
+use crate::sessions::session_dir::{PRIVATE_FILE_MODE, create_private_dir};
 use anyhow::{Context, Result};
 use std::fs::{self, OpenOptions};
 use std::io::Write;

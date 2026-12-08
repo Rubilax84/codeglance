@@ -478,7 +478,7 @@ fn stats_refuses_what_is_no_config_dir_and_flags_that_do_not_go_together() {
 /// and only the transcripts written since the time given.
 #[test]
 fn a_config_dir_s_transcripts_are_its_own_and_in_the_window() {
-    use codeglance::recall::project::transcripts_since;
+    use codeglance::sessions::project::transcripts_since;
     let (_config, dir, outside) = two_projects();
     let names = |since| -> Vec<String> {
         let mut names: Vec<String> = transcripts_since(&dir, since)

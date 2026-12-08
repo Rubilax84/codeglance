@@ -1,8 +1,8 @@
 //! The files a session keeps of the board in its own folder: what it saw,
 //! its name there, the claims it heard of and its repository.
 
-use crate::recall::{session_dir, session_name};
 use crate::repo::Root;
+use crate::sessions::{session_dir, session_name};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};

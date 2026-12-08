@@ -13,6 +13,11 @@ pub use crate::atomic::PRIVATE_FILE_MODE;
 /// What older versions kept in a session's folder and nothing reads now:
 /// the entries' vectors, from when the model ranked transcripts too.
 const OLDER_EXTENSIONS: &[&str] = &["vec"];
+/// What `codeglance recall` kept in a session's folder until it moved to
+/// `envai recall`: each session's words, and the compaction summary on its
+/// way between two hooks. Named whole, not by extension: `txt` is no one's
+/// alone.
+const OLDER_FILES: &[&str] = &["terms.cgs", "terms.tmp", "summary.txt"];
 
 /// `<sessions>/<session>`, the name made plain.
 pub fn of(sessions: &Path, session: &str) -> PathBuf {
@@ -108,13 +113,16 @@ pub fn drop_older_formats(sessions: &Path) -> usize {
     folders(sessions)
         .filter_map(|dir| fs::read_dir(dir).ok())
         .flat_map(|files| files.flatten().map(|file| file.path()))
-        .filter(|file| {
-            file.extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| OLDER_EXTENSIONS.contains(&extension))
-        })
+        .filter(|file| is_older_format(file))
         .filter(|file| fs::remove_file(file).is_ok())
         .count()
+}
+
+fn is_older_format(file: &Path) -> bool {
+    let name = file.file_name().and_then(|name| name.to_str());
+    let extension = file.extension().and_then(|extension| extension.to_str());
+    name.is_some_and(|name| OLDER_FILES.contains(&name))
+        || extension.is_some_and(|extension| OLDER_EXTENSIONS.contains(&extension))
 }
 
 /// The sessions' folders, never a link: what is removed in them stays under
@@ -148,5 +156,24 @@ mod tests {
         assert_eq!(of(sessions, "../../etc"), sessions.join("______etc"));
         assert_eq!(of(sessions, ""), sessions.join("_"));
         assert_eq!(of(sessions, "5e551on-a_b"), sessions.join("5e551on-a_b"));
+    }
+
+    #[test]
+    fn tidy_removes_the_files_recall_kept_and_nothing_else() {
+        let home = tempfile::tempdir().unwrap();
+        let session = home.path().join("s1");
+        fs::create_dir_all(&session).unwrap();
+        let old = ["terms.cgs", "terms.tmp", "summary.txt", "entries.vec"];
+        let kept = ["board.jsonl", "notes.txt", "records", "terms.cgs.bak"];
+        for name in old.iter().chain(&kept) {
+            fs::write(session.join(name), "x").unwrap();
+        }
+        tidy(home.path());
+        for name in old {
+            assert!(!session.join(name).exists(), "{name} stays");
+        }
+        for name in kept {
+            assert!(session.join(name).exists(), "{name} went");
+        }
     }
 }

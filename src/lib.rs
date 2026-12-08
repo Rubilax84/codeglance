@@ -13,11 +13,11 @@
 //! every chunk, and `search` ranks chunks by both; `similar` lists the
 //! code closest to what a change adds, for a reviewer to catch a second
 //! implementation, and `review` where each definition a change touched is
-//! used and tested. `transcript` reads a Claude Code session's history and
-//! `recall` searches it, so a compaction loses nothing, and `stats` counts
+//! used and tested. `transcript` reads a Claude Code session's history,
+//! `sessions` finds where sessions keep their files, and `stats` counts
 //! how its lookups were made; `hook` answers
-//! Claude Code's hooks: the outline instead of a long file read whole,
-//! after a compaction the entries the work in flight needs, and the news of
+//! Claude Code's hooks: the outline instead of a long file read whole
+//! and the news of
 //! the `board`, which every agent in one repository shares whatever its
 //! tool: who is here, what each claimed and the notes they leave.
 
@@ -38,13 +38,13 @@ pub mod neighbours;
 pub mod nx;
 pub mod outline;
 pub mod outlines;
-pub mod recall;
 pub mod render;
 pub mod repo;
 pub mod review;
 pub mod scope;
 pub mod search;
 pub mod server;
+pub mod sessions;
 pub mod shell;
 pub mod similar;
 pub mod stats;

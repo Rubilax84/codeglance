@@ -6,10 +6,10 @@ use codeglance::embed::Embedder;
 use codeglance::embed::{self, ModelLocation, SETUP};
 use codeglance::hook;
 use codeglance::lexical::DiskTerms;
-use codeglance::recall::{self, Recall};
 use codeglance::repo::{ONE_REPOSITORY, Root};
 use codeglance::review::Review;
 use codeglance::search::Search;
+use codeglance::sessions;
 use codeglance::similar::{Changes, Similar};
 use codeglance::vectors::DiskVectors;
 use codeglance::{server, tools::Tools};
@@ -107,7 +107,7 @@ enum Command {
         #[arg(
             long,
             value_name = "COUNT",
-            default_value_t = recall::LATEST_SESSIONS,
+            default_value_t = sessions::LATEST_SESSIONS,
             conflicts_with = "config_dir",
             value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
         )]
@@ -167,42 +167,8 @@ enum Command {
     /// Claude Code and Codex hooks (the event on stdin): PreToolUse refuses
     /// reading a long source file whole, pointing to its outline; the board
     /// comes to the session, with word of others' claims on a file it
-    /// changed; after a compaction the entries the work in flight needs.
+    /// changed.
     Hook,
-    /// Search Claude Code session transcripts for what a compaction left
-    /// out of the context, or an earlier session did: a command, a path, a
-    /// number, a decision. Without --transcript, the latest sessions of the
-    /// project in the current directory ($CLAUDE_CONFIG_DIR, else ~/.claude).
-    Recall {
-        /// What you are looking for, in words or by a name it contains.
-        #[arg(required_unless_present = "show")]
-        query: Option<String>,
-        /// One session's transcript (a .jsonl under <config>/projects/).
-        #[arg(long, value_name = "JSONL")]
-        transcript: Option<PathBuf>,
-        /// Print these entries of the --transcript whole instead of searching.
-        #[arg(
-            long,
-            value_name = "NUMBER",
-            num_args = 1..,
-            conflicts_with = "query",
-            requires = "transcript"
-        )]
-        show: Vec<usize>,
-        /// Without --transcript: how many of the project's latest sessions are
-        /// read whatever the time; older ones never indexed are read while time lasts.
-        #[arg(
-            long,
-            value_name = "COUNT",
-            default_value_t = recall::LATEST_SESSIONS,
-            conflicts_with = "transcript",
-            value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
-        )]
-        sessions: usize,
-        /// How many entries to list.
-        #[arg(long, default_value_t = recall::TOP)]
-        limit: usize,
-    },
 }
 
 /// How many latest days `stats --config-dir` counts when not told.
@@ -211,10 +177,6 @@ const SECONDS_A_DAY: u64 = 24 * 60 * 60;
 
 /// The name the command line writes on the board under when none is given.
 const CLI_SEAT: &str = "cli";
-
-/// How long one recall from the command line may read sessions it never
-/// indexed; the rest wait for the next one.
-const RECALL_BUDGET: Duration = Duration::from_secs(10);
 
 /// The model goes under the home directory, in the folder it is looked for.
 const HOME_ENV: &str = "HOME";
@@ -227,20 +189,6 @@ fn main() {
             Ok(())
         }
         Command::Model => model(),
-        Command::Recall {
-            query,
-            transcript,
-            show,
-            sessions,
-            limit,
-        } => recall(
-            &cli,
-            query.as_deref(),
-            transcript.as_deref(),
-            show,
-            *sessions,
-            *limit,
-        ),
         Command::Stats {
             sessions,
             config_dir,
@@ -298,35 +246,6 @@ fn hook() {
     }
 }
 
-fn recall(
-    cli: &Cli,
-    query: Option<&str>,
-    transcript: Option<&std::path::Path>,
-    show: &[usize],
-    sessions: usize,
-    limit: usize,
-) -> Result<()> {
-    eprintln!(
-        "codeglance recall moves to envai recall in the next release \
-         (brew install rubilax84/tap/envai)."
-    );
-    let recall = Recall::standard();
-    let answer = match (query, transcript) {
-        (Some(query), Some(transcript)) => recall.search(transcript, query, limit)?,
-        (None, Some(transcript)) => recall.show(transcript, show)?,
-        (Some(query), None) => recall.search_project(
-            &latest_sessions(cli, usize::MAX)?,
-            sessions,
-            query,
-            limit,
-            RECALL_BUDGET,
-        )?,
-        (None, None) => unreachable!("clap asks for a query or --show with --transcript"),
-    };
-    println!("{answer}");
-    Ok(())
-}
-
 /// The latest `sessions` of the project, or with `config_dir` every
 /// session written there in the latest `days`; as text, or as JSON.
 fn stats(
@@ -342,7 +261,7 @@ fn stats(
             let since = SystemTime::now()
                 .checked_sub(window)
                 .unwrap_or(SystemTime::UNIX_EPOCH);
-            recall::project::transcripts_since(config, since)?
+            sessions::project::transcripts_since(config, since)?
         }
         None => latest_sessions(cli, sessions)?,
     };
@@ -357,12 +276,12 @@ fn stats(
 /// The latest transcripts of the project `--repo` names, or the current
 /// directory is in.
 fn latest_sessions(cli: &Cli, sessions: usize) -> Result<Vec<PathBuf>> {
-    let config = recall::project::config_dir().context(NO_CONFIG)?;
+    let config = sessions::project::config_dir().context(NO_CONFIG)?;
     let dir = match &cli.repo {
         Some(dir) => dir.clone(),
         None => std::env::current_dir()?,
     };
-    recall::project::latest_transcripts(&config, &dir, sessions)
+    sessions::project::latest_transcripts(&config, &dir, sessions)
 }
 
 /// Neither `$CLAUDE_CONFIG_DIR` nor `$HOME` is set.
@@ -376,8 +295,8 @@ fn run(cli: Cli) -> Result<()> {
     };
     // A server lives as long as its session, and a session that never
     // compacts would otherwise never tidy the sessions' folders.
-    if let (Command::Serve, Some(sessions)) = (&cli.command, recall::sessions_dir()) {
-        recall::tidy(&sessions);
+    if let (Command::Serve, Some(sessions)) = (&cli.command, sessions::sessions_dir()) {
+        sessions::tidy(&sessions);
     }
     let root = match (Root::find(&start), &cli.command) {
         (Ok(root), _) => root,
@@ -406,7 +325,7 @@ fn run(cli: Cli) -> Result<()> {
                 review,
             ));
         }
-        Command::Hook | Command::Model | Command::Recall { .. } | Command::Stats { .. } => {
+        Command::Hook | Command::Model | Command::Stats { .. } => {
             unreachable!("main runs these before looking for a repository")
         }
         Command::Projects => Tools::standard(&root).list_projects()?,
