@@ -219,7 +219,7 @@ one, a count or a list of files such as `-c` or `-L`, a pipe to `wc`,
 `xargs` or another grep) or a `cd` it cannot follow before it, and the
 grep runs. So does a grep it cannot answer in full: a name defined nowhere
 it outlines, a path outside a repository, one git ignores or not there,
-or a file in a language it does not outline (Python, Swift, Go; SQL for a
+or a file in a language it does not outline (Python, Swift, Kotlin; SQL for a
 function or a type) that holds the name - such files that never mention
 it do not count, up to 256 files and 16 MiB of them read. A grep for the bare
 name, every use, is never judged. Each judged grep costs one
@@ -416,8 +416,13 @@ code only, search does not embed documents, and the read hook lets a long
 document be read whole.
 
 Languages: TypeScript (`.ts .mts .cts`, `.tsx`), JavaScript
-(`.js .mjs .cjs .jsx`), Rust (`.rs`), Python (`.py .pyi`) and Go (`.go`),
-through tree-sitter, and Markdown.
+(`.js .mjs .cjs .jsx`), Rust (`.rs`), Python (`.py .pyi`), Go (`.go`) and Java (`.java`),
+through tree-sitter, the script blocks of Vue (`.vue`), Svelte (`.svelte`)
+and Astro (`.astro`, with its frontmatter), and Markdown. In Java a record is
+a class, an annotation type an interface, a `static final` field a constant
+and `public` is `export`. A script block is read as TypeScript with
+`lang="ts"` (always in Astro), otherwise as JavaScript; a `</script` inside
+a string ends its block early.
 Every other file shows its line count. In Rust an `impl` is named by its
 type (`impl Cart`, `impl Display for Cart`), its methods under it, so
 `read_symbol Cart.fmt` finds a method in either; an inline `mod` holds its
@@ -457,7 +462,7 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   `tokenizer.json` beside it or `--tokenizer <file>`. Without a model the
   server does not list `search_code` at all; on other systems it builds
   and runs without it.
-- **What is embedded:** every TypeScript, JavaScript, Rust, Python and Go file git knows, cut
+- **What is embedded:** every TypeScript, JavaScript, Rust, Python, Go, Java, Vue, Svelte and Astro file git knows, cut
   along its outline: one chunk per top-level function, type and const, a
   class as its header plus one chunk per method (with the class line for
   context), a file without declarations as one chunk. Each chunk starts at

@@ -1,6 +1,91 @@
 {
-  "version": "outliners-2",
+  "version": "outliners-3",
   "outlines": {
+    "Sample.java": {
+      "parsed_as": "java",
+      "lines": 13,
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "Cart",
+          "exported": true,
+          "decorator": "@Entity",
+          "start_line": 3,
+          "end_line": 12,
+          "name_line": 4,
+          "children": [
+            {
+              "kind": "const",
+              "name": "LIMIT",
+              "exported": true,
+              "decorator": null,
+              "start_line": 5,
+              "end_line": 5,
+              "children": []
+            },
+            {
+              "kind": "constructor",
+              "name": "Cart",
+              "exported": true,
+              "decorator": null,
+              "start_line": 7,
+              "end_line": 7,
+              "children": []
+            },
+            {
+              "kind": "method",
+              "name": "total",
+              "exported": true,
+              "decorator": "@Override",
+              "start_line": 8,
+              "end_line": 9,
+              "name_line": 9,
+              "children": []
+            },
+            {
+              "kind": "enum",
+              "name": "Color",
+              "exported": false,
+              "decorator": null,
+              "start_line": 10,
+              "end_line": 10,
+              "children": []
+            },
+            {
+              "kind": "class",
+              "name": "Point",
+              "exported": false,
+              "decorator": null,
+              "start_line": 11,
+              "end_line": 11,
+              "children": [],
+              "fields": 1
+            }
+          ],
+          "fields": 1,
+          "deps": 1
+        },
+        {
+          "kind": "interface",
+          "name": "Priced",
+          "exported": false,
+          "decorator": null,
+          "start_line": 13,
+          "end_line": 13,
+          "children": [
+            {
+              "kind": "method",
+              "name": "price",
+              "exported": true,
+              "decorator": null,
+              "start_line": 13,
+              "end_line": 13,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
     "bundle.ts": {
       "parsed_as": "large",
       "lines": 55189,
@@ -15,6 +100,30 @@
       "parsed_as": "text",
       "lines": 3,
       "symbols": []
+    },
+    "sample.astro": {
+      "parsed_as": "astro",
+      "lines": 7,
+      "symbols": [
+        {
+          "kind": "interface",
+          "name": "Props",
+          "exported": false,
+          "decorator": null,
+          "start_line": 2,
+          "end_line": 2,
+          "children": []
+        },
+        {
+          "kind": "function",
+          "name": "track",
+          "exported": false,
+          "decorator": null,
+          "start_line": 6,
+          "end_line": 6,
+          "children": []
+        }
+      ]
     },
     "sample.go": {
       "parsed_as": "go",
@@ -477,6 +586,21 @@
         }
       ]
     },
+    "sample.svelte": {
+      "parsed_as": "svelte",
+      "lines": 4,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "total",
+          "exported": true,
+          "decorator": null,
+          "start_line": 3,
+          "end_line": 3,
+          "children": []
+        }
+      ]
+    },
     "sample.ts": {
       "parsed_as": "typescript",
       "lines": 21,
@@ -652,6 +776,21 @@
               "children": []
             }
           ]
+        }
+      ]
+    },
+    "sample.vue": {
+      "parsed_as": "vue",
+      "lines": 4,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "total",
+          "exported": true,
+          "decorator": null,
+          "start_line": 3,
+          "end_line": 3,
+          "children": []
         }
       ]
     }

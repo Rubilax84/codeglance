@@ -26,6 +26,7 @@ half = "2.7.1"
 tree-sitter-rust = "0.24.2"
 tree-sitter-python = "0.25.0"
 tree-sitter-go = "0.25.0"
+tree-sitter-java = "0.23.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
