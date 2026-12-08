@@ -104,7 +104,8 @@ fn assign_aliases(repo: &Repo, projects: &mut [Project]) {
     }
 }
 
-fn read_paths(repo: &Repo) -> Option<BTreeMap<String, Vec<String>>> {
+/// The `paths` of `tsconfig.base.json`: an alias and the files it stands for.
+pub(crate) fn read_paths(repo: &Repo) -> Option<BTreeMap<String, Vec<String>>> {
     let text = String::from_utf8(repo.read(TSCONFIG_BASE).ok()?).ok()?;
     let parsed: Tsconfig = serde_json::from_str(&jsonc::to_json(&text)).ok()?;
     Some(parsed.compiler_options?.paths)

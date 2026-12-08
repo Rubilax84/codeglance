@@ -30,6 +30,9 @@ impl Outliner for Rust {
         };
         Ok(walker.items(tree.root_node(), Within::Module))
     }
+    fn grammar(&self) -> Option<Language> {
+        Some(Language::new(tree_sitter_rust::LANGUAGE))
+    }
 }
 
 /// What a list of items belongs to: in an `impl` or a `trait` a function

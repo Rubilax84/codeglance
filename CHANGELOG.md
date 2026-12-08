@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`review` lists only uses in code, confirmed ones first.** A name in a
+  comment, string, import, object key or local binding, in a file with its
+  own symbol of the name, or a method without its type (`Arc::new`) is no
+  longer a use; uses in the defining or an importing file are `used`, the
+  rest `used by name`. The parsed regions are cached per blob (`regions-v1`).
 - **A refused whole read of a long file can be made again.** The read guard still
   refuses first, with the outline, but the same call made again right after
   runs (`read-refused`, one `Hatch` like the diff and reread guards); a third

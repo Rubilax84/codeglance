@@ -1,5 +1,7 @@
 mod support;
 
+use codeglance::outline::Outliners;
+use codeglance::regions::{CodeRegions, MemoryRegions};
 use codeglance::repo::SingleRoot;
 use codeglance::review::{Review, Row};
 use std::sync::Arc;
@@ -15,13 +17,15 @@ fn counted(repo: &TempRepo) -> (Review, Arc<AtomicUsize>) {
     let review = Review::new(
         Box::new(SingleRoot::new(repo.root().to_path_buf())),
         counting_outlines(&parses),
+        CodeRegions::new(Box::<MemoryRegions>::default(), Outliners::code()),
     );
     (review, parses)
 }
 
-/// `name: used [path:line within]; tests [path:line]`, one line a row.
+/// `name: used [path:line within | by name]; tests [path:line]`, one
+/// line a row: the uses, then after `|` the places that only spell it.
 fn summary(rows: &[Row]) -> Vec<String> {
-    let at = |places: &[codeglance::review::Place]| {
+    let list = |places: &[codeglance::review::Place]| {
         places
             .iter()
             .map(|p| match &p.within {
@@ -30,6 +34,10 @@ fn summary(rows: &[Row]) -> Vec<String> {
             })
             .collect::<Vec<_>>()
             .join(", ")
+    };
+    let at = |uses: &codeglance::review::Uses| match uses.by_name.is_empty() {
+        true => list(&uses.confirmed),
+        false => format!("{} | {}", list(&uses.confirmed), list(&uses.by_name)),
     };
     rows.iter()
         .map(|row| {
@@ -89,10 +97,11 @@ fn a_changed_function_is_listed_with_its_uses_and_its_tests_apart() {
     assert_eq!(
         summary(&rows),
         [
-            "saveOrder: used [src/again.ts:2 again, src/cart.ts:5 Cart.checkout, src/cart.ts:8]; tests [src/orders.spec.ts:2]"
+            "saveOrder: used [src/cart.ts:5 Cart.checkout, src/cart.ts:8 | src/again.ts:2 again]; tests [src/orders.spec.ts:2]"
         ],
         "neither its own lines, the import, the comment nor saveOrders is a use; \
-         other() was not touched; a line naming it twice is one place"
+         other() was not touched; a line naming it twice is one place; \
+         again.ts imports nothing, so it only spells the name"
     );
     assert_eq!(
         support::count(&parses),
@@ -106,7 +115,7 @@ fn a_changed_function_is_listed_with_its_uses_and_its_tests_apart() {
     let rows = review.rows("HEAD").unwrap();
     let own = rows[0]
         .used
-        .iter()
+        .places()
         .find(|place| place.path == "src/orders.ts");
     assert_eq!(
         own.and_then(|place| place.within.as_deref()),
@@ -207,7 +216,7 @@ fn a_generated_file_past_the_parse_limit_is_not_searched() {
     );
     let rows = review(&repo).rows("HEAD").unwrap();
     assert!(
-        rows[0].used.iter().all(|place| place.path != "dist.js"),
+        rows[0].used.places().all(|place| place.path != "dist.js"),
         "{:?}",
         rows[0].used
     );
@@ -221,7 +230,10 @@ fn the_map_groups_each_file_once_and_counts_what_it_does_not_list() {
         "export function pick() {}\nexport function lone() {}\n",
     );
     for n in 0..7 {
-        repo.write(&format!("use{n}.ts"), "pick();\npick();\n");
+        repo.write(
+            &format!("use{n}.ts"),
+            "import { pick } from './lib';\npick();\npick();\n",
+        );
     }
     repo.write("one.ts", "lone();\n").commit();
     repo.write(
@@ -232,12 +244,14 @@ fn the_map_groups_each_file_once_and_counts_what_it_does_not_list() {
         review(&repo).review("HEAD").unwrap(),
         "lib.ts\n  \
            1-1  function  pick\n    \
-             used   14 in 7 files: use0.ts:1, 2; use1.ts:1, 2; use2.ts:1, 2; use3.ts:1, 2; use4.ts:1, 2; … 2 more files\n    \
+             used   14 in 7 files: use0.ts:2, 3; use1.ts:2, 3; use2.ts:2, 3; use3.ts:2, 3; use4.ts:2, 3; … 2 more files\n    \
              tests  none names it\n  \
            2-2  function  lone\n    \
-             used   1: one.ts:1\n    \
+             used   none through an import\n    \
+             used by name  1: one.ts:1\n    \
              tests  none names it\n\
-         Uses are found by name: a method shares it with the methods of that name in other classes. \
+         Uses are names in code, not in comments or strings: \"used\" in its own file or one importing it, \
+         \"by name\" with no import of it, maybe another symbol or an injected use. \
          Second implementations: codeglance similar --diff HEAD"
     );
 }
@@ -250,11 +264,13 @@ fn past_the_most_listed_the_rest_is_counted_and_uses_in_one_file_need_no_count_o
     let many: String = (0..ROWS_MAX + 2)
         .map(|n| format!("export function f{n:03}() {{}}\n"))
         .collect();
-    repo.write("many.ts", &many)
-        .write("calls.ts", "f000();\nf000();\n");
+    repo.write("many.ts", &many).write(
+        "calls.ts",
+        "import { f000 } from './many';\nf000();\nf000();\n",
+    );
     let text = review(&repo).review("HEAD").unwrap();
     assert!(
-        text.contains("  1-1  function  f000\n    used   2: calls.ts:1, 2\n"),
+        text.contains("  1-1  function  f000\n    used   2: calls.ts:2, 3\n"),
         "{text}"
     );
     assert_eq!(text.matches("  function  f").count(), ROWS_MAX);
@@ -323,24 +339,24 @@ fn of_one_file_at_most_a_few_lines_are_listed_and_a_symbol_is_named_once_a_run()
     let calls: String = (0..LINES_SHOWN + 2).map(|_| "  pick();\n").collect();
     repo.write(
         "use.ts",
-        &format!("function a() {{\n{calls}}}\nfunction b() {{\n  pick();\n}}\n"),
+        &format!("import {{ pick }} from './lib';\nfunction a() {{\n{calls}}}\nfunction b() {{\n  pick();\n}}\n"),
     )
     .commit();
     repo.write("lib.ts", "export function pick() { return 1; }\n");
     let text = review(&repo).review("HEAD").unwrap();
     assert!(
-        text.contains("    used   8: use.ts:2 a, 3, 4, 5, 6, … 3 more\n"),
+        text.contains("    used   8: use.ts:3 a, 4, 5, 6, 7, … 3 more\n"),
         "{text}"
     );
     repo.write(
         "use.ts",
-        "function a() {\n  pick();\n}\nfunction b() {\n  pick();\n}\nfunction c() {\n  pick();\n}\n",
+        "import { pick } from './lib';\nfunction a() {\n  pick();\n}\nfunction b() {\n  pick();\n}\nfunction c() {\n  pick();\n}\n",
     )
     .commit();
     repo.write("lib.ts", "export function pick() { return 2; }\n");
     let text = review(&repo).review("HEAD").unwrap();
     assert!(
-        text.contains("    used   3: use.ts:2 a, 5 b, 8 c\n"),
+        text.contains("    used   3: use.ts:3 a, 6 b, 9 c\n"),
         "{text}"
     );
 }

@@ -25,6 +25,9 @@ impl Outliner for Go {
         };
         Ok(walker.declarations(tree.root_node()))
     }
+    fn grammar(&self) -> Option<Language> {
+        Some(Language::new(tree_sitter_go::LANGUAGE))
+    }
 }
 
 struct Walker<'a> {

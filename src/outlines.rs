@@ -144,7 +144,7 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
 /// The cache folder ignores all it holds, so files git knows there were
 /// committed (or the ignore taken away): outlines the repository may have
 /// chosen. Such a cache is neither read nor written.
-fn commits_a_cache(repo: &Repo) -> bool {
+pub(crate) fn commits_a_cache(repo: &Repo) -> bool {
     repo.files_under(CACHE_DIR).next().is_some()
 }
 

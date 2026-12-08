@@ -3,7 +3,7 @@
 //! tested, each file of those once with its lines.
 
 use super::limits::breaches;
-use super::{Place, Row, Shape};
+use super::{Place, Row, Shape, Uses};
 use std::collections::BTreeMap;
 
 /// At most this many definitions are listed: a change past it is better
@@ -15,8 +15,12 @@ pub const FILES_SHOWN: usize = 5;
 pub const LINES_SHOWN: usize = 5;
 const INDENT: &str = "  ";
 const GROWN: &str = "Types it grows, whole: read every part before a SOLID verdict";
-const NOTE: &str = "Uses are found by name: a method shares it with the methods of that name \
-in other classes. Second implementations: codeglance similar --diff";
+const NOTE: &str = "Uses are names in code, not in comments or strings: \"used\" in its own file \
+or one importing it, \"by name\" with no import of it, maybe another symbol or an injected use. \
+Second implementations: codeglance similar --diff";
+/// What a list says when only names were found.
+const NONE_CONFIRMED: &str = "none through an import";
+const BY_NAME: &str = "by name";
 
 pub fn review(rows: &[Row], shapes: &[Shape], reference: &str) -> String {
     if rows.is_empty() {
@@ -40,8 +44,8 @@ pub fn review(rows: &[Row], shapes: &[Shape], reference: &str) -> String {
             d.end_line,
             d.kind.label()
         ));
-        lines.push(places("used ", &row.used, "nowhere else"));
-        lines.push(places("tests", &row.tests, "none names it"));
+        lines.extend(uses("used ", &row.used, "nowhere else"));
+        lines.extend(uses("tests", &row.tests, "none names it"));
     }
     if rows.len() > ROWS_MAX {
         lines.push(format!(
@@ -123,6 +127,20 @@ fn parts(shape: &Shape) -> String {
         shown.push(format!("… {} more files", files - FILES_SHOWN));
     }
     shown.join("; ")
+}
+
+/// The uses, then the places that only spell the name under a label of
+/// their own; `none` when there is neither.
+fn uses(label: &str, uses: &Uses, none: &str) -> Vec<String> {
+    let mut lines = vec![match uses.by_name.is_empty() {
+        true => places(label, &uses.confirmed, none),
+        false => places(label, &uses.confirmed, NONE_CONFIRMED),
+    }];
+    if !uses.by_name.is_empty() {
+        let label = format!("{} {BY_NAME}", label.trim_end());
+        lines.push(places(&label, &uses.by_name, none));
+    }
+    lines
 }
 
 /// `used  3 in 2 files: a.ts:4 Cart.add, 9; b.ts:2`, or what none means.

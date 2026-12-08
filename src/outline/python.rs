@@ -25,6 +25,9 @@ impl Outliner for Python {
         };
         Ok(walker.block(tree.root_node(), Within::Module))
     }
+    fn grammar(&self) -> Option<Language> {
+        Some(Language::new(tree_sitter_python::LANGUAGE))
+    }
 }
 
 /// Inside a class, `def` is a method; inside a function, nothing is walked.

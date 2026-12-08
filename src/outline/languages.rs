@@ -24,6 +24,9 @@ impl Outliner for TypeScript {
             source,
         )
     }
+    fn grammar(&self) -> Option<Language> {
+        Some(Language::new(tree_sitter_typescript::LANGUAGE_TYPESCRIPT))
+    }
 }
 
 impl Outliner for Tsx {
@@ -36,6 +39,9 @@ impl Outliner for Tsx {
     fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
         syntax::symbols(&Language::new(tree_sitter_typescript::LANGUAGE_TSX), source)
     }
+    fn grammar(&self) -> Option<Language> {
+        Some(Language::new(tree_sitter_typescript::LANGUAGE_TSX))
+    }
 }
 
 impl Outliner for JavaScript {
@@ -47,5 +53,8 @@ impl Outliner for JavaScript {
     }
     fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
         syntax::symbols(&Language::new(tree_sitter_javascript::LANGUAGE), source)
+    }
+    fn grammar(&self) -> Option<Language> {
+        Some(Language::new(tree_sitter_javascript::LANGUAGE))
     }
 }

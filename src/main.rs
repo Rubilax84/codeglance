@@ -6,6 +6,7 @@ use codeglance::embed::Embedder;
 use codeglance::embed::{self, ModelLocation, SETUP};
 use codeglance::hook;
 use codeglance::lexical::DiskTerms;
+use codeglance::regions::DiskRegions;
 use codeglance::repo::{ONE_REPOSITORY, Root};
 use codeglance::review::Review;
 use codeglance::search::Search;
@@ -315,6 +316,7 @@ fn run(cli: Cli) -> Result<()> {
             FileCache::new(root.dir()).prune(PRUNE_AGE);
             DiskVectors::new(root.dir()).prune(PRUNE_AGE);
             DiskTerms::new(root.dir()).prune(PRUNE_AGE);
+            DiskRegions::new(root.dir()).prune(PRUNE_AGE);
             let review = root
                 .repository()
                 .map(|repository| Review::standard(repository.to_path_buf()));

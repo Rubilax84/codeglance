@@ -38,6 +38,7 @@ pub mod neighbours;
 pub mod nx;
 pub mod outline;
 pub mod outlines;
+pub mod regions;
 pub mod render;
 pub mod repo;
 pub mod review;
