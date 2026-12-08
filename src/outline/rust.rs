@@ -7,6 +7,7 @@
 
 use super::syntax::{clip_decorator, joined, named_children, parse, text};
 use super::{Outliner, Symbol, SymbolKind, extension};
+use crate::nesting::Depth;
 use anyhow::Result;
 use tree_sitter::{Language, Node};
 
@@ -28,7 +29,7 @@ impl Outliner for Rust {
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(walker.items(tree.root_node(), Within::Module))
+        Ok(walker.items(tree.root_node(), Within::Module, Depth::top()))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_rust::LANGUAGE))
@@ -50,7 +51,7 @@ struct Walker<'a> {
 impl Walker<'_> {
     /// The items of `list`, each with the attributes right above it; a
     /// comment between them keeps them together.
-    fn items(&self, list: Node, within: Within) -> Vec<Symbol> {
+    fn items(&self, list: Node, within: Within, depth: Depth) -> Vec<Symbol> {
         let mut items = Vec::new();
         let mut attributes = Vec::new();
         for node in named_children(list) {
@@ -58,7 +59,7 @@ impl Walker<'_> {
                 "attribute_item" => attributes.push(node),
                 "line_comment" | "block_comment" => {}
                 _ => {
-                    items.extend(self.item(node, within, &attributes));
+                    items.extend(self.item(node, within, &attributes, depth));
                     attributes.clear();
                 }
             }
@@ -66,7 +67,13 @@ impl Walker<'_> {
         items
     }
 
-    fn item(&self, node: Node, within: Within, attributes: &[Node]) -> Option<Symbol> {
+    fn item(
+        &self,
+        node: Node,
+        within: Within,
+        attributes: &[Node],
+        depth: Depth,
+    ) -> Option<Symbol> {
         let kind = match node.kind() {
             "function_item" | "function_signature_item" => match within {
                 Within::Type => SymbolKind::Method,
@@ -84,10 +91,16 @@ impl Walker<'_> {
             _ => return None,
         };
         let body = node.child_by_field_name("body");
+        let deeper = depth.deeper();
         let children = match kind {
-            SymbolKind::Impl | SymbolKind::Trait => body.map(|b| self.items(b, Within::Type)),
+            SymbolKind::Impl | SymbolKind::Trait => body
+                .zip(deeper)
+                .map(|(b, d)| self.items(b, Within::Type, d)),
             // `mod cart;` is only where the file `cart.rs` comes in.
-            SymbolKind::Module => Some(self.items(body?, Within::Module)),
+            SymbolKind::Module => {
+                let body = body?;
+                deeper.map(|d| self.items(body, Within::Module, d))
+            }
             _ => None,
         };
         let name = match kind {

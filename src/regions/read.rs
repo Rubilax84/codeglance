@@ -3,6 +3,7 @@
 
 use super::names::{bindings, key};
 use super::{Regions, Source};
+use crate::nesting::{Depth, MOST_SYNTAX_NESTED};
 use tree_sitter::{Language, Node, Parser};
 
 /// Comments in every grammar here have `comment` in their kind.
@@ -59,7 +60,7 @@ pub fn read(grammar: &Language, source: &str) -> Regions {
         regions: Regions::default(),
     };
     if let Some(tree) = tree {
-        walker.node(tree.root_node());
+        walker.node(tree.root_node(), Depth::within(MOST_SYNTAX_NESTED));
     }
     walker.regions
 }
@@ -70,7 +71,11 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
-    fn node(&mut self, node: Node) {
+    /// `node` at `depth`; what is nested past the limit is left unread.
+    fn node(&mut self, node: Node, depth: Depth) {
+        let Some(deeper) = depth.deeper() else {
+            return;
+        };
         let kind = node.kind();
         if kind.contains(COMMENT) {
             self.regions.prose.push(node.byte_range());
@@ -78,7 +83,7 @@ impl Walker<'_> {
         }
         if PROSE_KINDS.contains(&kind) {
             let mut from = node.start_byte();
-            self.prose(node, &mut from);
+            self.prose(node, &mut from, deeper);
             if is_format_string(node) {
                 for name in captured(self.text(node)) {
                     let start = node.start_byte() + name.start;
@@ -100,22 +105,25 @@ impl Walker<'_> {
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         for child in children {
-            self.node(child);
+            self.node(child, deeper);
         }
     }
 
     /// The text of a string from `from` on, cut around the code inside it,
     /// which is walked as code.
-    fn prose(&mut self, node: Node, from: &mut usize) {
+    fn prose(&mut self, node: Node, from: &mut usize, depth: Depth) {
+        let Some(deeper) = depth.deeper() else {
+            return;
+        };
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         for child in children {
             if CODE_IN_PROSE.contains(&child.kind()) {
                 self.push_prose(*from, child.start_byte());
-                self.node(child);
+                self.node(child, deeper);
                 *from = child.end_byte();
             } else if child.child_count() > 0 {
-                self.prose(child, from);
+                self.prose(child, from, deeper);
             }
         }
     }
@@ -332,5 +340,58 @@ mod tests {
         let prose: Vec<usize> = (0..10).filter(|at| regions.is_prose(*at)).collect();
         assert_eq!(prose, [2, 3, 8]);
         assert!(regions.is_import(0) && !regions.is_import(1));
+    }
+
+    /// Far past `MOST_SYNTAX_NESTED`, and deep enough to end a test
+    /// thread's stack with no limit.
+    const FAR_TOO_DEEP: usize = 20_000;
+
+    /// A tree nested far past the limit is read down to it, never past the
+    /// stack: in code, and in code inside a string inside code.
+    #[test]
+    fn a_tree_nested_past_the_limit_is_read_down_to_it() {
+        let deep = |open: &str, inner: &str, close: &str| {
+            format!(
+                "// kept\nconst x = {}{inner}{};\n",
+                open.repeat(FAR_TOO_DEEP),
+                close.repeat(FAR_TOO_DEEP)
+            )
+        };
+        for source in [deep("(", "1", ")"), deep("`${", "1", "}`")] {
+            let (prose, _, _) = regions("a.ts", &source);
+            assert_eq!(prose.first().map(String::as_str), Some("// kept"));
+        }
+        let shallow = format!("const x = {}'deep'{};", "(".repeat(200), ")".repeat(200));
+        let (prose, _, _) = regions("a.ts", &shallow);
+        assert_eq!(prose, ["'deep'"], "real nesting is read whole");
+    }
+
+    /// A string's own walk stops at the limit too, whoever started it.
+    #[test]
+    fn a_string_reached_at_the_limit_is_left_unread() {
+        let source = "const x = `a${b}`;";
+        let grammar = Outliners::code().grammar("a.ts").unwrap();
+        let mut parser = Parser::new();
+        parser.set_language(&grammar).unwrap();
+        let tree = parser.parse(source, None).unwrap();
+        let at = source.find('`').unwrap();
+        let mut string = tree.root_node().descendant_for_byte_range(at, at).unwrap();
+        while string.kind() != "template_string" {
+            string = string.parent().unwrap();
+        }
+        let prose = |depth: Depth| {
+            let mut walker = Walker {
+                source: source.as_bytes(),
+                regions: Regions::default(),
+            };
+            walker.prose(string, &mut string.start_byte(), depth);
+            walker.regions.prose
+        };
+        let kept: Vec<&str> = prose(Depth::within(MOST_SYNTAX_NESTED))
+            .into_iter()
+            .map(|range| &source[range])
+            .collect();
+        assert_eq!(kept, ["`a"]);
+        assert!(prose(Depth::within(0)).is_empty());
     }
 }

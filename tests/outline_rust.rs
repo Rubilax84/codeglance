@@ -214,3 +214,18 @@ fn a_struct_counts_its_named_fields() {
     let outline = Rust.outline(source).unwrap();
     assert!(outline.iter().all(|s| s.deps == 0));
 }
+
+/// Nesting far past `MOST_NESTED` is outlined down to it, and the walk
+/// never runs out of stack.
+#[test]
+fn nesting_past_the_limit_is_outlined_down_to_it() {
+    use codeglance::nesting::MOST_NESTED;
+    let levels =
+        |n: usize| support::depth(&Rust.outline(&support::nested("mod a { ", "}", n)).unwrap());
+    assert_eq!(
+        levels(MOST_NESTED + 1),
+        MOST_NESTED + 1,
+        "all of it, up to the limit"
+    );
+    assert_eq!(levels(support::FAR_TOO_DEEP), MOST_NESTED + 1);
+}

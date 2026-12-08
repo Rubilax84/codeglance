@@ -7,6 +7,7 @@
 
 use super::syntax::{decorator_name, joined, named_children, node_symbol, parse, text};
 use super::{Outliner, Symbol, SymbolKind, extension};
+use crate::nesting::Depth;
 use anyhow::Result;
 use tree_sitter::{Language, Node};
 
@@ -48,7 +49,7 @@ impl Outliner for Java {
             source: source.as_bytes(),
         };
         Ok(named_children(tree.root_node())
-            .filter_map(|node| walker.type_declaration(node, false))
+            .filter_map(|node| walker.type_declaration(node, false, Depth::top()))
             .collect())
     }
     fn grammar(&self) -> Option<Language> {
@@ -71,7 +72,7 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
-    fn type_declaration(&self, node: Node, in_interface: bool) -> Option<Symbol> {
+    fn type_declaration(&self, node: Node, in_interface: bool, depth: Depth) -> Option<Symbol> {
         let (kind, is_interface) = match node.kind() {
             "class_declaration" | "record_declaration" => (SymbolKind::Class, false),
             "enum_declaration" => (SymbolKind::Enum, false),
@@ -83,7 +84,7 @@ impl Walker<'_> {
         let mut symbol = self.symbol(kind, node, node.child_by_field_name("name")?, in_interface);
         let mut kept = Kept::default();
         if let Some(body) = node.child_by_field_name("body") {
-            kept = self.members(body, is_interface, &mut symbol.children);
+            kept = self.members(body, is_interface, &mut symbol.children, depth);
         }
         if let Some(components) = node.child_by_field_name("parameters") {
             kept.fields += named_children(components).count();
@@ -93,7 +94,9 @@ impl Walker<'_> {
         Some(symbol)
     }
 
-    fn members(&self, body: Node, in_interface: bool, out: &mut Vec<Symbol>) -> Kept {
+    /// The members of a type at `depth`; a type nested in it past
+    /// `MOST_NESTED` is left out.
+    fn members(&self, body: Node, in_interface: bool, out: &mut Vec<Symbol>, depth: Depth) -> Kept {
         let mut kept = Kept::default();
         for member in member_nodes(body) {
             match member.kind() {
@@ -110,7 +113,11 @@ impl Walker<'_> {
                 "field_declaration" | "constant_declaration" => {
                     self.fields(member, in_interface, out, &mut kept);
                 }
-                _ => out.extend(self.type_declaration(member, in_interface)),
+                _ => out.extend(
+                    depth
+                        .deeper()
+                        .and_then(|d| self.type_declaration(member, in_interface, d)),
+                ),
             }
         }
         kept

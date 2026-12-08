@@ -135,6 +135,24 @@ pub fn counting_outlines(parses: &Arc<AtomicUsize>) -> Outlines {
     Outlines::new(Box::new(MemoryCache::default()), outliners)
 }
 
+/// How many levels of symbols `symbols` hold, one inside another.
+pub fn depth(symbols: &[Symbol]) -> usize {
+    symbols
+        .iter()
+        .map(|symbol| 1 + depth(&symbol.children))
+        .max()
+        .unwrap_or(0)
+}
+
+/// `open` `levels` times, then `close` as often: a file nested that deep.
+pub fn nested(open: &str, close: &str, levels: usize) -> String {
+    format!("{}{}", open.repeat(levels), close.repeat(levels))
+}
+
+/// Far past `MOST_NESTED`, and deep enough to end the stack of a walk with
+/// no limit.
+pub const FAR_TOO_DEEP: usize = 20_000;
+
 pub fn count(parses: &Arc<AtomicUsize>) -> usize {
     parses.load(Ordering::SeqCst)
 }
