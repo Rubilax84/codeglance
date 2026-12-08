@@ -602,6 +602,19 @@ most folders with the changed file, and each `impl` goes to the one
 nearest it. The files are those the uses pass already found naming the
 type, so the measure costs one outline lookup each.
 
+`codeglance review --pr <N>` is the same review of the pull request (GitHub)
+or merge request (GitLab) number N that is checked out, measured from where
+its branch left its target branch: `origin` says which forge it is (github.com,
+gitlab.com, or a host with `gitlab` in its name; any other is refused, with
+`--diff` as the way out), and `gh pr view` or `glab mr view` says the target
+branch and the head commit. It refuses when `HEAD` is not that head
+(`gh pr checkout N` / `glab mr checkout N` first) or when `origin/<target>`
+was not fetched (`git fetch origin <target>`); it fetches and checks out
+nothing. One `gh`/`glab` call (20 s at most, no shell, the number an integer,
+its stderr never printed) and two `git` calls come before the review. `--pr`
+and `--diff` exclude each other, and `--strict` works with either. The MCP tool
+`review_diff` takes only a ref: a tool that is read-only and offline stays so.
+
 `--strict` makes the measure a gate for CI: stdout is the same, and when a
 type the change grows is past a limit the command exits with status 2 (1
 stays an error, such as a bad ref) and names each limit on a line of
