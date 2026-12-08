@@ -1005,7 +1005,7 @@ the rest cost a stat each.
 ## The cache
 
 An outline is kept under the git blob id of the content it was read from,
-in `.agent-cache/codeglance/v3/<sha[0..2]>/<sha>.json` at the repository
+in `.agent-cache/codeglance/v5/<sha[0..2]>/<sha>.json` at the repository
 root. A changed file has a different blob id, so an entry is never stale
 and there is nothing to invalidate.
 
@@ -1021,6 +1021,11 @@ and there is nothing to invalidate.
   one write a day. A corrupt entry is a miss and is written again.
 - An outline outlives a release: it is made again only when the outliners
   read the same source differently.
+- A cache the repository commits - any file or symlink git tracks under
+  `.agent-cache` - is neither read nor written, and a symlink anywhere on
+  the way to an entry (`.agent-cache`, `codeglance`, `v5`, a shard, the
+  entry) leaves the cache alone: nothing is read, written or pruned
+  through it.
 
 There are no background threads, no file watcher and no network calls.
 
@@ -1036,7 +1041,17 @@ so every path goes through one guard:
   followed. In a folder of repositories only the directories right under
   it with a `.git` of their own are read; hidden ones, symlinks and loose
   files in the folder are not.
-- `git` is run with argument lists, never through a shell.
+- `git` is run with argument lists, never through a shell, and runs
+  nothing the repository's own config names: no file system monitor,
+  filter, external diff, text conversion, signature program, pager or
+  hook, no submodule diffed under its own config, and no fetch of a
+  missing object from a promisor remote (no transport is allowed at
+  all). A git command that has not ended after 30 s is stopped.
+- A file git was told not to watch (assume-unchanged, skip-worktree) is
+  read only when every folder on its way from the root is a real
+  directory, not a symlink.
+- An outline goes 32 symbols deep, and a syntax tree is read 1024 nodes
+  deep: a file nested deeper is read down to there, never past the stack.
 - It writes only inside `.agent-cache/codeglance` (and the one
   `.agent-cache/.gitignore`), the compiled model beside the model, and
   the grammars `codeglance grammar add` installs. The only code it loads

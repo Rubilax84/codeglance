@@ -26,7 +26,7 @@ pub trait OutlineCache: Send + Sync {
     fn put(&self, sha: &str, outline: &Outline);
 }
 
-/// `<root>/.agent-cache/codeglance/v3/<sha[0..2]>/<sha>.json`.
+/// `<root>/.agent-cache/codeglance/<FORMAT_VERSION>/<sha[0..2]>/<sha>.json`.
 pub struct FileCache {
     store: BlobStore,
 }
