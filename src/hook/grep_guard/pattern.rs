@@ -5,11 +5,11 @@
 //! `class (Cart|Basket)`, nor `const store = inject`, which looks for what
 //! is assigned, nor `the class Cart`, a phrase: before the keyword only
 //! what declarations start with (`export`, `pub(crate)`, `async`) may
-//! stand. An alternation is spread into its choices, and it looks for one
-//! definition when each choice looks for the same name:
-//! `export (function|const) total`, `class Cart\|interface Cart`. A
-//! pattern that names no single definition gives `None`. The keyword also
-//! names the kinds the definition may be, so `fn total` is answered by a
+//! stand. An alternation is spread into its choices, and it looks for
+//! definitions when each choice looks for one, of one name or of several:
+//! `export (function|const) total`, `class Cart\|interface Cart`,
+//! `fn a\|fn b`. A pattern with a choice that is no definition gives
+//! `None`. The keyword also names the kinds the definition may be, so `fn total` is answered by a
 //! function or a method, not by a field of that name.
 
 use crate::outline::SymbolKind;
@@ -76,23 +76,24 @@ const MOST_CHOICES: usize = 16;
 /// choices so marked is not spread.
 const QUANTIFIERS: &[char] = &['?', '*', '+', '{'];
 
-pub fn wanted(pattern: &str) -> Option<Wanted> {
-    let mut found: Option<Wanted> = None;
+/// The definitions a pattern looks for, one for each name; `None` unless
+/// every choice of it looks for one.
+pub fn wanted(pattern: &str) -> Option<Vec<Wanted>> {
+    let mut found: Vec<Wanted> = Vec::new();
     for choice in choices(pattern)? {
         let one = wanted_one(&choice)?;
-        match &mut found {
-            None => found = Some(one),
-            Some(all) if all.name == one.name => {
-                for kind in one.kinds {
-                    if !all.kinds.contains(&kind) {
-                        all.kinds.push(kind);
-                    }
-                }
+        match found.iter_mut().find(|all| all.name == one.name) {
+            Some(all) => {
+                let new = one
+                    .kinds
+                    .into_iter()
+                    .filter(|kind| !all.kinds.contains(kind));
+                all.kinds.extend(new.collect::<Vec<_>>());
             }
-            Some(_) => return None,
+            None => found.push(one),
         }
     }
-    found
+    Some(found)
 }
 
 /// The patterns `pattern` stands for, its alternations spread (`|` and
@@ -277,7 +278,14 @@ mod tests {
     use super::*;
 
     fn name_of(pattern: &str) -> Option<String> {
-        wanted(pattern).map(|wanted| wanted.name)
+        match wanted(pattern)?.as_slice() {
+            [one] => Some(one.name.clone()),
+            _ => None,
+        }
+    }
+
+    fn names_of(pattern: &str) -> Option<Vec<String>> {
+        wanted(pattern).map(|all| all.into_iter().map(|one| one.name).collect())
     }
 
     #[test]
@@ -324,10 +332,9 @@ mod tests {
             "class",
             "class Order.*Service",
             r"function (\w+)",
-            "class (Cart|Basket)",
             r"class Cart\|Basket",
-            "fn total|class Cart",
-            r"fn total\|class Cart",
+            "fn total|Cart",
+            r"fn total\|Cart",
             "class [A-Z]",
             "class [A-Z]+Service",
             "subclass Cart",
@@ -348,6 +355,50 @@ mod tests {
             "the class Cart",
             "see class Cart",
             "static override create(",
+        ] {
+            assert_eq!(wanted(pattern), None, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn choices_that_look_for_different_names_look_for_each() {
+        let cases: [(&str, &[&str]); 7] = [
+            (
+                r"fn tool_input\|fn input_text",
+                &["tool_input", "input_text"],
+            ),
+            ("fn (a|b)", &["a", "b"]),
+            ("fn a|fn b", &["a", "b"]),
+            ("fn a|fn b|fn a", &["a", "b"]),
+            ("class Cart|interface Basket", &["Cart", "Basket"]),
+            ("class Cart|fn total|class Cart", &["Cart", "total"]),
+            ("(class|interface) (Cart|Basket)", &["Cart", "Basket"]),
+        ];
+        for (pattern, names) in cases {
+            let names: Vec<String> = names.iter().map(|one| (*one).to_owned()).collect();
+            assert_eq!(names_of(pattern), Some(names), "{pattern}");
+        }
+        let both = wanted("class Cart|interface Cart|fn total").expect("three choices");
+        assert_eq!(both.len(), 2, "a name is listed once");
+        assert_eq!(both[0].kinds, [SymbolKind::Class, SymbolKind::Interface]);
+    }
+
+    #[test]
+    fn one_choice_that_is_text_or_a_class_of_characters_leaves_the_pattern_alone() {
+        for pattern in [
+            "fn a|text",
+            "fn a|b",
+            "fn a|",
+            "|fn a",
+            "fn a|fn",
+            "fn a|class",
+            "fn a|const x = 1",
+            "fn a[|]",
+            "fn a[|]b",
+            "fn [a|b]",
+            "fn a\\\\|b",
+            "fn a|(fn)?",
+            "fn a|fn b.",
         ] {
             assert_eq!(wanted(pattern), None, "{pattern}");
         }
@@ -428,15 +479,15 @@ mod tests {
             ),
         ];
         for (pattern, kinds) in cases {
-            let wanted = wanted(pattern).expect(pattern);
-            assert_eq!(wanted.kinds, kinds, "{pattern}");
+            let all = wanted(pattern).expect(pattern);
+            assert_eq!(all.len(), 1, "{pattern}");
+            assert_eq!(all[0].kinds, kinds, "{pattern}");
         }
         for pattern in [
             "(class|interface)? Cart",
             "class Cart|",
             "class Cart)",
             "class Cart|Cart",
-            "class Cart|class Basket",
             "(class|subclass) Cart",
             "(class|interface|type|enum|struct|trait) (Cart|Cart|Cart)",
         ] {
@@ -457,7 +508,7 @@ mod tests {
         ];
         for (pattern, kinds) in cases {
             assert_eq!(
-                wanted(pattern).map(|w| w.kinds).as_deref(),
+                wanted(pattern).map(|w| w[0].kinds.clone()).as_deref(),
                 Some(kinds),
                 "{pattern}"
             );
