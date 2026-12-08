@@ -1,0 +1,30 @@
+{
+  "grammars": [
+    {
+      "language": "csharp",
+      "name": "C#",
+      "source": "tree-sitter-c-sharp",
+      "version": "0.24.0",
+      "symbol": "tree_sitter_c_sharp",
+      "abi": 15,
+      "extensions": [
+        "cs"
+      ],
+      "platforms": {
+        "aarch64-apple-darwin": {
+          "url": "https://gitlab.com/api/v4/projects/dryaglin.andrei%2Fcodeglance/packages/generic/codeglance-grammars/csharp-0.24.0/tree-sitter-csharp-0.24.0-aarch64-apple-darwin.dylib",
+          "sha256": "ec6c809fc20278e8964499127fa14630111c8015c2430cef9211de9c19207f27"
+        },
+        "x86_64-apple-darwin": {
+          "url": "https://gitlab.com/api/v4/projects/dryaglin.andrei%2Fcodeglance/packages/generic/codeglance-grammars/csharp-0.24.0/tree-sitter-csharp-0.24.0-x86_64-apple-darwin.dylib"
+        },
+        "x86_64-unknown-linux-gnu": {
+          "url": "https://gitlab.com/api/v4/projects/dryaglin.andrei%2Fcodeglance/packages/generic/codeglance-grammars/csharp-0.24.0/tree-sitter-csharp-0.24.0-x86_64-unknown-linux-gnu.so"
+        },
+        "aarch64-unknown-linux-gnu": {
+          "url": "https://gitlab.com/api/v4/projects/dryaglin.andrei%2Fcodeglance/packages/generic/codeglance-grammars/csharp-0.24.0/tree-sitter-csharp-0.24.0-aarch64-unknown-linux-gnu.so"
+        }
+      }
+    }
+  ]
+}

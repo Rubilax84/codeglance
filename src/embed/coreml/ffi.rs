@@ -1,4 +1,5 @@
-//! The only unsafe code of the crate: Core ML through objc2. Every call
+//! One of the crate's two unsafe modules (the other is `grammar::load`):
+//! Core ML through objc2. Every call
 //! runs in its own autorelease pool, so indexing thousands of chunks does
 //! not pile up Objective-C objects, and every NSError becomes an error.
 

@@ -1,8 +1,10 @@
 //! What a source file declares, and where.
 
+mod csharp;
 mod go;
 mod java;
 mod languages;
+mod loaded;
 mod markdown;
 mod python;
 mod rust;
@@ -10,9 +12,11 @@ mod sfc;
 mod state;
 mod syntax;
 
+pub use csharp::CSharp;
 pub use go::Go;
 pub use java::Java;
 pub use languages::{JavaScript, Tsx, TypeScript};
+pub use loaded::{GrammarOutliner, Loaded};
 pub use markdown::Markdown;
 pub use python::Python;
 pub use rust::Rust;
@@ -44,7 +48,7 @@ pub enum SymbolKind {
     Trait,
     /// An `impl` block, named by its type: `Cart`, `Display for Cart`.
     Impl,
-    /// An inline `mod name { ... }`.
+    /// An inline `mod name { ... }`, or a C# namespace.
     Module,
     Macro,
     Static,
@@ -156,6 +160,11 @@ pub trait Outliner: Send + Sync {
     fn grammar(&self) -> Option<tree_sitter::Language> {
         None
     }
+    /// Why `path`, a file of this language, is not outlined, as a line for
+    /// the answer about it: its grammar is not installed, say.
+    fn missing(&self, _path: &str) -> Option<String> {
+        None
+    }
 }
 
 pub struct Outliners(Vec<Box<dyn Outliner>>);
@@ -165,7 +174,9 @@ impl Outliners {
         Outliners(list)
     }
 
-    /// Every language codeglance outlines: the code and Markdown.
+    /// Every language codeglance outlines: the code and Markdown, and the
+    /// languages whose grammar is installed (`grammar`), last, so that no
+    /// other file asks for one.
     pub fn standard() -> Self {
         Outliners::new(vec![
             Box::new(TypeScript),
@@ -179,6 +190,7 @@ impl Outliners {
             Box::new(Sfc::svelte()),
             Box::new(Sfc::astro()),
             Box::new(Markdown),
+            Box::new(Loaded::installed(CSharp)),
         ])
     }
 
@@ -199,6 +211,11 @@ impl Outliners {
             .iter()
             .find(|outliner| outliner.supports(path))
             .map(Box::as_ref)
+    }
+
+    /// Why `path` is not outlined when an outliner would read it.
+    pub fn missing(&self, path: &str) -> Option<String> {
+        self.0.iter().find_map(|outliner| outliner.missing(path))
     }
 }
 

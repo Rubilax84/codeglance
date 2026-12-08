@@ -10,32 +10,40 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// What every temp file's name ends in.
 pub const TEMP_EXTENSION: &str = "tmp";
 /// A file only its owner reads: what the boards and sessions hold came
-/// from agents.
-#[cfg(unix)]
+/// from agents. Modes are set on Unix only.
 pub const PRIVATE_FILE_MODE: u32 = 0o600;
+/// A file everyone reads and only its owner writes: codeglance refuses to
+/// load a grammar others may write.
+pub const READABLE_FILE_MODE: u32 = 0o644;
 
 /// Tells apart the temp files of one process's writes.
 static WRITES: AtomicUsize = AtomicUsize::new(0);
 
 pub fn write(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    replace(file, bytes, false)
+    replace(file, bytes, None)
 }
 
 /// Readable by its owner only.
 pub fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    replace(file, bytes, true)
+    replace(file, bytes, Some(PRIVATE_FILE_MODE))
 }
 
-fn replace(file: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
+/// Readable by all, writable by its owner only (the umask may take more away).
+pub fn write_readable(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace(file, bytes, Some(READABLE_FILE_MODE))
+}
+
+/// `mode` is what the file is created with; `None` leaves it to the umask.
+fn replace(file: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
     let temp = temp_beside(file)?;
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
-    if private {
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, PRIVATE_FILE_MODE);
+    if let Some(mode) = mode {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode);
     }
     #[cfg(not(unix))]
-    let _ = private;
+    let _ = mode;
     let replaced = options
         .open(&temp)
         .and_then(|mut written| written.write_all(bytes))
@@ -91,6 +99,18 @@ mod tests {
         write_private(&file, b"x").unwrap();
         let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, PRIVATE_FILE_MODE);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_readable_file_is_written_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("grammar");
+        write_readable(&file, b"x").unwrap();
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode & 0o022, 0, "no group or world write: {mode:o}");
+        assert_eq!(mode & 0o600, 0o600);
     }
 
     #[test]

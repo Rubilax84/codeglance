@@ -433,12 +433,48 @@ a class, an annotation type an interface, a `static final` field a constant
 and `public` is `export`. A script block is read as TypeScript with
 `lang="ts"` (always in Astro), otherwise as JavaScript; a `</script` inside
 a string ends its block early.
+C# (`.cs`) is outlined once its grammar is installed (see *More languages*):
+namespaces, block or file-scoped, hold their types; classes, structs,
+interfaces, enums, records (`record struct` as a struct) and delegates (as
+a type), their constructors, methods and properties (as methods), `const`
+and `static readonly` fields as constants, attributes as the decorator and
+`public` as `export`. Without it a `.cs` file shows its line count and one
+line saying how to install it.
 Every other file shows its line count. In Rust an `impl` is named by its
 type (`impl Cart`, `impl Display for Cart`), its methods under it, so
 `read_symbol Cart.fmt` finds a method in either; an inline `mod` holds its
 items, the attributes above an item are shown before it (`#[cfg(test)]
 mod tests`), and `pub` is shown as `export`. A new language is one more `Outliner` in
 `src/outline`.
+
+## More languages
+
+A grammar can weigh more than the rest of the binary (C#'s alone would add
+7 MB), so some are not compiled in: each is a shared library codeglance
+loads the first time it outlines a file of that language. C# is the first.
+
+```sh
+codeglance grammar list                  # each language: installed, where, built for this platform
+codeglance grammar add csharp            # download it (or --from <file> built by scripts/build-grammars.sh)
+codeglance grammar remove csharp
+```
+
+They live in `$CODEGLANCE_GRAMMARS`, else `~/.cache/codeglance/grammars`
+(beside the model), named by language and ABI (`tree-sitter-csharp.abi15.dylib`);
+an install may ship them read-only in `<bin>/../share/codeglance/grammars`.
+Hooks and the MCP server never download anything. The security model:
+
+- The binary pins each library's SHA-256 per platform (`grammars.json`, compiled in); an unknown library is never loaded.
+- `add` checks the sum (downloaded or `--from`) before it writes the file, whole, 0644.
+- Before loading, the file must be a regular file (no link), it and its folder owned by you or root and writable by nobody else, and hash to the pinned sum.
+- The grammar's ABI must be one this tree-sitter reads; a refusal is shown in place of the outline.
+- A swap between the hash and the load needs write access to that folder, which only you or root have: whoever has it already runs code as you.
+
+A process that never meets a `.cs` file reads nothing of this; one that does
+hashes the 7 MB library and loads it once (about 3 ms on an M-series Mac,
+~0.2 s the first time macOS sees a newly installed file). A new language is
+an entry in `grammars.json`, `scripts/build-grammars.sh <language>` on each
+platform, and an outliner behind `outline::Loaded`.
 
 ## Semantic search
 
@@ -860,7 +896,9 @@ so every path goes through one guard:
   files in the folder are not.
 - `git` is run with argument lists, never through a shell.
 - It writes only inside `.agent-cache/codeglance` (and the one
-  `.agent-cache/.gitignore`), and the compiled model beside the model.
+  `.agent-cache/.gitignore`), the compiled model beside the model, and
+  the grammars `codeglance grammar add` installs. The only code it loads
+  is a grammar library whose SHA-256 the binary pins (*More languages*).
 - `stats` and the hook read a transcript only if it is a `.jsonl` file
   under a `projects/` directory of a folder whose name starts with
   `.claude` (Claude Code's own, `~/.claude*`), judged after
@@ -924,7 +962,9 @@ so every path goes through one guard:
 
 - Semantic search for more languages: it embeds whatever an `Outliner`
   reads.
-- More languages: each is one more `Outliner`.
+- More languages: each is one more `Outliner`, and a grammar library
+  (`grammars.json`) for those too heavy to compile in: Kotlin, Swift, Ruby,
+  PHP, C and C++ next.
 
 ## License
 
