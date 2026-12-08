@@ -102,12 +102,13 @@ fn the_cli_prints_no_line_a_name_chose() {
 #[test]
 fn a_grep_in_a_repository_hiding_a_file_runs() {
     let repo = hostile_repo();
-    let exact = tools(&repo).exact_definitions(
-        "hidden",
-        &[codeglance::outline::SymbolKind::Function],
-        None,
-        &|_| true,
-    );
+    let tools = tools(&repo);
+    let question = codeglance::find::Asked {
+        name: "hidden",
+        kinds: &[codeglance::outline::SymbolKind::Function],
+        longer: false,
+    };
+    let exact = tools.exact_definitions(&tools.scan().unwrap(), question, None, &|_| true);
     assert_eq!(exact.unwrap(), codeglance::tools::Exact::Unknown);
 }
 

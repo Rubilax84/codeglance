@@ -263,7 +263,15 @@ A pattern names a definition when a keyword (`class`, `interface`, `type`,
 (`const store = inject` looks for what is assigned), with only what a declaration starts with before the keyword (`export`,
 `pub(crate)`, `async`; `the class Cart` is a phrase). The keyword also
 says what the name must be: `fn total` is answered by a function or a
-method, not by a field. An alternation is read choice by choice, as the
+method, not by a field. A pattern that ends at the name (`class Order`)
+matches longer names too, so its answer holds every definition whose name
+starts with it (`Order`, `OrderService`); one that closes the name
+(`class Order\b`, `fn total(`, a blank after it, or `-w`) is answered
+with that name alone, and a body asked for (`-A`) where a longer name
+matches as well runs. `\w`, `\S`, `\d` after the name may lengthen it,
+so they let the grep run. A grep that ignores case (`-i`, grep's `-y`,
+ag's default and `-S` with no capital in the pattern) runs: the outlines
+tell cases apart. An alternation is read choice by choice, as the
 program writes it: `\|` and `\(` in grep's basic expressions, `|` and
 `(` with `-E` or `-P`, in `egrep`, ripgrep and ag; a fixed string (`-F`,
 `fgrep`, ag's `-Q`) has none, and a `|` where the dialect has no choice is
@@ -307,13 +315,15 @@ of the grep itself (a redirect, `$`, a pattern file, `-v`, another filter
 on the files such as `--exclude`, a glob with a folder in it or a negated
 one, a count or a list of files such as `-c` or `-L`, a pipe to `wc`,
 `xargs` or another grep) or a `cd` it cannot follow before it, and the
-grep runs. So does a grep it cannot answer in full: a name defined nowhere
+grep runs. So does a grep of more than 8 paths, and one it cannot answer
+in full: a name defined nowhere
 it outlines, a path outside a repository, one git ignores or not there,
 or a file in a language it does not outline (Python, Swift, Kotlin; SQL for a
 function or a type) that holds the name - such files that never mention
 it do not count, up to 256 files and 16 MiB of them read. A grep for the bare
-name, every use, is never judged. Each judged grep costs one
-`find_symbol`, about half a second on 7,000 files, until one is answered;
+name, every use, is never judged. Each judged grep scans each repository
+it names once, however many paths and names it has, and costs about one
+`find_symbol` a name and path, about half a second on 7,000 files;
 every other Bash call only has its command line read.
 
 It also refuses printing a large diff whole: `git diff` or `git show` of

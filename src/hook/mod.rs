@@ -44,7 +44,7 @@ pub use board_session::BoardSession;
 pub use commit_guard::CommitGuard;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
-pub use grep_guard::{GrepGuard, RESEND_LIMIT};
+pub use grep_guard::{GrepGuard, MOST_PATHS, RESEND_LIMIT};
 pub use hatch::IGNORED_AFTER;
 pub use orientation::{MAX_LINES as ORIENTATION_MAX_LINES, Orientation};
 pub use read_guard::{

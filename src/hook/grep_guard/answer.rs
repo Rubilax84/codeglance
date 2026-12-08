@@ -6,25 +6,39 @@
 
 use super::command::Search;
 use super::files::Files;
+use super::known::{Known, Scanned};
 use super::pattern::{self, Wanted};
 use crate::body::READ_MAX;
-use crate::repo::Root;
+use crate::find::Asked;
 use crate::shown::shown;
-use crate::tools::{Exact, Tools};
-use std::path::Path;
+use crate::tools::Exact;
+use std::path::{Path, PathBuf};
+
+/// The most paths a grep answered names: past it, the grep runs - each
+/// path is a repository to find, and the answer would be as long as the
+/// grep's lines.
+pub const MOST_PATHS: usize = 8;
 
 /// The refusal for one search of the command: the definitions it looks
 /// for, when the tools know every name it looks for at some path it names.
 pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
+    if search.paths.len() > MOST_PATHS {
+        return None;
+    }
     let all = pattern::wanted(&search.patterns, search.dialect)?;
     let here = std::fs::canonicalize(cwd).ok()?;
+    let mut known = Known::default();
     let mut places: Vec<String> = Vec::new();
     let mut found = Vec::new();
     let mut reads = Vec::new();
+    let mut names = Vec::new();
     for wanted in &all {
+        let question = asked(wanted, search);
         let mut files = Vec::new();
+        let mut longer = false;
         for path in &search.paths {
-            let place = definitions(&cwd.join(path), wanted, &search.files)?;
+            let place = definitions(&mut known, &cwd.join(path), question, &search.files)?;
+            let scanned = known.at(&place.dir)?;
             // A path the name is not defined at may still hold the text
             // the grep matches (`docs` beside `src`): an answer without it
             // would drop that silently, so the grep runs.
@@ -32,42 +46,48 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
             if place.file {
                 // A name defined in many files (`tests`, `new`) is not
                 // what a grep of one file is after: it runs.
-                if defined_widely(&place.root, wanted) {
+                if defined_widely(scanned, question) {
                     return None;
                 }
                 files.extend(place.target.clone());
             }
+            longer |= place.longer_names;
             let lines = match search.context {
-                true => Tools::standard(&place.root)
-                    .read_symbol(&wanted.name, place.target.as_deref())
+                // The body read of the name would leave out the longer
+                // names the grep also shows.
+                true if place.longer_names => return None,
+                true => scanned
+                    .tools
+                    .read_symbol_in(&scanned.repo, &wanted.name, place.target.as_deref())
                     .ok()?,
                 false => lines,
             };
             let target = place.target.filter(|target| !places.contains(target));
             places.extend(target);
-            found.push(match place.root.dir() == here {
+            found.push(match scanned.root.dir() == here {
                 true => lines,
                 false => format!(
                     "paths from {}:\n{lines}",
-                    shown(&place.root.dir().to_string_lossy())
+                    shown(&scanned.root.dir().to_string_lossy())
                 ),
             });
         }
         reads.push(read_command(&wanted.name, &files));
+        names.push(match longer {
+            true => format!("names starting with `{}`", wanted.name),
+            false => format!("`{}`", wanted.name),
+        });
     }
     let found = found.join("\n");
     let under = match places.is_empty() {
         true => String::new(),
         false => format!(" under {}", places.join(", ")),
     };
-    let names: Vec<String> = all
-        .iter()
-        .map(|wanted| format!("`{}`", wanted.name))
-        .collect();
+    let plural = names.len() > 1 || names.iter().any(|name| name.starts_with("names"));
     let (names, reads) = (names.join(", "), reads.join(", "));
-    let (is, it) = match all.len() {
-        1 => ("is", "it"),
-        _ => ("are", "they"),
+    let (is, it) = match plural {
+        false => ("is", "it"),
+        true => ("are", "they"),
     };
     if search.context {
         let rest = match search.alone {
@@ -106,51 +126,72 @@ fn read_command(name: &str, files: &[String]) -> String {
     }
 }
 
-/// Whether more files of the repository at `root` define `wanted` than
+/// What the grep asks of the tools for `wanted`: the longer names too
+/// when its pattern ends at the name and it matches more than whole words.
+fn asked<'a>(wanted: &'a Wanted, search: &Search) -> Asked<'a> {
+    Asked {
+        name: &wanted.name,
+        kinds: &wanted.kinds,
+        longer: wanted.open && !search.whole_words,
+    }
+}
+
+/// Whether more files of the repository define what `question` takes than
 /// read_symbol shows.
-fn defined_widely(root: &Root, wanted: &Wanted) -> bool {
-    let everywhere =
-        Tools::standard(root).exact_definitions(&wanted.name, &wanted.kinds, None, &|_| true);
+fn defined_widely(scanned: &Scanned, question: Asked) -> bool {
+    let everywhere = scanned
+        .tools
+        .exact_definitions(&scanned.repo, question, None, &|_| true);
     matches!(everywhere, Ok(Exact::Found { total, .. }) if total > READ_MAX)
 }
 
 /// What the tools know of a name at one path of the grep.
 struct Place {
-    /// As find_symbol lists them, the paths from `root`; `None` for none.
+    /// As find_symbol lists them, the paths from the repository; `None`
+    /// for none.
     found: Option<String>,
+    /// Whether one of them has a longer name than the one asked for.
+    longer_names: bool,
     /// The path as the tools name it; `None` for a whole repository.
     target: Option<String>,
     /// Whether the path is a file, not a directory.
     file: bool,
-    root: Root,
+    /// The directory the repository was found from.
+    dir: PathBuf,
 }
 
-/// The definitions `wanted` in the files `files` keeps at `path`, a file or
-/// a directory; `None` when the path is no place of a repository the tools
-/// can read, or holds source they do not outline that may define it.
-fn definitions(path: &Path, wanted: &Wanted, files: &Files) -> Option<Place> {
+/// The definitions `question` takes in the files `files` keeps at `path`,
+/// a file or a directory; `None` when the path is no place of a repository
+/// the tools can read, or holds source they do not outline that may
+/// define it.
+fn definitions(known: &mut Known, path: &Path, question: Asked, files: &Files) -> Option<Place> {
     let path = std::fs::canonicalize(path).ok()?;
     let dir = match path.is_dir() {
-        true => path.as_path(),
-        false => path.parent()?,
+        true => path.clone(),
+        false => path.parent()?.to_path_buf(),
     };
-    let root = Root::find(dir).ok()?;
-    let target = path.strip_prefix(root.dir()).ok()?.to_str()?;
+    let scanned = known.at(&dir)?;
+    let target = path.strip_prefix(scanned.root.dir()).ok()?.to_str()?;
     let target = (!target.is_empty()).then_some(target);
-    let found = match Tools::standard(&root)
-        .exact_definitions(&wanted.name, &wanted.kinds, target, &|path| {
-            files.keeps(path)
-        })
+    let keeps = |path: &str| files.keeps(path);
+    let (found, longer_names) = match scanned
+        .tools
+        .exact_definitions(&scanned.repo, question, target, &keeps)
         .ok()?
     {
-        Exact::Found { lines, .. } => Some(lines),
-        Exact::Nowhere => None,
+        Exact::Found {
+            lines,
+            longer_names,
+            ..
+        } => (Some(lines), longer_names),
+        Exact::Nowhere => (None, false),
         Exact::Unknown => return None,
     };
     Some(Place {
         found,
+        longer_names,
         target: target.map(str::to_owned),
         file: !path.is_dir(),
-        root,
+        dir,
     })
 }

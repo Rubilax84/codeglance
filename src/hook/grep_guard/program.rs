@@ -2,7 +2,10 @@
 //! another thing in grep and in ripgrep (`-r`, `-E`, `-F`), and `git grep`
 //! takes grep's. Each also reads its pattern in a dialect of its own: grep
 //! a basic regular expression unless told otherwise, ripgrep and ag an
-//! extended one, `fgrep`, `-F` and ag's `-Q` none at all.
+//! extended one, `fgrep`, `-F` and ag's `-Q` none at all. And each
+//! matches letters of the other case its own way: grep and ripgrep tell
+//! them apart unless told otherwise, ag only when the pattern holds a
+//! capital (smart case).
 
 use super::files::Files;
 use super::pattern::Dialect;
@@ -59,6 +62,27 @@ impl Program {
         }
     }
 
+    /// How it matches letters of the other case before any option says.
+    pub fn default_case(self) -> Case {
+        match self {
+            Program::Ag => Case::Smart,
+            Program::Grep | Program::Ripgrep => Case::Sensitive,
+        }
+    }
+
+    /// The case `option` (`-i`, `--smart-case`) switches matching to, when
+    /// it switches it; of several, the last one given holds. `-s` is
+    /// grep's "no messages", ripgrep's and ag's "case sensitive".
+    pub fn case(self, option: &str) -> Option<Case> {
+        match (self, option) {
+            (_, "-i" | "--ignore-case") | (Program::Grep, "-y") => Some(Case::Insensitive),
+            (Program::Grep, "--no-ignore-case") => Some(Case::Sensitive),
+            (Program::Ripgrep | Program::Ag, "-s" | "--case-sensitive") => Some(Case::Sensitive),
+            (Program::Ripgrep | Program::Ag, "-S" | "--smart-case") => Some(Case::Smart),
+            _ => None,
+        }
+    }
+
     /// The filter `option` names the files by, when this program takes it.
     pub fn filter(self, option: &str) -> Option<Filter> {
         match (self, option) {
@@ -85,4 +109,36 @@ impl Filter {
             Filter::Type => files.include_type(value),
         }
     }
+}
+
+/// How a search matches letters of the other case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Case {
+    Sensitive,
+    Insensitive,
+    /// Insensitive for a pattern without a capital, as written: a capital
+    /// right after `\` is a class of characters (`\S`), not a letter.
+    Smart,
+}
+
+impl Case {
+    /// Whether one of `patterns` matches letters of the other case: an
+    /// answer from the tools, which tell them apart, would miss those.
+    pub fn ignored_by(self, patterns: &[String]) -> bool {
+        match self {
+            Case::Sensitive => false,
+            Case::Insensitive => true,
+            Case::Smart => patterns.iter().any(|pattern| !has_capital(pattern)),
+        }
+    }
+}
+
+/// Whether `pattern` holds a capital letter that is not an escape.
+fn has_capital(pattern: &str) -> bool {
+    let mut escaped = false;
+    pattern.chars().any(|c| {
+        let capital = !escaped && c.is_uppercase();
+        escaped = !escaped && c == '\\';
+        capital
+    })
 }

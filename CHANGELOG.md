@@ -13,6 +13,14 @@
   stopped. An outline read back from the cache is taken only when its
   symbols' lines lie inside the file and in order and its names hold no
   control character.
+- **A refused grep is answered with what the grep would find, or runs.**
+  A pattern that ends at the name (`class Order`) is answered with every
+  definition whose name starts with it (`OrderService` too), since the
+  grep matches those; `\b`, `(`, a blank or `-w` after the name keeps it
+  to the name. A grep that ignores case (`-i`, `-y`, ag's smart case with
+  a lowercase pattern, ripgrep's `-S`) runs, and so does one of more than
+  8 paths. Each repository a grep names is scanned once per call, not once
+  per path and name.
 - **No name a repository chose starts a line of an answer.** A file or
   folder whose name holds a newline, another control character, a line
   or paragraph separator or a mark that turns the text around is known

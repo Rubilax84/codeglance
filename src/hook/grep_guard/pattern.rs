@@ -16,6 +16,11 @@
 //! nested past `MOST_NESTED` give `None`. The keyword also names the kinds
 //! the definition may be, so `fn total` is answered by a function or a
 //! method, not by a field of that name.
+//!
+//! A pattern that ends at the name (`class Order`) also matches the longer
+//! names that start with it (`class OrderService`): the definition it
+//! looks for is `open`. One that closes the name (`class Order\b`,
+//! `fn total(`, a blank after it) looks for that name alone.
 
 use crate::nesting::MOST_NESTED;
 use crate::outline::SymbolKind;
@@ -26,6 +31,9 @@ pub struct Wanted {
     pub name: String,
     /// What the keywords declare, as codeglance outlines it.
     pub kinds: Vec<SymbolKind>,
+    /// Whether the pattern ends at the name, so a longer name that starts
+    /// with it matches too.
+    pub open: bool,
 }
 
 /// The words that declare a definition, in the languages codeglance reads,
@@ -64,8 +72,12 @@ const MODIFIERS: &[&str] = &[
 ];
 /// Past it a pattern looks for the value given, not the name.
 const ASSIGNMENT: char = '=';
-/// Escapes that stand for a blank or a word boundary in a pattern.
-const BLANK_ESCAPES: &str = "sSbBwWdD<>";
+/// Escapes that stand for a blank, a character that ends a word or a
+/// word boundary in a pattern.
+const BLANK_ESCAPES: &str = "sbW<>";
+/// Escapes that may stand for a letter or a digit: one more character of
+/// the name (`\w`), not its end.
+const WORD_ESCAPES: &str = "SBwdD";
 /// A bracket expression, `[A-Z]`, stands for one character of a set.
 const ONE_CHARACTER: char = '.';
 /// What may stand between the keyword and the name: blanks and the
@@ -130,6 +142,7 @@ pub fn wanted(patterns: &[String], dialect: Dialect) -> Option<Vec<Wanted>> {
         };
         match found.iter_mut().find(|all| all.name == one.name) {
             Some(all) => {
+                all.open |= one.open;
                 let new = one
                     .kinds
                     .into_iter()
@@ -279,6 +292,7 @@ fn declared(text: &str) -> Option<Wanted> {
         declares.then(|| Wanted {
             name: name.to_owned(),
             kinds: kinds.to_vec(),
+            open: after.is_empty(),
         })
     })
 }
@@ -297,9 +311,10 @@ fn assigns(after: &str) -> bool {
         .is_some_and(|(_, value)| !identifiers(value).is_empty())
 }
 
-/// The pattern with blank escapes as blanks, another escaped character as
-/// itself and a bracket expression as `.`, the one character it stands
-/// for; `None` for a bar, which may name more than one thing.
+/// The pattern with blank escapes as blanks, an escape that may be a
+/// letter and a bracket expression as `.`, the one character each stands
+/// for, and another escaped character as itself; `None` for a bar, which
+/// may name more than one thing.
 fn cleaned(pattern: &str) -> Option<String> {
     let mut text = String::new();
     let mut chars = pattern.chars();
@@ -309,6 +324,7 @@ fn cleaned(pattern: &str) -> Option<String> {
             '\\' => match chars.next()? {
                 '|' => return None,
                 escaped if BLANK_ESCAPES.contains(escaped) => text.push(' '),
+                escaped if WORD_ESCAPES.contains(escaped) => text.push(ONE_CHARACTER),
                 escaped => text.push(escaped),
             },
             '[' => {
@@ -687,6 +703,53 @@ mod tests {
                 let found = wanted_in(pattern, dialect).map(|w| w[0].kinds.clone());
                 assert_eq!(found.as_deref(), Some(kinds), "{pattern}");
             }
+        }
+    }
+
+    #[test]
+    fn a_pattern_that_ends_at_the_name_also_looks_for_longer_names() {
+        let open = |pattern: &str, dialect: Dialect| {
+            wanted_in(pattern, dialect)
+                .map(|all| all.iter().map(|one| one.open).collect::<Vec<_>>())
+        };
+        for pattern in ["class Order", r"fn\s+total", "export class Order"] {
+            assert_eq!(open(pattern, Extended), Some(vec![true]), "{pattern}");
+        }
+        assert_eq!(open("class Order", Fixed), Some(vec![true]));
+        for pattern in [
+            r"class Order\b",
+            "fn total(",
+            "class Order ",
+            r"class Order\>",
+            "class Order$",
+        ] {
+            assert_eq!(open(pattern, Extended), Some(vec![false]), "{pattern}");
+        }
+        assert_eq!(open("class Order {", Fixed), Some(vec![false]));
+        assert_eq!(
+            open(r"class Cart\b|interface Cart", Extended),
+            Some(vec![true]),
+            "one choice open is enough"
+        );
+        assert_eq!(
+            open(r"class Cart\b|class Cart(", Extended),
+            Some(vec![false])
+        );
+    }
+
+    #[test]
+    fn an_escape_that_may_be_a_letter_goes_on_with_the_name() {
+        for pattern in [
+            r"fn tot\w",
+            r"fn total\S",
+            r"class Cart\d",
+            r"class Cart\B",
+            r"fn total\D",
+        ] {
+            assert_eq!(name_of(pattern), None, "{pattern}");
+        }
+        for pattern in [r"fn total\s", r"fn total\W", r"fn total\b"] {
+            assert_eq!(name_of(pattern).as_deref(), Some("total"), "{pattern}");
         }
     }
 }
