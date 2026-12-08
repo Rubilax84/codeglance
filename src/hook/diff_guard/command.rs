@@ -1,0 +1,318 @@
+//! The diff a Bash command prints whole, when it can be read: a
+//! `git diff` or `git show` of revisions, or a `gh pr diff N`, that is the
+//! only command of the line besides its `cd`s, with nothing after it in a
+//! pipe and no redirection - under the directory the `cd`s moved to.
+//!
+//! Only listed options are read: one that is not on the list may run a
+//! program (`--ext-diff`, `--output`, `-c`, `--exec`), print less than a
+//! patch (`--stat`, `--name-only`), name paths (`--`) or change what is
+//! printed in a way not measured, and the call is left alone.
+
+use crate::shell::{self, Scope, Segment};
+use std::path::{Path, PathBuf};
+
+const GIT: &str = "git";
+const GH: &str = "gh";
+const NO_PAGER: &str = "--no-pager";
+const CD: &str = "cd";
+/// The option that names the repository of a pull request.
+const REPO_OPTIONS: &[&str] = &["-R", "--repo"];
+
+/// What git subcommands print a patch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subcommand {
+    Diff,
+    Show,
+}
+
+impl Subcommand {
+    pub fn name(self) -> &'static str {
+        match self {
+            Subcommand::Diff => "diff",
+            Subcommand::Show => "show",
+        }
+    }
+}
+
+/// The options that change the patch or the revisions it is of, and only
+/// so; the value after an `=` is the option's own. Everything else is left
+/// alone: `--stat` and its kind print less than a patch, `--` names paths,
+/// and the rest may run a program.
+const PATCH_OPTIONS: &[&str] = &[
+    "--cached",
+    "--staged",
+    "--merge-base",
+    "--first-parent",
+    "-m",
+    "-R",
+    "-p",
+    "--patch",
+    "-w",
+    "-b",
+    "--ignore-all-space",
+    "--ignore-space-change",
+    "--ignore-space-at-eol",
+    "--ignore-blank-lines",
+    "--ignore-submodules",
+    "--submodule",
+    "-M",
+    "--find-renames",
+    "--no-renames",
+    "--diff-filter",
+    "--minimal",
+    "--patience",
+    "--histogram",
+    "--diff-algorithm",
+    "-W",
+    "--function-context",
+    "--unified",
+    "--inter-hunk-context",
+    "--color",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--word-diff",
+    "--color-words",
+    "--full-index",
+    "--binary",
+    "--abbrev",
+    "--text",
+    "-a",
+    "--src-prefix",
+    "--dst-prefix",
+    "--no-prefix",
+    "--format",
+    "--pretty",
+    "--oneline",
+];
+/// Short options with a number stuck to them: `-U5`, `-M90%`.
+const NUMBERED_OPTIONS: &[char] = &['U', 'M'];
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct GitDiff {
+    pub dir: PathBuf,
+    pub subcommand: Subcommand,
+    /// The options and revisions, as the call gave them.
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PrDiff {
+    pub dir: PathBuf,
+    pub number: String,
+    /// `-R owner/name` when the call names a repository, else empty.
+    pub repo: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Diff {
+    Git(GitDiff),
+    Pr(PrDiff),
+}
+
+/// The diff `command` prints whole, run from `cwd` (the `cd`s of the line
+/// followed, `~` from `home`); `None` for any command that is not one
+/// diff, or that this cannot read.
+pub fn diff(command: &str, cwd: &Path, home: Option<&Path>) -> Option<Diff> {
+    let command = shell::without_error_redirections(command);
+    let segments = shell::segments(&command);
+    let mut running = segments
+        .iter()
+        .enumerate()
+        .filter(|(_, segment)| !blank(segment) && !changes_directory(segment));
+    let (at, segment) = running.next()?;
+    if running.next().is_some()
+        || !shows_whole(&segments, at)
+        || !shell::is_plain(&inner_tildes_plain(&segment.text))
+    {
+        return None;
+    }
+    let dir = shell::located(&segments, home)
+        .into_iter()
+        .find_map(|(place, dir)| (place == at).then_some(dir))?;
+    let dir = cwd.join(dir);
+    let words = shell::words(&segment.text);
+    match words.first().map(String::as_str)? {
+        GIT => git(&words[1..], dir).map(Diff::Git),
+        GH => pr(&words[1..], dir).map(Diff::Pr),
+        _ => None,
+    }
+}
+
+/// The shell expands a `~` that starts a word only, so the `~` of `HEAD~2`
+/// is text: written as a letter, for `is_plain`, which stops at any `~`.
+fn inner_tildes_plain(text: &str) -> String {
+    let mut previous = ' ';
+    text.chars()
+        .map(|c| {
+            let kept = match c == '~' && !previous.is_whitespace() {
+                true => '_',
+                false => c,
+            };
+            previous = c;
+            kept
+        })
+        .collect()
+}
+
+fn blank(segment: &Segment) -> bool {
+    segment.text.trim().is_empty()
+}
+
+fn changes_directory(segment: &Segment) -> bool {
+    shell::words(&segment.text).first().map(String::as_str) == Some(CD)
+}
+
+/// Whether the segment's output goes to the screen as it is: no pipe takes
+/// it, and it runs in the line itself. (No pipe feeds it: whatever feeds
+/// it would be a second command of the line, or a `cd` that stops
+/// `located`.)
+fn shows_whole(segments: &[Segment], at: usize) -> bool {
+    let next_pipes = segments.get(at + 1).is_some_and(|next| next.piped);
+    !next_pipes && segments[at].scope == Scope::Line
+}
+
+fn git(words: &[String], dir: PathBuf) -> Option<GitDiff> {
+    let words = words.strip_prefix(&[NO_PAGER.to_owned()]).unwrap_or(words);
+    let (subcommand, args) = match words.split_first()? {
+        (name, args) if name == "diff" => (Subcommand::Diff, args),
+        (name, args) if name == "show" => (Subcommand::Show, args),
+        _ => return None,
+    };
+    args.iter().all(|arg| keeps(arg, &dir)).then(|| GitDiff {
+        dir,
+        subcommand,
+        args: args.to_vec(),
+    })
+}
+
+/// Whether the argument leaves the output a whole patch of revisions that
+/// can be measured.
+fn keeps(arg: &str, dir: &Path) -> bool {
+    let Some(option) = arg.strip_prefix('-') else {
+        // A path that git would read as a file, or a blob (`HEAD:file`).
+        return !arg.contains(':') && !dir.join(arg).exists();
+    };
+    let name = arg.split('=').next().unwrap_or(arg);
+    PATCH_OPTIONS.contains(&name) || numbered(option)
+}
+
+/// `-U5`, `-M90%`: the letter and then a number only.
+fn numbered(option: &str) -> bool {
+    let mut chars = option.chars();
+    chars.next().is_some_and(|c| NUMBERED_OPTIONS.contains(&c))
+        && chars
+            .as_str()
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '%')
+}
+
+fn pr(words: &[String], dir: PathBuf) -> Option<PrDiff> {
+    let args = match words {
+        [pr, diff, args @ ..] if pr == "pr" && diff == "diff" => args,
+        _ => return None,
+    };
+    let mut number = None;
+    let mut repo = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--patch" => {}
+            option if option.starts_with("--color=") => {}
+            option if REPO_OPTIONS.contains(&option) => {
+                let value = args.next().filter(|value| !value.starts_with('-'))?;
+                repo = vec![option.to_owned(), value.clone()];
+            }
+            option if option.starts_with("--repo=") => {
+                repo = vec![option.to_owned()];
+            }
+            digits if digits.chars().all(|c| c.is_ascii_digit()) && !digits.is_empty() => {
+                number.replace(digits.to_owned()).is_none().then_some(())?;
+            }
+            _ => return None,
+        }
+    }
+    Some(PrDiff {
+        dir,
+        number: number?,
+        repo,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(command: &str) -> Option<Diff> {
+        diff(command, Path::new("/nowhere"), Some(Path::new("/home/me")))
+    }
+
+    fn git_of(command: &str) -> Option<GitDiff> {
+        match read(command)? {
+            Diff::Git(git) => Some(git),
+            Diff::Pr(_) => None,
+        }
+    }
+
+    #[test]
+    fn a_diff_of_revisions_is_read_with_its_directory() {
+        let git = git_of("cd sub && git diff main...HEAD -w").unwrap();
+        assert_eq!(git.subcommand, Subcommand::Diff);
+        assert_eq!(git.args, ["main...HEAD", "-w"]);
+        assert_eq!(git.dir, Path::new("/nowhere/sub"));
+        assert_eq!(
+            git_of("git --no-pager show abc123 -U5").unwrap().args,
+            ["abc123", "-U5"]
+        );
+        assert!(git_of("git diff 2>&1").is_some());
+        assert_eq!(git_of("git diff HEAD~2").unwrap().args, ["HEAD~2"]);
+        assert!(git_of("git diff ~/x").is_none());
+    }
+
+    #[test]
+    fn a_pull_request_diff_is_read_with_its_number_and_repository() {
+        let Some(Diff::Pr(pr)) = read("gh pr diff 42 -R me/repo --color=never") else {
+            panic!("not read");
+        };
+        assert_eq!(
+            (pr.number.as_str(), pr.repo),
+            ("42", vec!["-R".into(), "me/repo".into()])
+        );
+        assert!(read("gh pr diff --repo=me/x 7").is_some());
+    }
+
+    #[test]
+    fn a_command_that_does_more_or_prints_less_is_not_read() {
+        for command in [
+            "git diff main | head",
+            "git diff main > out.patch",
+            "git diff main && echo done",
+            "echo a; git diff main",
+            "git diff --stat",
+            "git diff --name-only main",
+            "git diff main -- src",
+            "git diff main $(pwd)",
+            "git diff --ext-diff",
+            "git diff --output=x",
+            "git diff --ext",
+            "git -c core.pager=x diff",
+            "git show HEAD:file",
+            "git log -p",
+            "(git diff main)",
+            "cd - && git diff main",
+            "gh pr diff 42 --name-only",
+            "gh pr diff",
+            "gh pr diff feature",
+            "gh pr diff 4 5",
+            "gh pr diff 42 --exec x",
+            "gh pr diff 42 -R",
+            "gh pr diff 42 -R --patch",
+            "cd sub | git diff main",
+            "git diff main | cd sub",
+            "gh pr view 42",
+            "echo $(git diff main)",
+        ] {
+            assert_eq!(read(command), None, "{command}");
+        }
+    }
+}

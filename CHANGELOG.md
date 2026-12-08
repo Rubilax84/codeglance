@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A large diff printed whole is refused.** The hook refuses a Bash call
+  that is only `git diff` or `git show` of revisions, or `gh pr diff N`,
+  whose output goes to the screen whole and changes over 400 lines (git
+  asked with `--shortstat`, GitHub with `gh pr view --json`, 3 seconds at
+  most). The refusal lists the files changed (the first 60), names lockfiles
+  and generated files as the ones to skip and gives the ways in:
+  `git diff <args> -- <path>`, `codeglance review --diff <base>`,
+  `gh pr diff N --name-only`; the same call made again runs. A diff piped,
+  redirected, as a stat, limited to paths, among other commands, with an
+  option off its list or that cannot be measured runs as asked. The way
+  past a refusal is now one `Hatch` shared with the reread guard.
 - **A file read again unchanged is refused.** The hook refuses a Read, or a
   Bash call of nothing but plain `cat` and `sed -n A,Bp` reads (and `cd`s),
   of lines the same context already read whole from a file of the

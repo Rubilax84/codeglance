@@ -15,6 +15,19 @@ const CD: &str = "cd";
 const PREVIOUS_DIR: &str = "-";
 const HOME_DIR: &str = "~";
 
+/// Redirections of the errors, so common after a command that they should
+/// not stop the reading; they change nothing of what it prints.
+const ERRORS_REDIRECTED: &[&str] = &["2>/dev/null", "2>&1"];
+
+/// The command with the redirections of its errors taken out.
+pub fn without_error_redirections(command: &str) -> String {
+    ERRORS_REDIRECTED
+        .iter()
+        .fold(command.to_owned(), |text, redirection| {
+            text.replace(redirection, " ")
+        })
+}
+
 /// One simple command of a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Segment {
