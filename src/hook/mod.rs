@@ -106,6 +106,7 @@ pub fn answer(event: &Value) -> Option<Value> {
 /// Why the `PreToolUse` event should not run, from any guard.
 fn guard_refusal(event: &Value) -> Option<String> {
     ReadGuard::standard()
+        .with_sessions(sessions_dir().unwrap_or_default())
         .refusal(event)
         .or_else(|| GrepGuard.refusal(event))
         .or_else(|| DiffGuard::standard(sessions_dir()?).refusal(event))

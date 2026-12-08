@@ -11,7 +11,8 @@
 //! It only ever refuses or stays silent: whatever it cannot judge (another
 //! tool, a range over a part of the file, a language without an outliner,
 //! a file outside git or ignored by it, input it cannot parse) runs as
-//! asked.
+//! asked. A refused call made again right after runs, so a whole file an
+//! agent needs is one call away; the outline still comes first.
 
 mod reads;
 mod source;
@@ -22,6 +23,8 @@ pub(super) use source::{git_ignores, repository_of};
 pub use together::TOGETHER_LINES;
 
 use super::BASH_TOOL;
+use super::board_memory::Memory;
+use super::hatch::Hatch;
 use crate::outline::Outliners;
 use crate::outlines;
 use crate::render;
@@ -40,14 +43,31 @@ pub const MOST_OF_A_FILE_PERCENT: usize = 80;
 /// The most lines of a file's outline carried in a refusal, plus one line
 /// saying what was left out.
 pub const OUTLINE_MAX_LINES: usize = 80;
+/// Where the call refused last is kept.
+const REFUSED_FILE: &str = "read-refused";
+/// Said at the end of a refusal that can be made again.
+const WAY_PAST: &str = "If you need the whole file, make this same call again and it runs.";
 
 pub struct ReadGuard {
     outliners: Outliners,
+    /// The folder sessions keep their own files in; without an absolute
+    /// one a refusal has no way past it.
+    sessions: PathBuf,
 }
 
 impl ReadGuard {
     pub fn new(outliners: Outliners) -> Self {
-        ReadGuard { outliners }
+        ReadGuard {
+            outliners,
+            sessions: PathBuf::new(),
+        }
+    }
+
+    /// The guard that lets a refused call made again run, keeping the
+    /// refusal in `sessions`.
+    pub fn with_sessions(mut self, sessions: PathBuf) -> Self {
+        self.sessions = sessions;
+        self
     }
 
     pub fn standard() -> Self {
@@ -104,6 +124,22 @@ impl ReadGuard {
                 false => "",
             }
         );
+        let hatch_memory = self
+            .sessions
+            .is_absolute()
+            .then(|| Memory::of(&self.sessions, event))
+            .flatten();
+        let message = match hatch_memory {
+            Some(memory) => {
+                let hatch = Hatch::new(&memory, REFUSED_FILE);
+                if hatch.take(event) {
+                    return None;
+                }
+                hatch.open(event);
+                format!("{message} {WAY_PAST}")
+            }
+            None => message,
+        };
         let outline = match (together, refused.as_slice()) {
             (false, [one]) => self.outline_of(one, &names[0]),
             _ => None,
@@ -224,6 +260,69 @@ mod tests {
             "cwd": "/",
             "tool_input": {"file_path": file},
         })
+    }
+
+    fn session_event(file: &Path, transcript: &Path) -> Value {
+        let mut event = read_event(file);
+        event["transcript_path"] = json!(transcript);
+        event
+    }
+
+    fn long_ts() -> Vec<u8> {
+        "export const x = 1;\n"
+            .repeat(LONG_FILE_LINES + 1)
+            .into_bytes()
+    }
+
+    #[test]
+    fn a_refused_read_made_again_runs_once_and_is_then_refused_again() {
+        let (_dir, file) = temp_repo_with("src/long.ts", &long_ts());
+        let sessions = tempfile::tempdir().unwrap();
+        let guard = ReadGuard::standard().with_sessions(sessions.path().to_path_buf());
+        let event = session_event(&file, Path::new("/t/abc.jsonl"));
+        let first = guard.refusal(&event).unwrap();
+        assert!(first.contains(WAY_PAST), "{first}");
+        assert!(first.contains("\n\n"), "the outline stays: {first}");
+        assert!(first.find(WAY_PAST) < first.find("\n\n"));
+        assert_eq!(guard.refusal(&event), None);
+        assert!(guard.refusal(&event).is_some(), "the way past is used up");
+    }
+
+    #[test]
+    fn a_different_read_is_still_refused_and_takes_the_way_past_of_the_last() {
+        let (_dir, file) = temp_repo_with("src/long.ts", &long_ts());
+        let sessions = tempfile::tempdir().unwrap();
+        let guard = ReadGuard::standard().with_sessions(sessions.path().to_path_buf());
+        let event = session_event(&file, Path::new("/t/abc.jsonl"));
+        let mut other = event.clone();
+        other["tool_input"]["limit"] = json!(500);
+        assert!(guard.refusal(&event).is_some());
+        assert!(guard.refusal(&other).is_some());
+        assert!(
+            guard.refusal(&event).is_some(),
+            "only the last is remembered"
+        );
+        assert_eq!(guard.refusal(&event), None);
+    }
+
+    #[test]
+    fn without_a_sessions_folder_the_refusal_has_no_way_past() {
+        let (_dir, file) = temp_repo_with("src/long.ts", &long_ts());
+        let event = session_event(&file, Path::new("/t/abc.jsonl"));
+        for guard in [
+            ReadGuard::standard(),
+            ReadGuard::standard().with_sessions("relative".into()),
+        ] {
+            let first = guard.refusal(&event).unwrap();
+            assert!(!first.contains(WAY_PAST), "{first}");
+            assert!(guard.refusal(&event).is_some());
+        }
+        let sessions = tempfile::tempdir().unwrap();
+        let guard = ReadGuard::standard().with_sessions(sessions.path().to_path_buf());
+        let no_transcript = read_event(&file);
+        let first = guard.refusal(&no_transcript).unwrap();
+        assert!(!first.contains(WAY_PAST), "{first}");
+        assert!(guard.refusal(&no_transcript).is_some());
     }
 
     #[test]

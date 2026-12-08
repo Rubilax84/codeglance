@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A refused whole read of a long file can be made again.** The read guard still
+  refuses first, with the outline, but the same call made again right after
+  runs (`read-refused`, one `Hatch` like the diff and reread guards); a third
+  is refused again, and without a sessions folder it refuses as before.
 - Removed: `codeglance recall` and the after-compaction notes; use `envai recall`.
 - **A large diff printed whole is refused.** The hook refuses a Bash call
   that is only `git diff` or `git show` of revisions, or `gh pr diff N`,
