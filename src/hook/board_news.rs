@@ -5,12 +5,12 @@
 //! kept in its own folder, so each is said once. A call that finds the
 //! board unchanged since the last look costs two small reads and a stat.
 
-use super::board_memory::Memory;
+use super::board_memory::{Memory, board_of};
 use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
 use super::edits::edited_files;
 use crate::board::{
-    Board, Entry, ORIENTATION, alive, claims_of, entry_line, latest, look_since, newest, news,
-    open_claims, parent, reader_in, render, shown,
+    Board, Entry, ORIENTATION, alive, claims_of, entry_line, envai_on_path, latest, look_since,
+    newest, news, open_claims, parent, reader_in, render, shown,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -52,6 +52,7 @@ impl BoardNews {
         let entries = board.entries();
         let own = parent();
         let marks: Vec<_> = board
+            .marks()
             .present()
             .into_iter()
             .filter(|mark| own.is_none() || mark.parent != own)
@@ -64,7 +65,14 @@ impl BoardNews {
         }
         Some(format!(
             "{START_HEADING}\n{}",
-            render(None, &marks, &claims, latest(&fresh, NEWS_AT_ONCE), now)
+            render(
+                None,
+                &marks,
+                &claims,
+                latest(&fresh, NEWS_AT_ONCE),
+                now,
+                envai_on_path()
+            )
         ))
     }
 
@@ -118,11 +126,7 @@ impl BoardNews {
     /// The folder of the session, or of the subagent, of `event`, and the
     /// board of its directory's repository.
     fn open(&self, event: &Value) -> Option<(Memory, Board, String)> {
-        let cwd = event["cwd"].as_str()?;
-        let memory = Memory::of(&self.sessions, event)?;
-        let root = memory.root_of(cwd)?;
-        let board = Board::new(&self.boards, Path::new(&root));
-        board.dir().is_dir().then_some((memory, board, root))
+        board_of(&self.sessions, &self.boards, event)
     }
 }
 

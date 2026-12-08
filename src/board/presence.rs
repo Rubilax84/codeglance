@@ -3,6 +3,7 @@
 //! anything. A process that ended without leaving is found dead and its
 //! mark removed by whoever looks next.
 
+use super::session::plain_or_none;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -17,6 +18,14 @@ pub struct Mark {
     /// their own seat by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<u32>,
+    /// The agent's session as its client names it, set by the agent's hook
+    /// (`Marks::name_session`): the server itself cannot know it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "plain_or_none"
+    )]
+    pub session: Option<String>,
 }
 
 /// Removes its mark when the process leaves the board.

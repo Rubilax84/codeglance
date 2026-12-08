@@ -2,6 +2,7 @@
 //! What an agent typed is cut to one short line, and what it claims is
 //! named relative to the repository, never a path outside it.
 
+use super::session::{plain_or_none, session_id};
 use crate::neighbours::short;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,13 @@ pub struct Entry {
     /// The process that holds a claim: the claim ends with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+    /// The writer's session as its client names it, when its hook told.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "plain_or_none"
+    )]
+    pub session: Option<String>,
 }
 
 impl Entry {
@@ -87,6 +95,15 @@ impl Entry {
         }
     }
 
+    /// The entry as written in the session `session`; an id that is not
+    /// plain is dropped.
+    pub fn with_session(self, session: Option<&str>) -> Entry {
+        Entry {
+            session: session.and_then(session_id),
+            ..self
+        }
+    }
+
     fn bare(by: &str, kind: Kind, at: u64) -> Entry {
         Entry {
             at,
@@ -96,6 +113,7 @@ impl Entry {
             files: Vec::new(),
             until: None,
             pid: None,
+            session: None,
         }
     }
 }
@@ -199,6 +217,82 @@ mod tests {
         assert!(Entry::claim("a 1", vec![], "why", 1, 9, None).is_err());
         let release = Entry::release("a 1", vec![], 3);
         assert_eq!((release.kind, release.files.len()), (Kind::Release, 0));
+    }
+
+    const SESSION: &str = "0b7d3c1e-5f2a-4c8e-9d61-3a4b5c6d7e8f";
+
+    #[test]
+    fn an_entry_carries_its_session_only_when_one_was_told_and_it_is_plain() {
+        let claim = Entry::claim("a 1", vec!["x.rs".into()], "", 1, 9, None).unwrap();
+        assert_eq!(claim.clone().with_session(None).session, None);
+        let told = claim.clone().with_session(Some(SESSION));
+        assert_eq!(told.session.as_deref(), Some(SESSION));
+        assert_eq!(
+            Entry {
+                session: None,
+                ..told
+            },
+            claim,
+            "nothing else changes"
+        );
+        let long = "x".repeat(65);
+        for odd in ["a b", "a/b", "..", long.as_str()] {
+            assert_eq!(claim.clone().with_session(Some(odd)).session, None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn a_board_line_with_or_without_a_session_reads_and_an_odd_one_reads_as_none() {
+        let old = r#"{"at":5,"by":"codex 7","kind":"claim","files":["a.rs"],"until":9}"#;
+        let old: Entry = serde_json::from_str(old).unwrap();
+        assert_eq!((old.session, old.until), (None, Some(9)));
+        let note = Entry::note("codex 7", "hi", 5)
+            .unwrap()
+            .with_session(Some(SESSION));
+        let line = serde_json::to_string(&note).unwrap();
+        assert!(
+            line.contains(&format!(r#""session":"{SESSION}""#)),
+            "{line}"
+        );
+        assert_eq!(serde_json::from_str::<Entry>(&line).unwrap(), note);
+        let bare = serde_json::to_string(&Entry::note("codex 7", "hi", 5).unwrap()).unwrap();
+        assert!(!bare.contains("session"), "{bare}");
+        for odd in [r#""a/b""#, r#""..""#, r#""a b""#, "null", "17"] {
+            let line = format!(r#"{{"at":5,"by":"c","kind":"note","text":"t","session":{odd}}}"#);
+            match serde_json::from_str::<Entry>(&line) {
+                Ok(entry) => assert_eq!(entry.session, None, "{odd}"),
+                Err(_) => assert_eq!(odd, "17", "only a wrong type is no entry"),
+            }
+        }
+    }
+
+    /// The fields an older codeglance knows: it must read a line this one
+    /// writes, so a session is only ever added.
+    #[test]
+    fn an_older_codeglance_reads_a_line_with_a_session() {
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct Older {
+            at: u64,
+            by: String,
+            kind: Kind,
+            #[serde(default)]
+            text: String,
+            #[serde(default)]
+            files: Vec<String>,
+            #[serde(default)]
+            until: Option<u64>,
+            #[serde(default)]
+            pid: Option<u32>,
+        }
+        let claim = Entry::claim("a 1", vec!["x.rs".into()], "why", 1, 9, Some(4))
+            .unwrap()
+            .with_session(Some(SESSION));
+        let older: Older = serde_json::from_str(&serde_json::to_string(&claim).unwrap()).unwrap();
+        assert_eq!(
+            (older.at, older.pid, older.files),
+            (1, Some(4), vec!["x.rs".to_owned()])
+        );
     }
 
     #[test]

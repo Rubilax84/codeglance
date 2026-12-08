@@ -1,6 +1,7 @@
 //! The files a session keeps of the board in its own folder: what it saw,
 //! its name there, the claims it heard of and its repository.
 
+use crate::board::Board;
 use crate::repo::Root;
 use crate::sessions::{session_dir, session_name};
 use serde_json::Value;
@@ -72,4 +73,19 @@ impl Memory {
         self.write(PLACE_FILE, &format!("{cwd}\n{root}"));
         Some(root)
     }
+}
+
+/// The memory of the session (or subagent) of `event`, the board of its
+/// directory's repository among `boards`, and that repository; nothing
+/// until the board was made.
+pub(super) fn board_of(
+    sessions: &Path,
+    boards: &Path,
+    event: &Value,
+) -> Option<(Memory, Board, String)> {
+    let cwd = event["cwd"].as_str()?;
+    let memory = Memory::of(sessions, event)?;
+    let root = memory.root_of(cwd)?;
+    let board = Board::new(boards, Path::new(&root));
+    board.dir().is_dir().then_some((memory, board, root))
 }

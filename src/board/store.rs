@@ -2,11 +2,12 @@
 //! the repository's path, so two repositories never share one and nothing
 //! of it sits inside a repository. `board.jsonl` holds the entries, one a
 //! line, appended; `present/<pid>` marks a process at the board while it
-//! runs; `root` names the repository for whoever looks at the folders.
+//! runs (`marks`); `root` names the repository for whoever looks at the folders.
 //! Everything 0600 in folders 0700: agents write what they decided there.
 
 use super::entry::Entry;
-use super::presence::{Mark, MarkGuard, alive, parent};
+use super::marks::Marks;
+use super::presence::{Mark, MarkGuard, parent};
 use crate::sessions::session_dir::{PRIVATE_FILE_MODE, create_private_dir};
 use anyhow::{Context, Result};
 use std::fs::{self, OpenOptions};
@@ -17,7 +18,6 @@ use std::time::{Duration, UNIX_EPOCH};
 /// Where every repository's board is kept, under the home directory.
 pub const BOARDS_DIR: &str = ".cache/codeglance/board";
 const ENTRIES_FILE: &str = "board.jsonl";
-const PRESENT_DIR: &str = "present";
 const ROOT_FILE: &str = "root";
 const KEY_CHARS: usize = 16;
 /// Past this size the board drops what is older than `KEPT`.
@@ -83,50 +83,18 @@ impl Board {
     /// Marks the process `pid` at the board as `by` until the guard goes.
     pub fn enter(&self, by: &str, pid: u32, since: u64, root: &Path) -> Result<MarkGuard> {
         self.make(root)?;
-        let present = self.dir.join(PRESENT_DIR);
-        create_private_dir(&present)?;
-        let file = present.join(pid.to_string());
-        let mark = Mark {
+        self.marks().write(&Mark {
             by: by.to_owned(),
             pid,
             since,
             parent: parent(),
-        };
-        private_file(&file, false)?.write_all(serde_json::to_string(&mark)?.as_bytes())?;
-        Ok(MarkGuard::new(file))
-    }
-
-    /// The processes at the board that still run; the marks of those that
-    /// ended without leaving are removed.
-    /// Whether `name` is the seat of a server at the board now, or of a
-    /// subagent it serves: a name the command line may not take.
-    pub fn is_running_seat(&self, name: &str) -> bool {
-        self.present().iter().any(|mark| {
-            name.strip_prefix(mark.by.as_str())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with(" / "))
+            session: None,
         })
     }
 
-    pub fn present(&self) -> Vec<Mark> {
-        let Ok(files) = fs::read_dir(self.dir.join(PRESENT_DIR)) else {
-            return Vec::new();
-        };
-        let mut marks: Vec<Mark> = files
-            .flatten()
-            .filter_map(|file| {
-                let mark: Mark =
-                    serde_json::from_str(&fs::read_to_string(file.path()).ok()?).ok()?;
-                match alive(mark.pid) {
-                    true => Some(mark),
-                    false => {
-                        let _ = fs::remove_file(file.path());
-                        None
-                    }
-                }
-            })
-            .collect();
-        marks.sort_by_key(|mark| mark.since);
-        marks
+    /// Who is at the board.
+    pub fn marks(&self) -> Marks {
+        Marks::of(&self.dir)
     }
 
     fn make(&self, root: &Path) -> Result<()> {
@@ -191,6 +159,7 @@ fn private_file(file: &Path, append: bool) -> Result<fs::File> {
 mod tests {
     use super::*;
     use crate::board::entry::Kind;
+    use crate::board::marks::PRESENT_DIR;
 
     fn board() -> (tempfile::TempDir, Board, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -324,12 +293,12 @@ mod tests {
         let dead = board.dir().join(PRESENT_DIR).join("999999999");
         fs::write(&dead, r#"{"by":"ghost","pid":999999999,"since":1}"#).unwrap();
         fs::write(board.dir().join(PRESENT_DIR).join("junk"), "not a mark").unwrap();
-        let present = board.present();
+        let present = board.marks().present();
         assert_eq!(present.len(), 1);
         assert_eq!((present[0].by.as_str(), present[0].pid), ("codex 1", own));
         assert!(!dead.exists(), "the dead mark is removed");
         drop(guard);
-        assert!(board.present().is_empty(), "it left");
+        assert!(board.marks().present().is_empty(), "it left");
     }
 
     #[test]
@@ -343,14 +312,14 @@ mod tests {
             format!("claude-code {pid}"),
             format!("claude-code {pid} / a1b2c3d4"),
         ] {
-            assert!(board.is_running_seat(&taken), "{taken}");
+            assert!(board.marks().is_running_seat(&taken), "{taken}");
         }
         for free in [
             "aider".to_owned(),
             format!("claude-code {pid}0"),
             "claude-code".to_owned(),
         ] {
-            assert!(!board.is_running_seat(&free), "{free}");
+            assert!(!board.marks().is_running_seat(&free), "{free}");
         }
     }
 }

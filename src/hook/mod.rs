@@ -10,13 +10,14 @@
 //! the context read already and that has not changed. `context_size`
 //! nudges a long session on `UserPromptSubmit` to compact or hand off once
 //! its context crosses a threshold. `board_news` brings the board to a session
-//! without its asking, and `board_caller` tells the server which subagent
-//! makes a board call.
+//! without its asking, `board_caller` tells the server which subagent
+//! makes a board call, and `board_session` which session it serves.
 
 mod agy;
 mod board_caller;
 mod board_memory;
 mod board_news;
+mod board_session;
 mod board_tool;
 mod context_size;
 pub(crate) mod diff_guard;
@@ -31,6 +32,7 @@ mod same_file;
 
 pub use board_caller::BoardCaller;
 pub use board_news::BoardNews;
+pub use board_session::BoardSession;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
@@ -72,6 +74,12 @@ pub fn answer(event: &Value) -> Option<Value> {
             if let Some(caller) = board_caller() {
                 caller.record(event);
             }
+            if event["tool_name"]
+                .as_str()
+                .is_some_and(board_tool::is_board_tool)
+            {
+                name_session(event);
+            }
             guard_refusal(event).map(|reason| refusal_output(&reason))
         }
         POST_COMPACT => {
@@ -81,6 +89,7 @@ pub fn answer(event: &Value) -> Option<Value> {
             None
         }
         SESSION_START => {
+            name_session(event);
             let sessions = sessions_dir().unwrap_or_default();
             RereadGuard::new(sessions.clone()).forget_at_start(event);
             let roster = Roster.context(event, SystemTime::now());
@@ -88,6 +97,9 @@ pub fn answer(event: &Value) -> Option<Value> {
             joined(SESSION_START, [roster, board])
         }
         name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
+            if name == USER_PROMPT_SUBMIT {
+                name_session(event);
+            }
             let sessions = sessions_dir().unwrap_or_default();
             let board = board_news(&sessions).and_then(|news| news.notice(event, board::now()));
             let context_size = (name == USER_PROMPT_SUBMIT)
@@ -124,6 +136,15 @@ fn board_news(sessions: &std::path::Path) -> Option<BoardNews> {
 fn board_caller() -> Option<BoardCaller> {
     let (sessions, boards) = board_places(&sessions_dir().unwrap_or_default())?;
     Some(BoardCaller::new(sessions, boards))
+}
+
+/// The session's id on its server's seat, for the entries the server
+/// writes: at the start, at each prompt (the server may have started after
+/// the session) and before a board call, so the first claim carries it.
+fn name_session(event: &Value) {
+    if let Some((sessions, boards)) = board_places(&sessions_dir().unwrap_or_default()) {
+        BoardSession::new(sessions, boards).record(event);
+    }
 }
 
 /// The sessions' folder and the boards' folder, both absolute.

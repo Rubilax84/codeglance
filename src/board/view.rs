@@ -5,6 +5,8 @@
 
 use super::entry::{Entry, Kind};
 use super::presence::Mark;
+use super::recall::RECALL_HINT;
+use super::session::session_shown;
 use crate::neighbours::short;
 
 /// Said with everything another agent wrote.
@@ -91,17 +93,26 @@ pub fn claims_of<'a>(claims: &'a [Entry], file: &str, reader: Option<&str>) -> V
         .collect()
 }
 
-/// `codex 5120 (12 min), claude-code 4410 (2 h)`: who is here and for how
-/// long, the longest first.
+/// `codex 5120 (12 min), claude-code 4410 · session 1a2b3c4d (2 h)`: who
+/// is here, in which session when its hook told, and for how long, the
+/// longest first.
 pub fn present_line(marks: &[Mark], now: u64) -> String {
     marks
         .iter()
-        .map(|mark| format!("{} ({})", shown(&mark.by), since(mark.since, now)))
+        .map(|mark| {
+            format!(
+                "{}{} ({})",
+                shown(&mark.by),
+                session_part(mark.session.as_deref()),
+                since(mark.since, now)
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-/// `- src/a.rs, src/b.rs · codex 5120 · 40 min left · "why"`.
+/// `- src/a.rs, src/b.rs · codex 5120 · session 1a2b3c4d · 40 min left ·
+/// "why"`, the session when its writer's hook told.
 pub fn claim_line(claim: &Entry, now: u64) -> String {
     let left = claim.until.map_or(String::new(), |until| {
         let micros = until.saturating_sub(now).div_ceil(MICROS_PER_MINUTE);
@@ -112,7 +123,18 @@ pub fn claim_line(claim: &Entry, now: u64) -> String {
         false => format!(" · \"{}\"", shown(&short(&claim.text, NOTE_SHOWN_CHARS))),
     };
     let files = shown(&claim.files.join(", "));
-    format!("- {files} · {}{left}{why}", shown(&claim.by))
+    format!(
+        "- {files} · {}{}{left}{why}",
+        shown(&claim.by),
+        session_part(claim.session.as_deref())
+    )
+}
+
+/// ` · session 1a2b3c4d`, or nothing without a session.
+fn session_part(session: Option<&str>) -> String {
+    session.map_or(String::new(), |id| {
+        format!(" · session {}", shown(session_shown(id)))
+    })
 }
 
 /// `- 12 min ago · codex 5120: the note`, a claim as what it claims,
@@ -142,13 +164,15 @@ pub fn entry_line(entry: &Entry, open: &[Entry], now: u64, chars: usize) -> Stri
 }
 
 /// The whole board for one reader: who is here, the claims that hold and
-/// the news, each part left out when empty.
+/// the news, each part left out when empty; with `recall` (envai is
+/// installed) and a session on a line, where to read why.
 pub fn render(
     reader: Option<&str>,
     marks: &[Mark],
     claims: &[Entry],
     news: &[&Entry],
     now: u64,
+    recall: bool,
 ) -> String {
     let mut parts = Vec::new();
     if let Some(reader) = reader {
@@ -171,6 +195,11 @@ pub fn render(
                 .collect();
             parts.push(format!("New:\n{}", lines.join("\n")));
         }
+    }
+    let sessions = marks.iter().any(|mark| mark.session.is_some())
+        || claims.iter().any(|claim| claim.session.is_some());
+    if recall && sessions {
+        parts.push(RECALL_HINT.to_owned());
     }
     if !claims.is_empty() || !news.is_empty() {
         parts.push(ORIENTATION.to_owned());
@@ -332,6 +361,7 @@ mod tests {
             pid: 5,
             since: now - 12 * MIN,
             parent: None,
+            session: None,
         }];
         let held = claim(
             "codex 5",
@@ -346,6 +376,7 @@ mod tests {
             std::slice::from_ref(&held),
             &[&note],
             now,
+            true,
         );
         assert_eq!(
             text,
@@ -357,7 +388,7 @@ mod tests {
                 + ORIENTATION
         );
         assert_eq!(
-            render(None, &[], &[], &[], now),
+            render(None, &[], &[], &[], now, true),
             "Nobody else is at the board now.\nNothing new on the board."
         );
         let bare = Entry::claim("a 1", vec!["x".into()], "", 0, now + 3 * 60 * MIN, None).unwrap();
@@ -379,7 +410,7 @@ mod tests {
             entry_line(&held, &[another], now, 50).ends_with(" (ended)"),
             "another writer's claim of the same moment holds nothing of it"
         );
-        let both = render(None, &[], std::slice::from_ref(&held), &[&held], now);
+        let both = render(None, &[], std::slice::from_ref(&held), &[&held], now, true);
         assert!(
             both.contains("claimed src/a.rs, src/b.rs: \"why\"\n"),
             "the board's news reads its claims against those that hold: {both}"
@@ -393,6 +424,67 @@ mod tests {
             claim_line(&ending, now),
             "- x · a 1 · 1 min left",
             "rounded up"
+        );
+    }
+
+    #[test]
+    fn a_seat_and_a_claim_name_their_session_short_and_envai_is_pointed_to_once() {
+        let now = 1000 * MIN;
+        let session = "0b7d3c1e-5f2a-4c8e-9d61-3a4b5c6d7e8f";
+        let mark = |session: Option<&str>| Mark {
+            by: "codex 5".into(),
+            pid: 5,
+            since: now - 12 * MIN,
+            parent: None,
+            session: session.map(str::to_owned),
+        };
+        let held = claim("codex 5", &["src/a.rs"], now + 40 * MIN, None);
+        let told = held.clone().with_session(Some(session));
+        assert_eq!(
+            present_line(&[mark(Some(session)), mark(None)], now),
+            "codex 5 · session 0b7d3c1e (12 min), codex 5 (12 min)"
+        );
+        assert_eq!(
+            claim_line(&told, now),
+            "- src/a.rs · codex 5 · session 0b7d3c1e · 40 min left · \"why\""
+        );
+        assert_eq!(
+            claim_line(&held, now),
+            "- src/a.rs · codex 5 · 40 min left · \"why\""
+        );
+        let board = |marks: &[Mark], claims: &[Entry], recall: bool| {
+            render(None, marks, claims, &[], now, recall)
+        };
+        let hinted = board(&[mark(Some(session))], &[told.clone(), told.clone()], true);
+        assert_eq!(hinted.matches(RECALL_HINT).count(), 1, "{hinted}");
+        assert!(
+            hinted.ends_with(&format!("{RECALL_HINT}\n{ORIENTATION}")),
+            "{hinted}"
+        );
+        assert!(
+            board(&[mark(Some(session))], &[], true).ends_with(RECALL_HINT),
+            "a seat's session alone"
+        );
+        assert!(
+            board(&[mark(None)], std::slice::from_ref(&told), true).contains(RECALL_HINT),
+            "a claim's session alone"
+        );
+        assert!(
+            !board(&[mark(Some(session))], std::slice::from_ref(&told), false)
+                .contains(RECALL_HINT),
+            "envai is not installed"
+        );
+        assert!(
+            !board(&[mark(None)], std::slice::from_ref(&held), true).contains(RECALL_HINT),
+            "no session to look up"
+        );
+        let odd = Mark {
+            session: Some("x\u{1b}[2J".into()),
+            ..mark(None)
+        };
+        assert!(
+            !present_line(&[odd], now).contains('\u{1b}'),
+            "a session planted in a file is text only"
         );
     }
 
@@ -414,6 +506,7 @@ mod tests {
             pid: 1,
             since: now,
             parent: None,
+            session: None,
         }];
         assert_eq!(present_line(&marks, now), format!("{shown_odd} (0 min)"));
         assert_eq!(
