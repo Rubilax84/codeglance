@@ -287,10 +287,12 @@ fn the_call_refused_runs_when_made_again_once() {
     assert_eq!(guard.refusal(&event), None);
     assert!(guard.refusal(&event).is_some(), "the way past is used up");
     assert!(guard.refusal(&other).is_some());
-    assert!(
-        guard.refusal(&event).is_some(),
-        "another call refused since"
+    assert_eq!(
+        guard.refusal(&event),
+        None,
+        "another call refused since takes nothing of its way past"
     );
+    assert_eq!(guard.refusal(&other), None);
 }
 
 #[test]

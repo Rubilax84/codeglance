@@ -13,6 +13,9 @@ use tree_sitter::{LANGUAGE_VERSION, MIN_COMPATIBLE_LANGUAGE_VERSION};
 const OTHERS_WRITE: u32 = 0o022;
 const ROOT: u32 = 0;
 const MODE_BITS: u32 = 0o7777;
+/// The sticky bit: in such a folder only an entry's owner may rename or
+/// remove it, so a shared `/tmp` above the folder cannot swap it.
+const STICKY: u32 = 0o1000;
 
 /// The library at `path` when it may be loaded: why not, otherwise.
 #[cfg(unix)]
@@ -22,6 +25,7 @@ pub fn vet(path: &Path, sum: &str) -> Result<(), String> {
     let dir = path.parent().ok_or("it has no folder")?;
     let folder = fs::metadata(dir).map_err(|e| format!("its folder: {e}"))?;
     guard("its folder", &folder, me)?;
+    guard_ancestors(dir, me)?;
     let link = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     if !link.file_type().is_file() {
         return Err("it is not a regular file (a link or a folder)".into());
@@ -48,7 +52,8 @@ pub fn vet(_path: &Path, _sum: &str) -> Result<(), String> {
 pub fn vet_folder(dir: &Path) -> Result<(), String> {
     let me = rustix::process::geteuid().as_raw();
     let folder = fs::metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    guard(&dir.display().to_string(), &folder, me)
+    guard(&dir.display().to_string(), &folder, me)?;
+    guard_ancestors(dir, me)
 }
 
 #[cfg(not(unix))]
@@ -83,6 +88,32 @@ fn guard(what: &str, meta: &Metadata, me: u32) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Every folder above `dir`, its links resolved: one another user could
+/// rename would let them put a folder of their own in its place.
+#[cfg(unix)]
+fn guard_ancestors(dir: &Path, me: u32) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let real = fs::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for above in real.ancestors().skip(1) {
+        let meta = fs::metadata(above).map_err(|e| format!("{}: {e}", above.display()))?;
+        if !ancestor_safe(meta.uid(), meta.mode(), me) {
+            return Err(format!(
+                "{} above its folder belongs to user {} or may be written by others (mode {:o})",
+                above.display(),
+                meta.uid(),
+                meta.mode() & MODE_BITS
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A folder above a library's: owned by the user or root, and written by
+/// nobody else unless sticky.
+pub fn ancestor_safe(owner: u32, mode: u32, me: u32) -> bool {
+    trusted_owner(owner, me) && (!others_may_write(mode) || mode & STICKY != 0)
 }
 
 /// Only the user codeglance runs as, or root, may own a library or its folder.
@@ -122,6 +153,38 @@ mod tests {
             others_may_write(0o41777),
             "a sticky /tmp is still everyone's"
         );
+    }
+
+    #[test]
+    fn a_folder_above_is_safe_owned_by_the_user_or_root_and_shared_only_when_sticky() {
+        assert!(ancestor_safe(501, 0o40755, 501));
+        assert!(ancestor_safe(ROOT, 0o40755, 501));
+        assert!(ancestor_safe(ROOT, 0o41777, 501), "a sticky /tmp");
+        assert!(!ancestor_safe(ROOT, 0o40777, 501), "a shared folder");
+        assert!(!ancestor_safe(501, 0o40775, 501), "group-written");
+        assert!(!ancestor_safe(502, 0o40755, 501), "another user's");
+        assert!(!ancestor_safe(502, 0o41777, 501), "another user's, sticky");
+    }
+
+    #[test]
+    fn a_library_folder_under_a_shared_folder_is_refused_unless_it_is_sticky() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("shared");
+        let folder = shared.join("grammars");
+        fs::create_dir_all(&folder).unwrap();
+        let mode = |bits| fs::set_permissions(&shared, fs::Permissions::from_mode(bits)).unwrap();
+        assert!(vet_folder(&folder).is_ok());
+        mode(0o777);
+        let refused = vet_folder(&folder).unwrap_err();
+        assert!(refused.contains("shared above its folder"), "{refused}");
+        let library = folder.join("a.dylib");
+        fs::write(&library, b"library").unwrap();
+        let refused = vet(&library, &sha256(b"library")).unwrap_err();
+        assert!(refused.contains("shared above its folder"), "{refused}");
+        mode(0o1777);
+        assert!(vet_folder(&folder).is_ok());
+        assert!(vet(&library, &sha256(b"library")).is_ok());
     }
 
     #[test]

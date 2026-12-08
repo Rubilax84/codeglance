@@ -46,9 +46,7 @@ impl Record {
             stamp: Stamp::of(&path)?,
             path,
             first: read.first,
-            last: read
-                .count
-                .map(|count| (read.first + count).saturating_sub(1)),
+            last: read.last_asked(),
         })
     }
 

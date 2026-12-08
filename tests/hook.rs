@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use support::TempRepo;
+use support::hook_run::hook_at_home;
 
 /// What the hook prints for `event`, after checking it exits 0.
 fn hook(event: &str) -> String {
@@ -404,28 +405,6 @@ fn a_file_whose_outline_cannot_be_built_keeps_the_refusal_without_an_outline() {
             LONG_FILE_LINES + 1
         )
     );
-}
-
-/// What the hook prints for `event` with `home` as the home directory: no
-/// model there, and the vectors stay in it.
-fn hook_at_home(event: &Value, home: &Path) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_codeglance"))
-        .arg("hook")
-        .env("HOME", home)
-        .env_remove("CODEGLANCE_MODEL")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(event.to_string().as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success());
-    String::from_utf8(out.stdout).unwrap()
 }
 
 fn compacted_session(home: &Path, summary: Option<&str>) -> std::path::PathBuf {

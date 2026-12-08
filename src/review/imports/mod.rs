@@ -35,7 +35,7 @@ impl<'a> Imports<'a> {
         Imports {
             importers: vec![
                 Box::new(typescript::TypeScript::new(repo, regions)),
-                Box::new(rust::Rust),
+                Box::new(rust::Rust::new(repo, regions)),
                 Box::new(python::Python),
                 Box::new(go::Go),
             ],

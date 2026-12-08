@@ -41,7 +41,10 @@ fn read_tool_lines(response: &Value, record: Record) -> Option<Record> {
     let first = file["startLine"].as_u64()? as usize;
     let count = file["numLines"].as_u64()? as usize;
     let total = file["totalLines"].as_u64()? as usize;
-    let last = (first + count).checked_sub(1).filter(|_| count > 0)?;
+    let last = first
+        .saturating_add(count)
+        .checked_sub(1)
+        .filter(|_| count > 0)?;
     Some(Record {
         first,
         last: (last < total).then_some(last),
@@ -57,4 +60,39 @@ pub fn bash_whole(response: &Value) -> bool {
         && response["isImage"] != true
         && response[PERSISTED].is_null()
         && response["stderr"].as_str().unwrap_or_default().is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn record() -> Record {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let read = crate::hook::read_guard::FileRead {
+            path: file.path().to_path_buf(),
+            first: usize::MAX - 1,
+            count: Some(usize::MAX),
+        };
+        let record = Record::of(&read).unwrap();
+        assert_eq!(
+            record.last,
+            Some(usize::MAX - 1),
+            "a huge range stops at the last line"
+        );
+        record
+    }
+
+    #[test]
+    fn lines_past_what_a_line_number_holds_stop_at_the_last_one() {
+        let huge = u64::MAX;
+        let answer = json!({"file": {"startLine": huge, "numLines": huge, "totalLines": huge}});
+        let kept = read_tool_lines(&answer, record()).unwrap();
+        assert_eq!((kept.first, kept.last), (usize::MAX, Some(usize::MAX - 1)));
+        let none = json!({"file": {"startLine": huge, "numLines": 0, "totalLines": huge}});
+        assert!(read_tool_lines(&none, record()).is_none(), "no lines");
+        let some = json!({"file": {"startLine": 3, "numLines": 2, "totalLines": 9}});
+        let kept = read_tool_lines(&some, record()).unwrap();
+        assert_eq!((kept.first, kept.last), (3, Some(4)));
+    }
 }

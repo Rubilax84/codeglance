@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -48,9 +49,10 @@ pub fn run(
         .map_err(|_| Failure::NotStarted)?;
     let mut stdout = child.stdout.take().ok_or(Failure::NotStarted)?;
     // Read as it runs, so a long output never fills the pipe and stalls it.
-    let reader = thread::spawn(move || {
+    let (send, read) = mpsc::channel();
+    thread::spawn(move || {
         let mut bytes = Vec::new();
-        stdout.read_to_end(&mut bytes).ok().map(|_| bytes)
+        let _ = send.send(stdout.read_to_end(&mut bytes).ok().map(|_| bytes));
     });
     let deadline = Instant::now() + limit;
     let status = loop {
@@ -65,10 +67,51 @@ pub fn run(
             }
         }
     };
-    let bytes = reader.join().ok().flatten().ok_or(Failure::Failed)?;
+    // A child of the program may hold the pipe past its exit: the end of
+    // the output is waited for up to the same deadline, the reader left.
+    let left = deadline.saturating_duration_since(Instant::now());
+    let bytes = match read.recv_timeout(left) {
+        Ok(bytes) => bytes.ok_or(Failure::Failed)?,
+        Err(_) => return Err(Failure::TimedOut),
+    };
     if status.success() {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     } else {
         Err(Failure::Failed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sh(script: &str, limit: Duration) -> Result<String, Failure> {
+        let args = ["-c".to_owned(), script.to_owned()];
+        run(OsStr::new("sh"), &args, Path::new("."), limit)
+    }
+
+    #[test]
+    fn a_child_holding_the_output_past_the_exit_is_timed_out_at_the_limit() {
+        let started = Instant::now();
+        let held = sh("(sleep 3 &); echo hi", Duration::from_millis(300));
+        assert_eq!(held, Err(Failure::TimedOut));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn an_output_a_failure_and_a_slow_program_each_get_their_answer() {
+        let limit = Duration::from_secs(5);
+        assert_eq!(sh("echo hi", limit), Ok("hi\n".to_owned()));
+        assert_eq!(sh("echo hi; exit 1", limit), Err(Failure::Failed));
+        assert_eq!(
+            sh("sleep 3", Duration::from_millis(100)),
+            Err(Failure::TimedOut)
+        );
+        let missing = run(OsStr::new("/nonexistent/x"), &[], Path::new("."), limit);
+        assert_eq!(missing, Err(Failure::NotStarted));
     }
 }

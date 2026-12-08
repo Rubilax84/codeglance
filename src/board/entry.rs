@@ -372,7 +372,10 @@ mod tests {
             "the path is checked as ever"
         );
         assert!(names(&["../a.ts#Cart"]).is_err());
-        assert_eq!(names(&["/repo#Cart"]).unwrap(), Vec::<String>::new());
+        assert!(
+            names(&["/repo#Cart"]).is_err(),
+            "no file before the `#`: a path beside the repository"
+        );
         assert_eq!(names(&["fix #12 now"]).unwrap(), ["fix #12 now"]);
     }
 

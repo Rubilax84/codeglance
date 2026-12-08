@@ -26,7 +26,6 @@ pub const OTHER: &str = "other";
 pub(crate) const PICTURE_KEY: &str = "picture";
 const MCP_PREFIX: &str = "mcp__";
 const MCP_SEP: &str = "__";
-const CD: &str = "cd";
 
 pub const EXT_CODE: &str = "code";
 pub const EXT_MD: &str = "md";
@@ -146,7 +145,7 @@ pub(crate) fn bash_group(segments: &[Segment]) -> &'static str {
         let all = shell::words(&segment.text);
         let words = shell::command(&all);
         let first = words.first()?;
-        if shell::program(first) == CD {
+        if shell::program(first) == shell::CD {
             return None;
         }
         Some(words.to_vec())

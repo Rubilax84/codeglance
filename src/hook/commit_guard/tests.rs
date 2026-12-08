@@ -1,3 +1,5 @@
+mod staged_in_the_line;
+
 use super::*;
 use crate::board::{Seat, alive};
 use crate::hook::board_memory::SELF_FILE;
@@ -121,10 +123,12 @@ fn a_staged_change_in_a_symbol_another_claimed_is_refused_once() {
         "and the way past is used up"
     );
     place.refusal("git commit -m y").unwrap();
-    assert!(
-        place.refusal("git commit -m x").is_some(),
-        "only the call refused last is let past"
+    assert_eq!(
+        place.refusal("git commit -m x"),
+        None,
+        "a call refused before another keeps its way past"
     );
+    assert_eq!(place.refusal("git commit -m y"), None);
 }
 
 #[test]

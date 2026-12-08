@@ -6,6 +6,7 @@
 mod fuse;
 mod hybrid;
 mod prior;
+pub mod progress;
 mod promise;
 mod rank;
 

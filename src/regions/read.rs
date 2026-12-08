@@ -96,7 +96,7 @@ impl Walker<'_> {
             self.loaded(node);
         }
         self.regions.keys.extend(key(node));
-        bindings(node, &mut self.regions.bindings);
+        bindings(node, self.source, &mut self.regions.bindings);
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         for child in children {

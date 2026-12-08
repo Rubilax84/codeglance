@@ -19,6 +19,8 @@
 
 mod changes;
 mod command;
+mod commit;
+mod pathspec;
 
 #[cfg(test)]
 mod tests;
@@ -32,7 +34,8 @@ use crate::board::{
 };
 use crate::repo::Repo;
 use changes::Git;
-use command::{Commit, Take, commits};
+use command::commits;
+use commit::{Commit, Take};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -157,7 +160,9 @@ impl CommitGuard {
             };
             let symbols: Box<dyn Symbols + '_> = match take {
                 Take::Staged => Box::new(Outlined::new(self.git.index(root))),
-                Take::Worktree(_) => Box::new(Outlined::new(Worktree(root.to_path_buf()))),
+                Take::Worktree(_) | Take::Untracked => {
+                    Box::new(Outlined::new(Worktree(root.to_path_buf())))
+                }
             };
             for (path, changed) in &touched {
                 if claims.iter().any(|claim| in_file(claim, path)) {

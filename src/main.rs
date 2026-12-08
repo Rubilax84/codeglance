@@ -10,15 +10,18 @@ use codeglance::lexical::DiskTerms;
 use codeglance::regions::DiskRegions;
 use codeglance::repo::{ONE_REPOSITORY, Root};
 use codeglance::review::{Review, pull_request};
-use codeglance::search::Search;
+use codeglance::search::{Search, progress::index_on_stderr};
 use codeglance::sessions;
 use codeglance::similar::{Changes, Similar};
 use codeglance::vectors::DiskVectors;
-use codeglance::{server, tools::Tools};
+use codeglance::{
+    server,
+    tools::{self, Tools},
+};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 /// The shape of a repository for an AI coding agent: projects, file maps,
 /// outlines and definitions, read through git; and code found by what it does.
@@ -324,6 +327,10 @@ fn run(cli: Cli) -> Result<()> {
         (Err(_), Command::Serve) => {
             return block_on(server::serve(Tools::nowhere(start), None, None, None, None));
         }
+        (Err(error), Command::File { path }) => {
+            println!("{}", tools::outline_alone(&start.join(path)).ok_or(error)??);
+            return Ok(());
+        }
         (Err(error), _) => return Err(error),
     };
     let (model, tokenizer) = (cli.model, cli.tokenizer);
@@ -362,7 +369,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Read { name, target } => {
             Tools::standard(&root).read_symbol(&name, target.as_deref())?
         }
-        Command::Index { target } => index(&search().context(SETUP)?, target.as_deref())?,
+        Command::Index { target } => index_on_stderr(&search().context(SETUP)?, target.as_deref())?,
         Command::Search { query, target } => {
             search().context(SETUP)?.search(&query, target.as_deref())?
         }
@@ -433,24 +440,3 @@ fn seat(root: &Root, name: &str) -> Result<Seat> {
 
 /// The longest name the command line takes for the board.
 const SEAT_NAME_CHARS: usize = 40;
-
-/// Progress on stderr, about a hundred updates whatever the size.
-fn index(search: &Search, target: Option<&str>) -> Result<String> {
-    let started = Instant::now();
-    let mut stderr = std::io::stderr();
-    let mut progress = |done: usize, total: usize| {
-        if done == total || done.is_multiple_of((total / 100).max(1)) {
-            let _ = write!(stderr, "\rindexing {done}/{total} files");
-            let _ = stderr.flush();
-        }
-    };
-    let report = search.index(target, &mut progress)?;
-    eprintln!();
-    Ok(format!(
-        "{} files, {} chunks ({} files embedded now) in {:.1} s",
-        report.files,
-        report.chunks,
-        report.embedded,
-        started.elapsed().as_secs_f64()
-    ))
-}

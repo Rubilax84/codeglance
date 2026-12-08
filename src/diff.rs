@@ -99,7 +99,13 @@ fn read(diff: &str, side: fn(&str) -> Option<Lines>, deleted_whole: bool) -> Hun
     let mut hunks = Hunks::new();
     let mut old: Option<String> = None;
     let mut current: Option<String> = None;
+    // The lines the hunk being read has still to show: inside it, a line
+    // is content by its first character alone (`+++ x` is an added `++ x`).
+    let mut left = Left::default();
     for line in diff.lines() {
+        if left.more() && left.take(line) {
+            continue;
+        }
         if let Some(source) = line.strip_prefix("--- ") {
             old = source
                 .trim_end_matches('\t')
@@ -114,13 +120,57 @@ fn read(diff: &str, side: fn(&str) -> Option<Lines>, deleted_whole: bool) -> Hun
             {
                 hunks.insert(old, vec![Lines::WHOLE]);
             }
-        } else if let (Some(path), Some(header)) = (&current, line.strip_prefix("@@ "))
-            && let Some(lines) = side(header)
-        {
-            hunks.entry(path.clone()).or_default().push(lines);
+        } else if let Some(header) = line.strip_prefix("@@ ") {
+            left = Left::of(header);
+            if let (Some(path), Some(lines)) = (&current, side(header)) {
+                hunks.entry(path.clone()).or_default().push(lines);
+            }
         }
     }
     hunks
+}
+
+/// The old and new lines a hunk has still to show, from its header's
+/// `-a,b +c,d` on.
+#[derive(Default)]
+struct Left {
+    old: usize,
+    new: usize,
+}
+
+impl Left {
+    fn of(header: &str) -> Left {
+        let count = |sign| range(header, sign).map_or(0, |(_, count)| count);
+        Left {
+            old: count('-'),
+            new: count('+'),
+        }
+    }
+
+    fn more(&self) -> bool {
+        self.old > 0 || self.new > 0
+    }
+
+    /// `line` of the hunk counted: an added one, a removed one, a note
+    /// (`\ No newline at end of file`) or one on both sides (an empty one
+    /// too, its blank taken off). Any other is no line of a hunk: the hunk
+    /// was cut short, nothing more of it is counted, and `false` says so.
+    fn take(&mut self, line: &str) -> bool {
+        match line.as_bytes().first() {
+            Some(b'+') => self.new = self.new.saturating_sub(1),
+            Some(b'-') => self.old = self.old.saturating_sub(1),
+            Some(b'\\') => {}
+            Some(b' ') | None => {
+                self.old = self.old.saturating_sub(1);
+                self.new = self.new.saturating_sub(1);
+            }
+            Some(_) => {
+                *self = Left::default();
+                return false;
+            }
+        }
+        true
+    }
 }
 
 /// `-a,b +c,d @@ ...` -> lines `c..c+d-1`; `d` is 1 when left out.
@@ -146,10 +196,16 @@ fn touched_side(header: &str) -> Option<Lines> {
 
 /// `c` and `d` of `+c,d`.
 fn added(header: &str) -> Option<(usize, usize)> {
-    let added = header.split(' ').find_map(|part| part.strip_prefix('+'))?;
-    match added.split_once(',') {
+    range(header, '+')
+}
+
+/// The start and count after `sign` in a hunk's header: `+c,d`, `-a,b`;
+/// the count is 1 when left out.
+fn range(header: &str, sign: char) -> Option<(usize, usize)> {
+    let range = header.split(' ').find_map(|part| part.strip_prefix(sign))?;
+    match range.split_once(',') {
         Some((start, count)) => Some((start.parse().ok()?, count.parse().ok()?)),
-        None => Some((added.parse().ok()?, 1)),
+        None => Some((range.parse().ok()?, 1)),
     }
 }
 
@@ -160,6 +216,43 @@ mod tests {
     const DIFF: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n\
                         @@ -3,0 +4,2 @@\n+x\n+y\n@@ -9,2 +10,0 @@\n-p\n-q\n@@ -1 +0,0 @@\n-top\n\
                         diff --git a/gone.rs b/gone.rs\n--- a/gone.rs\n+++ /dev/null\n@@ -1 +0,0 @@\n-z\n";
+
+    #[test]
+    fn content_inside_a_hunk_is_never_read_as_a_header() {
+        let diff = "diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n\
+                    @@ -1,3 +1,3 @@\n ctx\n \n--- old rule\n\\ No newline at end of file\n+++ new rule\n\
+                    @@ -8 +8,2 @@\n-x\n+++ b/fake.rs\n+@@ -1 +1,9 @@\n\
+                    diff --git a/b.rs b/b.rs\n--- a/b.rs\n+++ b/b.rs\n@@ -2,0 +3 @@\n+y\n";
+        assert_eq!(
+            parse(diff),
+            Hunks::from([
+                (
+                    "a.md".to_owned(),
+                    vec![Lines { start: 1, end: 3 }, Lines { start: 8, end: 9 }]
+                ),
+                ("b.rs".to_owned(), vec![Lines { start: 3, end: 3 }]),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_hunk_cut_short_ends_at_the_next_header_and_an_empty_line_is_one_of_it() {
+        let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n\
+                    @@ -1,5 +1,5 @@\n-a\n+b\n@@ -9,2 +9,2 @@\n\n-x\n+++ b/fake.rs\n\
+                    @@ -20 +20 @@\n-p\n+q\n\
+                    diff --git a/c.rs b/c.rs\n--- a/c.rs\n+++ b/c.rs\n@@ -3 +3 @@\n-x\n+y\n";
+        let lines = |start, end| Lines { start, end };
+        assert_eq!(
+            parse(diff),
+            Hunks::from([
+                (
+                    "a.rs".to_owned(),
+                    vec![lines(1, 5), lines(9, 10), lines(20, 20)]
+                ),
+                ("c.rs".to_owned(), vec![Lines { start: 3, end: 3 }]),
+            ])
+        );
+    }
 
     #[test]
     fn the_lines_gained_leave_out_deletions_and_deleted_files() {

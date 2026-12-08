@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+pub mod hook_run;
+pub mod review;
+
 use codeglance::cache::MemoryCache;
 use codeglance::embed::Embedder;
 use codeglance::index::Index;

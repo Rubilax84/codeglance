@@ -9,10 +9,10 @@ use crate::nx;
 use crate::outline::{self, Outliners, SymbolKind};
 use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
-use crate::repo::{NoRepository, Repo, RepoSource, Root, Target};
+use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
 use anyhow::{Result, bail};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The most files in a language the tools do not outline that are read to
 /// see whether they name a definition asked for, and the most bytes of
@@ -51,8 +51,7 @@ impl Tools {
     /// The tools of a server started outside every repository: each answer
     /// says so. Nothing is outlined, so nothing is kept on disk.
     pub fn nowhere(start: PathBuf) -> Tools {
-        let outlines = Outlines::new(Box::<MemoryCache>::default(), Outliners::standard());
-        Tools::new(Box::new(NoRepository::new(start)), outlines)
+        Tools::new(Box::new(NoRepository::new(start)), kept_in_memory())
     }
 
     pub fn list_projects(&self) -> Result<String> {
@@ -230,4 +229,17 @@ fn asked(name: &str) -> Result<&str> {
         "" => bail!("give a name to look for"),
         name => Ok(name),
     }
+}
+
+/// Outlines kept only as long as the tools live, for every language.
+fn kept_in_memory() -> Outlines {
+    Outlines::new(Box::<MemoryCache>::default(), Outliners::standard())
+}
+
+/// The outline of `file` outside every repository, the file read alone
+/// and nothing kept on disk; `None` when it is not a regular file.
+pub fn outline_alone(file: &Path) -> Option<Result<String>> {
+    let lone = LoneFile::at(file)?;
+    let name = lone.name().to_owned();
+    Some(Tools::new(Box::new(lone), kept_in_memory()).map_file(&name))
 }
