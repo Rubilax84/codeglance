@@ -227,6 +227,33 @@ name, every use, is never judged. Each judged grep costs one
 `find_symbol`, about half a second on 7,000 files, until one is answered;
 every other Bash call only has its command line read.
 
+It also refuses printing a large diff whole: `git diff` or `git show` of
+revisions (`git diff main...HEAD`, `cd api && git diff HEAD~3`), and
+`gh pr diff 42`. Agents pull in every line of a diff, lockfiles and
+generated files included, and read the part that matters. For a `git diff`
+the hook asks git for the same call plus `--shortstat`; over 400 changed
+lines (insertions and deletions) the call is refused, and the reason lists
+what `git diff --stat` shows for it (the first 60 files, then how many more),
+names the lockfiles and generated files in it (`package-lock.json`,
+`Cargo.lock`, `yarn.lock`, `pnpm-lock.yaml`, `*.min.js`, `*.snap`) as the
+ones to skip, and says how to go on: `git diff <args> -- <path>` for the
+files that matter, `codeglance review --diff <base>` for the changed
+definitions and their uses. For a pull request it asks `gh pr view N --json
+additions,deletions,files`, waiting 3 seconds at most, and lists the files
+from that answer, largest first; its way in is `gh pr diff N --name-only`,
+or `git fetch origin pull/N/head` and `git diff <base>...FETCH_HEAD -- <path>`.
+The same call made again runs. Only a diff that is the whole output of a
+command counts: one piped (`| head`, `| grep`, `| wc`), redirected,
+`--stat`, `--name-only`, `--numstat`, `--shortstat` or limited to a path
+after `--`, a line with other commands in it, an option it does not know
+(an `--ext-diff`, `--output` or `-c` could run a program; every option is
+on a list), and a diff it cannot measure (git fails, `gh` is missing or
+slower than 3 seconds) run as asked. Nothing is run through a shell: git
+and `gh` get the arguments read from the call, and git is told
+`--no-ext-diff --no-textconv`. A Bash call that is no diff only has its
+command line read; a diff costs one `git diff --shortstat` (or one `gh pr
+view`), and a refused one a `--stat` besides.
+
 It always exits 0, so a hook that breaks never blocks an agent. It reads
 only the file the call names, to count its lines, or for a grep the
 outlines find_symbol reads, and writes only what find_symbol caches.
@@ -918,7 +945,8 @@ so every path goes through one guard:
   the next prompt or tool call takes and deletes it. The other is
   `neighbours-told`: the short names of other sessions and the paths of
   files this one was told they edited, so it is told once. And
-  `reread-records` (with `reread-refused`, the call refused last), 0600,
+  `reread-records` (with `reread-refused`, the call refused last; the diff
+  guard keeps its own as `diff-refused`), 0600,
   per session and per subagent (`<session>-agent-<id>`): the paths, line
   ranges, sizes and modification times of the last 200 reads, no text,
   removed at a compaction or `/clear`.

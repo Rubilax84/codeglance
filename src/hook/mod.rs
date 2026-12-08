@@ -8,7 +8,9 @@
 //! compaction dropped from the context. `roster` tells a session that
 //! starts which other sessions of the project work now or worked last, and
 //! `same_file` tells one that edited a file that another working now
-//! changed it a moment ago. `reread_guard` refuses reading again a file
+//! changed it a moment ago. `diff_guard` answers a `git diff`, `git show`
+//! or `gh pr diff` that would print a large diff whole with the files it
+//! changes. `reread_guard` refuses reading again a file
 //! the context read already and that has not changed. `context_size`
 //! nudges a long session on `UserPromptSubmit` to compact or hand off once
 //! its context crosses a threshold. `board_news` brings the board to a session
@@ -22,10 +24,12 @@ mod board_memory;
 mod board_news;
 mod board_tool;
 mod context_size;
+mod diff_guard;
 mod edits;
 mod envai_recall;
 mod glob;
 mod grep_guard;
+mod hatch;
 mod keep_summary;
 mod put_back;
 mod read_guard;
@@ -37,6 +41,7 @@ pub use after_compact::AfterCompact;
 pub use board_caller::BoardCaller;
 pub use board_news::BoardNews;
 pub use context_size::ContextSize;
+pub use diff_guard::DiffGuard;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
 pub use keep_summary::KeepSummary;
 pub use put_back::PutBack;
@@ -124,6 +129,7 @@ fn guard_refusal(event: &Value) -> Option<String> {
     ReadGuard::standard()
         .refusal(event)
         .or_else(|| GrepGuard.refusal(event))
+        .or_else(|| DiffGuard::standard(sessions_dir()?).refusal(event))
         .or_else(|| RereadGuard::new(sessions_dir()?).refusal(event))
 }
 

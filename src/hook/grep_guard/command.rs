@@ -13,9 +13,6 @@ use super::files::Files;
 use crate::shell::{self, GREPS, Segment};
 use std::path::{Path, PathBuf};
 
-/// Redirections of the errors, so common after a grep that they should not
-/// stop the reading; they change nothing of what it finds.
-const ERRORS_REDIRECTED: &[&str] = &["2>/dev/null", "2>&1"];
 /// What a pipe may go on to and still show the lines the grep found.
 const SHOWING_PIPES: &[&str] = &["head", "tail", "sort", "cat"];
 const GIT: &str = "git";
@@ -149,11 +146,7 @@ impl Filter {
 /// that is one grep with only lines-showing pipes after it, whatever runs
 /// before or after it, with the `cd`s before it followed (`~` from `home`).
 pub fn searches(command: &str, home: Option<&Path>) -> Vec<Search> {
-    let command = ERRORS_REDIRECTED
-        .iter()
-        .fold(command.to_owned(), |text, redirection| {
-            text.replace(redirection, " ")
-        });
+    let command = shell::without_error_redirections(command);
     let segments = shell::segments(&command);
     let located = shell::located(&segments, home);
     located

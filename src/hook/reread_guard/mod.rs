@@ -13,7 +13,6 @@
 //! before, a changed file, all run as asked. A refused call made again
 //! runs, so an output lost or cut short never blocks an agent.
 
-mod hatch;
 mod judge;
 mod record;
 mod recorder;
@@ -23,8 +22,8 @@ mod store;
 mod tests;
 
 use super::board_memory::Memory;
+use super::hatch::Hatch;
 use super::read_guard::{git_ignores, only_file_reads, repository_of};
-use hatch::Hatch;
 use judge::covering;
 use record::Record;
 use serde_json::Value;
@@ -33,6 +32,9 @@ use store::Store;
 
 /// The `SessionStart` sources after which the context holds no reads.
 const EMPTIED_SOURCES: &[&str] = &["compact", "clear"];
+
+/// Where the call refused last is kept.
+const REFUSED_FILE: &str = "reread-refused";
 
 pub struct RereadGuard {
     /// The folder sessions keep their own files in.
@@ -61,7 +63,7 @@ impl RereadGuard {
         if held.iter().any(|record| ignored(record)) {
             return None;
         }
-        let hatch = Hatch::new(&memory);
+        let hatch = Hatch::new(&memory, REFUSED_FILE);
         if hatch.take(event) {
             return None;
         }
@@ -84,7 +86,7 @@ impl RereadGuard {
     pub fn forget(&self, event: &Value) {
         if let Some(memory) = self.memory(event) {
             Store::new(&memory).clear();
-            Hatch::new(&memory).clear();
+            Hatch::new(&memory, REFUSED_FILE).clear();
         }
     }
 
