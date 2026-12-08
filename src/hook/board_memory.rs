@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 pub(super) const AGENT_ID: &str = "agent_id";
 /// The repository of the session's directory: `cwd\nroot`.
 const PLACE_FILE: &str = "board-place";
+/// The session's own name on the board, read from a board answer.
+pub(super) const SELF_FILE: &str = "board-self";
 
 /// What one session keeps of the board, and each of its subagents of its
 /// own; a failed write only means saying something again.
@@ -41,6 +43,11 @@ impl Memory {
         if session_dir::create_private_dir(&self.dir).is_ok() {
             let _ = crate::atomic::write_private(&self.dir.join(name), text.as_bytes());
         }
+    }
+
+    /// The session's own name on the board, once a board answer told it.
+    pub(super) fn own_name(&self) -> Option<String> {
+        self.read(SELF_FILE).filter(|name| !name.is_empty())
     }
 
     pub(super) fn forget(&self, name: &str) {

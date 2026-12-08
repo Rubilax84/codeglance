@@ -1,16 +1,17 @@
 //! The board in a Claude Code session without the agent asking: what is on
 //! it when the session starts, what others wrote since at the next prompt
-//! or tool call, and, after an edit, who else claimed the file. What the
+//! or tool call, and, after an edit, who else claimed the file or the
+//! symbol of it the edit is in (`board::overlap`). What the
 //! session saw, its own name on the board and the claims it heard of are
 //! kept in its own folder, so each is said once. A call that finds the
 //! board unchanged since the last look costs two small reads and a stat.
 
-use super::board_memory::{Memory, board_of};
+use super::board_memory::{Memory, SELF_FILE, board_of};
 use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
-use super::edits::edited_files;
+use super::edit_lines::{EditedFile, edited};
 use crate::board::{
-    Board, Entry, ORIENTATION, alive, claims_of, entry_line, envai_on_path, latest, look_since,
-    newest, news, open_claims, parent, reader_in, render, shown,
+    Board, Entry, ORIENTATION, Outlined, Worktree, alive, entry_line, envai_on_path, hits, in_file,
+    latest, look_since, newest, news, open_claims, parent, reader_in, render,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -19,9 +20,7 @@ use std::path::{Path, PathBuf};
 const SEEN_FILE: &str = "board-seen";
 /// The board's stamp when the session last read it.
 const STAMP_FILE: &str = "board-stamp";
-/// The session's own name on the board, read from a board answer.
-const SELF_FILE: &str = "board-self";
-/// The claims the session was told of, one `by\tat\tfile` a line.
+/// The claims the session was told of, one `by\tat\titem` a line.
 const TOLD_FILE: &str = "board-told";
 /// At most this many entries at one prompt or tool call, the newest.
 const NEWS_AT_ONCE: usize = 5;
@@ -87,14 +86,14 @@ impl BoardNews {
                 memory.write(SELF_FILE, name);
             }
         }
-        let reader = memory.read(SELF_FILE);
-        let reader = reader.as_deref().filter(|name| !name.is_empty());
+        let reader = memory.own_name();
+        let reader = reader.as_deref();
         let seen: u64 = memory
             .read(SEEN_FILE)
             .and_then(|s| s.parse().ok())
             .unwrap_or(0);
         let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
-        let edited = edited_files(tool, &event["tool_input"], cwd);
+        let edited = edited(tool, &event["tool_input"], cwd);
         let stamp = board.stamp();
         if edited.is_empty() && (stamp.is_none() || stamp == memory.read(STAMP_FILE)) {
             return None;
@@ -130,46 +129,41 @@ impl BoardNews {
     }
 }
 
-/// The others' claims on the `files` just edited the session was not told
-/// of yet, one sentence for all of them.
+/// The others' claims the edits of `edited` meet that the session was not
+/// told of yet, one sentence for all of them. A file is read (and outlined,
+/// for a claim of a symbol) only when someone else claimed in it.
 fn claimed(
     memory: &Memory,
     root: &str,
     entries: &[Entry],
-    files: &[PathBuf],
+    edited: &[EditedFile],
     reader: Option<&str>,
     now: u64,
 ) -> Option<String> {
-    let claims = open_claims(entries, now, alive);
-    let told = memory.read(TOLD_FILE).unwrap_or_default();
-    let fresh: Vec<(String, String)> = files
-        .iter()
-        .filter_map(|file| file.strip_prefix(root).ok())
-        .map(|relative| relative.to_string_lossy().into_owned())
-        .flat_map(|relative| {
-            claims_of(&claims, &relative, reader)
-                .into_iter()
-                .map(move |claim| (relative.clone(), claim))
-        })
-        .map(|(relative, claim)| {
-            let mark = format!("{}\t{}\t{relative}", claim.by, claim.at);
-            (mark, relative, claim)
-        })
-        .filter(|(mark, _, _)| !told.lines().any(|line| line == mark))
-        .map(|(mark, relative, claim)| {
-            let why = match claim.text.is_empty() {
-                true => String::new(),
-                false => format!(
-                    ": \"{}\"",
-                    shown(&crate::neighbours::short(&claim.text, NEWS_CHARS))
-                ),
-            };
-            (
-                mark,
-                format!("{} claimed {relative}{why}", shown(&claim.by)),
-            )
-        })
+    let claims: Vec<Entry> = open_claims(entries, now, alive)
+        .into_iter()
+        .filter(|claim| reader != Some(claim.by.as_str()))
         .collect();
+    let told = memory.read(TOLD_FILE).unwrap_or_default();
+    let symbols = Outlined::new(Worktree(PathBuf::from(root)));
+    let mut fresh: Vec<(String, String)> = Vec::new();
+    for edit in edited {
+        let Ok(relative) = edit.file.strip_prefix(root) else {
+            continue;
+        };
+        let relative = relative.to_string_lossy();
+        if !claims.iter().any(|claim| in_file(claim, &relative)) {
+            continue;
+        }
+        for hit in hits(&claims, &relative, &edit.lines(), &symbols) {
+            let mark = format!("{}\t{}\t{}", hit.claim.by, hit.claim.at, hit.item);
+            let known =
+                told.lines().any(|line| line == mark) || fresh.iter().any(|(m, _)| *m == mark);
+            if !known {
+                fresh.push((mark, hit.line(NEWS_CHARS)));
+            }
+        }
+    }
     if fresh.is_empty() {
         return None;
     }
@@ -565,6 +559,97 @@ mod tests {
         );
         assert_eq!(told.matches("You changed").count(), 1, "{told}");
         assert_eq!(patch(now + 2 * MIN), None, "once");
+    }
+
+    const CART: &str = "export class Cart {\n  add(x: number) {\n    return x;\n  }\n\n  total() {\n    return 1;\n  }\n}\n";
+
+    #[test]
+    fn an_edit_is_told_of_a_claimed_symbol_only_when_it_is_in_it() {
+        let place = Place::new();
+        let now = 100_000 * MIN;
+        let file = place.root.join("src/cart.ts");
+        fs::write(&file, CART).unwrap();
+        let codex = place.seat("codex 9");
+        codex
+            .claim(&["src/cart.ts#Cart.total".into()], "totals", Some(60), now)
+            .unwrap();
+        let edit = |new: &str, at: u64| {
+            place.tool(
+                "Edit",
+                json!({"file_path": file, "old_string": "x", "new_string": new}),
+                "",
+                at,
+            )
+        };
+        let news = place.prompt(now + MIN);
+        assert!(news.is_some(), "the claim itself is news once");
+        assert_eq!(edit("return x;", now + 2 * MIN), None, "another function");
+        let told = edit("return 1;", now + 3 * MIN).unwrap();
+        assert!(
+            told.starts_with(
+                "You changed a file another agent claimed on the board: codex 9 claimed \
+                 src/cart.ts#Cart.total: \"totals\""
+            ),
+            "{told}"
+        );
+        assert_eq!(edit("return 1;", now + 4 * MIN), None, "once");
+        codex
+            .claim(
+                &["src/cart.ts#Cart.gone".into()],
+                "",
+                Some(60),
+                now + 5 * MIN,
+            )
+            .unwrap();
+        place.prompt(now + 6 * MIN);
+        let gone = edit("return x;", now + 7 * MIN).unwrap();
+        assert!(
+            gone.contains("codex 9 claimed src/cart.ts#Cart.gone (not found now)"),
+            "{gone}"
+        );
+    }
+
+    #[test]
+    fn a_file_written_whole_meets_every_claimed_symbol_of_it() {
+        let place = Place::new();
+        let now = 100_000 * MIN;
+        let file = place.root.join("src/cart.ts");
+        fs::write(&file, CART).unwrap();
+        place
+            .seat("codex 9")
+            .claim(
+                &[
+                    "src/cart.ts#Cart.add".into(),
+                    "src/cart.ts#Cart.total".into(),
+                ],
+                "",
+                Some(60),
+                now,
+            )
+            .unwrap();
+        place.prompt(now + MIN);
+        let edit = place.tool(
+            "Edit",
+            json!({"file_path": file, "new_string": "return x;"}),
+            "",
+            now + 2 * MIN,
+        );
+        assert!(
+            edit.is_some_and(|told| !told.contains("Cart.total")),
+            "one item of the claim"
+        );
+        let told = place
+            .tool(
+                "Write",
+                json!({"file_path": file, "content": CART}),
+                "",
+                now + 3 * MIN,
+            )
+            .unwrap();
+        assert!(
+            told.contains("codex 9 claimed src/cart.ts#Cart.total") && !told.contains("Cart.add"),
+            "the other item of the same claim is told, the one told is not again: {told}"
+        );
     }
 
     #[test]

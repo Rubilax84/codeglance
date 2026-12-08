@@ -4,6 +4,7 @@
 //! hooks show one board the same way.
 
 use super::entry::{Entry, Kind};
+use super::item::{meets_any, released_by};
 use super::presence::Mark;
 use super::recall::RECALL_HINT;
 use super::session::session_shown;
@@ -42,9 +43,9 @@ pub fn open_claims(entries: &[Entry], now: u64, alive: impl Fn(u32) -> bool) -> 
                 .files
                 .iter()
                 .filter(|file| {
-                    !releases
-                        .iter()
-                        .any(|release| release.files.is_empty() || release.files.contains(file))
+                    !releases.iter().any(|release| {
+                        release.files.is_empty() || released_by(&release.files, file)
+                    })
                 })
                 .cloned()
                 .collect();
@@ -84,12 +85,12 @@ pub fn latest<'a, 'b>(fresh: &'b [&'a Entry], n: usize) -> &'b [&'a Entry] {
     &fresh[fresh.len().saturating_sub(n)..]
 }
 
-/// The open claims of anyone but `reader` that name `file`.
+/// The open claims of anyone but `reader` that meet `file` (`Item::meets`).
 pub fn claims_of<'a>(claims: &'a [Entry], file: &str, reader: Option<&str>) -> Vec<&'a Entry> {
     claims
         .iter()
         .filter(|claim| reader != Some(claim.by.as_str()))
-        .filter(|claim| claim.files.iter().any(|claimed| claimed == file))
+        .filter(|claim| meets_any(&claim.files, file))
         .collect()
 }
 
@@ -131,7 +132,7 @@ pub fn claim_line(claim: &Entry, now: u64) -> String {
 }
 
 /// ` · session 1a2b3c4d`, or nothing without a session.
-fn session_part(session: Option<&str>) -> String {
+pub(super) fn session_part(session: Option<&str>) -> String {
     session.map_or(String::new(), |id| {
         format!(" · session {}", shown(session_shown(id)))
     })

@@ -25,7 +25,7 @@ pub struct NoteArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ClaimArgs {
-    /// The files you are about to change, relative to the repository (or absolute inside it), or a task's name.
+    /// The files you are about to change, relative to the repository (or absolute inside it), or a task's name; `path#Symbol` (`src/cart.ts#Cart.total`, as read_symbol names it) claims one symbol of a file.
     pub files: Vec<String>,
     /// Optional: why, in a few words, for whoever wants the same files.
     pub why: Option<String>,

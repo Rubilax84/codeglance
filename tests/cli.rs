@@ -166,6 +166,65 @@ fn review_strict_exits_non_zero_past_a_limit_and_names_it() {
 }
 
 #[test]
+fn a_symbol_is_claimed_shown_and_released_with_its_file_and_a_bad_one_is_refused() {
+    let repo = TempRepo::new();
+    repo.write("src/cart.ts", "class Cart {}\n").commit();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(args)
+            .env("HOME", home.path())
+            .current_dir(repo.root())
+            .output()
+            .unwrap()
+    };
+    let claimed = run(&[
+        "claim",
+        "src/cart.ts#Cart.total",
+        "--why",
+        "totals",
+        "--as",
+        "codex",
+    ]);
+    assert!(
+        stdout(&claimed).contains("Claimed src/cart.ts#Cart.total for 120 min"),
+        "{}",
+        stdout(&claimed)
+    );
+    let apart = run(&["claim", "src/cart.ts#Cart.add", "--as", "aider"]);
+    assert!(!stdout(&apart).contains("claimed by"), "{}", stdout(&apart));
+    let near = stdout(&run(&["claim", "src/cart.ts#Cart", "--as", "gemini"]));
+    assert!(
+        near.contains(
+            "src/cart.ts#Cart is claimed by codex too; src/cart.ts#Cart is claimed by aider too"
+        ),
+        "a class holds its methods: {near}"
+    );
+    let seen = stdout(&run(&["board", "--as", "other"]));
+    assert!(
+        seen.contains("- src/cart.ts#Cart.total · codex · 2 h left · \"totals\""),
+        "{seen}"
+    );
+    let bad = run(&["claim", "src/cart.ts#Cart total", "--as", "codex"]);
+    assert!(!bad.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("a symbol after `#`"),
+        "{}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+    assert!(
+        run(&["release", "src/cart.ts", "--as", "codex"])
+            .status
+            .success()
+    );
+    let seen = stdout(&run(&["board", "--as", "other"]));
+    assert!(
+        !seen.contains("- src/cart.ts#Cart.total"),
+        "the file's release ends its symbol's claim: {seen}"
+    );
+}
+
+#[test]
 fn the_board_commands_write_under_a_name_and_refuse_a_bad_one_or_no_home() {
     let repo = TempRepo::new();
     repo.write("src/a.rs", "fn a() {}\n").commit();
