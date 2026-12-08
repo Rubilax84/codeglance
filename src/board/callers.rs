@@ -7,7 +7,7 @@
 
 use super::store::Board;
 use crate::atomic;
-use crate::recall::session_dir::create_private_dir;
+use crate::sessions::session_dir::create_private_dir;
 use anyhow::{Result, bail};
 use std::fs;
 use std::path::PathBuf;

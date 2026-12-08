@@ -13,7 +13,7 @@ pub mod utc;
 
 pub use tail::{Edit, Tail, edited_path, is_edit_tool, read_tail};
 
-use crate::recall::project::transcripts;
+use crate::sessions::project::transcripts;
 use crate::transcript;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -34,7 +34,7 @@ pub struct Neighbour {
 impl Neighbour {
     /// The start of its name, enough to tell it from the others.
     pub fn short_name(&self) -> String {
-        crate::recall::short_name(&crate::recall::session_name(&self.path))
+        crate::sessions::short_name(&crate::sessions::session_name(&self.path))
     }
 }
 

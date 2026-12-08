@@ -1,6 +1,5 @@
 mod support;
 
-use codeglance::board::{BOARDS_DIR, Board, Seat, now as board_now};
 use codeglance::hook::{
     LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, RESEND_LIMIT, TOGETHER_LINES,
 };
@@ -459,20 +458,12 @@ fn compact_event(transcript: &Path, source: &str) -> Value {
     json!({"hook_event_name": "SessionStart", "source": source, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
 }
 
-fn post_compact(transcript: &Path, summary: &str) -> Value {
-    json!({"hook_event_name": "PostCompact", "trigger": "manual", "compact_summary": summary, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
-}
-
 fn prompt(transcript: &Path) -> Value {
     json!({"hook_event_name": "UserPromptSubmit", "prompt": "go on", "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
 }
 
 fn tool_done(transcript: &Path) -> Value {
     json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {}, "session_id": "5e551on", "cwd": "/", "transcript_path": transcript})
-}
-
-fn kept_summary(home: &Path) -> std::path::PathBuf {
-    home.join(".cache/codeglance/sessions/5e551on/summary.txt")
 }
 
 /// The context `out` adds, answering the event named `event`.
@@ -488,238 +479,6 @@ fn added_context(out: &str, event: &str) -> String {
 /// The summary of the compaction before, still the transcript's last when
 /// the hooks of the next one run.
 const BEFORE: &str = "1. Earlier:\n x\n2. Current Work:\n the weather\n3. Next Step:\n the weather";
-const NOW: &str = "1. Primary Request:\n   the weather\n2. Current Work:\n   cloning the backend for review\n3. Next Step:\n   run the review in /tmp/review-clone";
-
-#[test]
-fn after_a_compaction_the_start_says_how_to_search_and_puts_back_nothing() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), Some(BEFORE));
-    let context = added_context(
-        &hook_at_home(&compact_event(&transcript, "compact"), home.path()),
-        "SessionStart",
-    );
-    let path = std::fs::canonicalize(&transcript).unwrap();
-    assert!(
-        context.contains(&format!("the whole session is in {}", path.display())),
-        "{context}"
-    );
-    assert!(context.contains(&format!(
-        "codeglance recall \"<what you need>\" --transcript {}",
-        path.display()
-    )));
-    assert!(
-        !context.contains("#") && !context.contains("weather"),
-        "no entries from the summary before: {context}"
-    );
-}
-
-/// What Claude Code does: SessionStart, then PostCompact with the new
-/// summary, both while the transcript still ends with the summary before;
-/// then the user's next prompt.
-#[test]
-fn the_new_summary_is_asked_about_at_the_next_prompt_once() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), Some(BEFORE));
-    hook_at_home(&compact_event(&transcript, "compact"), home.path());
-    assert_eq!(
-        hook_at_home(&post_compact(&transcript, NOW), home.path()),
-        "",
-        "PostCompact answers nothing"
-    );
-    assert_eq!(
-        std::fs::read_to_string(kept_summary(home.path())).unwrap(),
-        NOW
-    );
-    let context = added_context(
-        &hook_at_home(&prompt(&transcript), home.path()),
-        "UserPromptSubmit",
-    );
-    let path = std::fs::canonicalize(&transcript).unwrap();
-    assert!(
-        context.contains(&format!(
-            "`codeglance recall --show <number> --transcript {}`",
-            path.display()
-        )),
-        "{context}"
-    );
-    assert!(
-        context.contains("#2  2026-12-03 09:01  Bash\ncommand: git clone --no-hardlinks"),
-        "{context}"
-    );
-    assert_eq!(
-        context.matches("#2  ").count(),
-        1,
-        "found by both sections, shown once"
-    );
-    assert!(
-        !context.contains("the weather"),
-        "neither the first section nor the summary before is asked about: {context}"
-    );
-    assert!(!kept_summary(home.path()).exists(), "taken");
-    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "", "once");
-    assert_eq!(hook_at_home(&tool_done(&transcript), home.path()), "");
-}
-
-/// A compaction in the middle of the work: the next thing to happen is a
-/// tool call, not a prompt.
-#[test]
-fn after_a_compaction_mid_turn_the_first_tool_call_puts_back() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), Some(BEFORE));
-    hook_at_home(&post_compact(&transcript, NOW), home.path());
-    let context = added_context(
-        &hook_at_home(&tool_done(&transcript), home.path()),
-        "PostToolUse",
-    );
-    assert!(context.contains("command: git clone"), "{context}");
-    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "");
-}
-
-#[test]
-fn a_subagent_or_a_file_that_is_no_transcript_leaves_the_summary_for_the_session() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), None);
-    hook_at_home(&post_compact(&transcript, NOW), home.path());
-    let mut subagent = tool_done(&transcript);
-    subagent["agent_id"] = json!("a1b2");
-    subagent["agent_type"] = json!("Explore");
-    assert_eq!(hook_at_home(&subagent, home.path()), "");
-    let outside = home.path().join("elsewhere");
-    std::fs::create_dir_all(&outside).unwrap();
-    let stray = outside.join("5e551on.jsonl");
-    std::fs::copy(&transcript, &stray).unwrap();
-    assert_eq!(hook_at_home(&prompt(&stray), home.path()), "");
-    let no_path = json!({"hook_event_name": "UserPromptSubmit", "prompt": "x"});
-    assert_eq!(hook_at_home(&no_path, home.path()), "");
-    assert!(kept_summary(home.path()).exists(), "still kept");
-    assert!(hook_at_home(&prompt(&transcript), home.path()).contains("git clone"));
-}
-
-#[test]
-fn without_a_kept_summary_a_prompt_or_a_tool_call_adds_and_writes_nothing() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), Some(NOW));
-    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "");
-    assert_eq!(hook_at_home(&tool_done(&transcript), home.path()), "");
-    assert!(!home.path().join(".cache").exists());
-}
-
-#[test]
-fn a_summary_no_entry_matches_adds_nothing_and_is_used_up() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), None);
-    hook_at_home(
-        &post_compact(&transcript, "2. Work:\n zzzq\n3. Next:\n qqqz"),
-        home.path(),
-    );
-    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "");
-    assert!(!kept_summary(home.path()).exists());
-}
-
-#[test]
-fn an_empty_summary_leaves_none_kept() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), None);
-    hook_at_home(&post_compact(&transcript, NOW), home.path());
-    hook_at_home(&post_compact(&transcript, ""), home.path());
-    assert!(!kept_summary(home.path()).exists());
-    assert_eq!(hook_at_home(&prompt(&transcript), home.path()), "");
-}
-
-#[test]
-fn a_summary_for_a_file_that_is_no_transcript_is_not_kept() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), None);
-    let stray = home.path().join("stray.jsonl");
-    std::fs::copy(&transcript, &stray).unwrap();
-    assert_eq!(
-        hook_at_home(&post_compact(&stray, "2. Work:\n x"), home.path()),
-        ""
-    );
-    let no_path = json!({"hook_event_name": "PostCompact", "compact_summary": "2. Work:\n x"});
-    assert_eq!(hook_at_home(&no_path, home.path()), "");
-    assert!(!home.path().join(".cache").exists(), "nothing written");
-}
-
-#[test]
-fn any_other_start_or_a_file_that_is_no_transcript_adds_nothing() {
-    let home = tempfile::tempdir().unwrap();
-    let transcript = compacted_session(home.path(), Some("2. Current Work:\n clone"));
-    for source in ["startup", "resume", "clear"] {
-        assert_eq!(
-            hook_at_home(&compact_event(&transcript, source), home.path()),
-            "",
-            "{source}"
-        );
-    }
-    let stray = home.path().join("stray.jsonl");
-    std::fs::copy(&transcript, &stray).unwrap();
-    assert_eq!(
-        hook_at_home(&compact_event(&stray, "compact"), home.path()),
-        ""
-    );
-    let no_path = json!({"hook_event_name": "SessionStart", "source": "compact"});
-    assert_eq!(hook_at_home(&no_path, home.path()), "");
-}
-
-#[test]
-fn what_comes_back_stays_within_its_budget() {
-    let home = tempfile::tempdir().unwrap();
-    let slug = home.path().join(".claude/projects/-repo");
-    std::fs::create_dir_all(&slug).unwrap();
-    let lines: Vec<Value> = (0..40)
-        .map(|n| json!({"type": "user", "timestamp": "2026-12-03T09:00:00Z", "message": {"content": format!("deploy step {n} {}", "detail ".repeat(200))}}))
-        .collect();
-    let transcript = slug.join("5e551on.jsonl");
-    let text: Vec<String> = lines.iter().map(Value::to_string).collect();
-    std::fs::write(&transcript, text.join("\n")).unwrap();
-    hook_at_home(
-        &post_compact(
-            &transcript,
-            "1. Work:\n deploy step detail\n2. Next:\n deploy detail",
-        ),
-        home.path(),
-    );
-    let context = added_context(
-        &hook_at_home(&prompt(&transcript), home.path()),
-        "UserPromptSubmit",
-    );
-    let first = context.find("\n\n#").unwrap();
-    let entries = context[first..].chars().count();
-    assert!(entries <= 4100, "{entries} characters of entries");
-    assert!(
-        context.matches("more characters").count() >= 1,
-        "long entries are cut"
-    );
-}
-
-#[test]
-fn the_hook_after_a_compaction_prunes_old_sessions() {
-    let home = tempfile::tempdir().unwrap();
-    let days_ago = |name: &str, days: u64| {
-        let dir = home.path().join(".cache/codeglance/sessions").join(name);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("terms.cgs"), [0u8; 4]).unwrap();
-        let when =
-            std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 60 * 60);
-        for path in [dir.join("terms.cgs"), dir.clone()] {
-            std::fs::File::open(path)
-                .unwrap()
-                .set_modified(when)
-                .unwrap();
-        }
-        dir
-    };
-    let old = days_ago("old", 201);
-    let half_year = days_ago("half-year", 190);
-    let transcript = compacted_session(home.path(), None);
-    hook_at_home(&compact_event(&transcript, "compact"), home.path());
-    assert!(!old.exists());
-    assert!(
-        half_year.exists(),
-        "a session within the half year keeps its words"
-    );
-}
 
 /// Three files of a third of `TOGETHER_LINES` and one line more each, and
 /// `src/d.ts` of `D_LINES`, whose `D_MOST` lines are most of it.
@@ -1377,16 +1136,15 @@ fn a_new_session_hears_of_the_others_and_a_compacted_one_does_not() {
             "{context}"
         );
     }
-    let context = added_context(
-        &hook_at_home(&compact_event(&transcript, "compact"), home.path()),
-        "SessionStart",
+    assert_eq!(
+        hook_at_home(&compact_event(&transcript, "compact"), home.path()),
+        "",
+        "a compacted start adds nothing"
     );
-    assert!(context.contains("the whole session is in"), "{context}");
-    assert!(!context.contains("Other sessions"), "{context}");
 }
 
 #[test]
-fn an_edit_of_a_file_a_neighbour_just_edited_is_told_beside_a_put_back() {
+fn an_edit_of_a_file_a_neighbour_just_edited_is_told_once_per_file() {
     let home = tempfile::tempdir().unwrap();
     let transcript = compacted_session(home.path(), Some(BEFORE));
     neighbour_beside(&transcript, &["/r/a.ts", "/r/b.ts"]);
@@ -1415,15 +1173,12 @@ fn an_edit_of_a_file_a_neighbour_just_edited_is_told_beside_a_put_back() {
         "",
         "told once"
     );
-    hook_at_home(&post_compact(&transcript, NOW), home.path());
     let context = added_context(
         &hook_at_home(&edit_done(&transcript, "/r/b.ts"), home.path()),
         "PostToolUse",
     );
-    let (put_back, told) = context.rsplit_once("\n\n").unwrap();
-    assert!(put_back.contains("command: git clone"), "{context}");
     assert!(
-        told.starts_with("Session ne1ghbou edited /r/b.ts"),
+        context.starts_with("Session ne1ghbou edited /r/b.ts"),
         "{context}"
     );
 }
@@ -1674,159 +1429,6 @@ fn claude_event_keeps_claude_answer_even_with_hook_event_name_field() {
         .to_string(),
     );
     assert_eq!(refused(&both), Some(expected));
-}
-
-#[test]
-fn when_envai_recall_hook_is_registered_after_compaction_steps_aside_and_other_notices_stay() {
-    let home = tempfile::tempdir().unwrap();
-    let repo = TempRepo::new();
-    let transcript = compacted_session(home.path(), Some(BEFORE));
-    let mut text = std::fs::read_to_string(&transcript).unwrap();
-    text.push('\n');
-    text.push_str(
-        &json!({
-            "type": "assistant",
-            "message": {
-                "content": [{"type": "text", "text": "done"}],
-                "usage": {
-                    "input_tokens": 2_000,
-                    "cache_creation_input_tokens": 5_000,
-                    "cache_read_input_tokens": 260_000
-                }
-            }
-        })
-        .to_string(),
-    );
-    std::fs::write(&transcript, text).unwrap();
-    neighbour_beside(&transcript, &["/r/a.ts"]);
-
-    let board = Board::new(&home.path().join(BOARDS_DIR), repo.root());
-    Seat::named(board, repo.root().to_path_buf(), "peer")
-        .note("staging is locked", board_now())
-        .unwrap();
-
-    std::fs::write(
-        home.path().join(".claude/settings.json"),
-        json!({
-            "hooks": {
-                "PostCompact": [
-                    {"hooks": [{"type": "command", "command": "envai recall --event PostCompact"}]}
-                ]
-            }
-        })
-        .to_string(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        hook_at_home(&compact_event(&transcript, "compact"), home.path()),
-        "",
-        "SessionStart after compaction prints no after-compaction note"
-    );
-    assert_eq!(
-        hook_at_home(&post_compact(&transcript, NOW), home.path()),
-        "",
-    );
-    assert!(
-        !kept_summary(home.path()).exists(),
-        "PostCompact writes no summary"
-    );
-
-    let startup = json!({
-        "hook_event_name": "SessionStart",
-        "source": "startup",
-        "session_id": "5e551on",
-        "cwd": repo.root(),
-        "transcript_path": transcript,
-    });
-    let start_context = added_context(&hook_at_home(&startup, home.path()), "SessionStart");
-    assert!(
-        start_context.contains("Other sessions of this project"),
-        "roster still appears: {start_context}"
-    );
-    assert!(
-        start_context.contains("staging is locked"),
-        "board still appears: {start_context}"
-    );
-
-    // A summary left from before envai took over is taken once and put back nowhere.
-    let summary_path = kept_summary(home.path());
-    std::fs::create_dir_all(summary_path.parent().unwrap()).unwrap();
-    std::fs::write(&summary_path, NOW).unwrap();
-
-    let prompt_event = json!({
-        "hook_event_name": "UserPromptSubmit",
-        "prompt": "go on",
-        "session_id": "5e551on",
-        "cwd": repo.root(),
-        "transcript_path": transcript,
-    });
-    let prompt_context = added_context(
-        &hook_at_home(&prompt_event, home.path()),
-        "UserPromptSubmit",
-    );
-    assert!(
-        prompt_context.contains("267k tokens of context"),
-        "context-size still appears: {prompt_context}"
-    );
-    assert!(
-        !prompt_context.contains("git clone"),
-        "put-back adds nothing: {prompt_context}"
-    );
-    assert!(
-        !summary_path.exists(),
-        "a stale summary is taken, not left for later"
-    );
-
-    let edit_context = added_context(
-        &hook_at_home(&edit_done(&transcript, "/r/a.ts"), home.path()),
-        "PostToolUse",
-    );
-    assert!(
-        edit_context.starts_with("Session ne1ghbou edited /r/a.ts"),
-        "same-file still appears: {edit_context}"
-    );
-    assert!(
-        !edit_context.contains("git clone"),
-        "put-back adds nothing on PostToolUse: {edit_context}"
-    );
-}
-
-#[test]
-fn without_envai_hook_or_with_malformed_settings_after_compaction_runs_with_move_sentence() {
-    let move_sentence = "This help moves to envai recall in the next codeglance release: \
-                         brew install rubilax84/tap/envai, then envai recall --set on.";
-    let other_hooks = json!({
-        "hooks": {
-            "SessionStart": [
-                {"hooks": [{"type": "command", "command": "codeglance hook"}]}
-            ]
-        }
-    })
-    .to_string();
-
-    for settings in [None, Some(other_hooks.as_str()), Some("{not valid json")] {
-        let home = tempfile::tempdir().unwrap();
-        let transcript = compacted_session(home.path(), Some(BEFORE));
-        if let Some(content) = settings {
-            std::fs::write(home.path().join(".claude/settings.json"), content).unwrap();
-        }
-        let context = added_context(
-            &hook_at_home(&compact_event(&transcript, "compact"), home.path()),
-            "SessionStart",
-        );
-        assert!(context.contains("the whole session is in"), "{context}");
-        assert!(context.ends_with(move_sentence), "{context}");
-
-        hook_at_home(&post_compact(&transcript, NOW), home.path());
-        assert!(kept_summary(home.path()).exists());
-        let put_back = added_context(
-            &hook_at_home(&prompt(&transcript), home.path()),
-            "UserPromptSubmit",
-        );
-        assert!(put_back.contains("command: git clone"), "{put_back}");
-        assert!(!kept_summary(home.path()).exists());
-    }
 }
 
 #[test]

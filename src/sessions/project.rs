@@ -1,9 +1,7 @@
 //! Where Claude Code keeps the sessions of a project: one folder per
 //! directory it was started in, under its configuration's `projects/`,
 //! named after the directory's path with every character but a letter or
-//! a digit made `-`. A recall without a transcript searches the latest of
-//! them, so a new session finds what an earlier one did without being told
-//! which file that was.
+//! a digit made `-`; `stats` counts the latest of them.
 
 use crate::transcript;
 use anyhow::{Context, Result, bail, ensure};
@@ -11,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// Set by Claude Code's launchers to a configuration other than the
-/// default one; its sessions are the ones to search.
+/// default one; its sessions are the ones to count.
 const CONFIG_ENV: &str = "CLAUDE_CONFIG_DIR";
 const DEFAULT_CONFIG: &str = ".claude";
 const HOME_ENV: &str = "HOME";

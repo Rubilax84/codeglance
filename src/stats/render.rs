@@ -21,7 +21,7 @@ pub fn report(sessions: &[Session]) -> String {
     let mut all = Counts::default();
     for session in sessions {
         all.merge(&session.counts);
-        let name = crate::recall::short_name(&session.name);
+        let name = crate::sessions::short_name(&session.name);
         let date = match session.date.as_str() {
             "" => "no calls  ",
             date => date,

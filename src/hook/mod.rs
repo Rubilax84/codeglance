@@ -1,12 +1,8 @@
 //! Claude Code hooks, one command for all of them: `codeglance hook` reads
 //! the event on stdin and answers by its name. `read_guard` sends an agent
 //! to the outline instead of reading a long file whole; `grep_guard`
-//! answers a grep for where a name is defined with the definitions. After a
-//! compaction, in the order Claude Code runs them: `after_compact` says
-//! how to search the session, `keep_summary` keeps the new summary, and
-//! `put_back`, at the next prompt or tool call, puts back from it what the
-//! compaction dropped from the context. `roster` tells a session that
-//! starts which other sessions of the project work now or worked last, and
+//! answers a grep for where a name is defined with the definitions. `roster`
+//! tells a session that starts which other sessions of the project work now or worked last, and
 //! `same_file` tells one that edited a file that another working now
 //! changed it a moment ago. `diff_guard` answers a `git diff`, `git show`
 //! or `gh pr diff` that would print a large diff whole with the files it
@@ -17,7 +13,6 @@
 //! without its asking, and `board_caller` tells the server which subagent
 //! makes a board call.
 
-mod after_compact;
 mod agy;
 mod board_caller;
 mod board_memory;
@@ -26,25 +21,19 @@ mod board_tool;
 mod context_size;
 mod diff_guard;
 mod edits;
-mod envai_recall;
 mod glob;
 mod grep_guard;
 mod hatch;
-mod keep_summary;
-mod put_back;
 mod read_guard;
 mod reread_guard;
 mod roster;
 mod same_file;
 
-pub use after_compact::AfterCompact;
 pub use board_caller::BoardCaller;
 pub use board_news::BoardNews;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
-pub use keep_summary::KeepSummary;
-pub use put_back::PutBack;
 pub use read_guard::{
     LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, ReadGuard, TOGETHER_LINES,
     refusal_output,
@@ -54,7 +43,7 @@ pub use roster::Roster;
 pub use same_file::SameFile;
 
 use crate::board::{self, Board};
-use crate::recall::sessions_dir;
+use crate::sessions::sessions_dir;
 use serde_json::{Value, json};
 use std::time::SystemTime;
 
@@ -89,9 +78,6 @@ pub fn answer(event: &Value) -> Option<Value> {
             if let Some(sessions) = sessions_dir() {
                 RereadGuard::new(sessions).forget(event);
             }
-            if !envai_recall::is_registered(event) {
-                KeepSummary::new(sessions_dir().unwrap_or_default()).keep(event);
-            }
             None
         }
         SESSION_START => {
@@ -99,17 +85,10 @@ pub fn answer(event: &Value) -> Option<Value> {
             RereadGuard::new(sessions.clone()).forget_at_start(event);
             let roster = Roster.context(event, SystemTime::now());
             let board = board_news(&sessions).and_then(|news| news.at_start(event, board::now()));
-            let after_compact = (!envai_recall::is_registered(event))
-                .then(|| AfterCompact::new(sessions).context(event))
-                .flatten();
-            joined(SESSION_START, [roster, board, after_compact])
+            joined(SESSION_START, [roster, board])
         }
         name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
             let sessions = sessions_dir().unwrap_or_default();
-            // settings.json is read only when a put-back is due, not on every tool call.
-            let put_back = PutBack::due(event, &sessions)
-                .filter(|_| !envai_recall::is_registered(event))
-                .and_then(|due| due.context());
             let board = board_news(&sessions).and_then(|news| news.notice(event, board::now()));
             let context_size = (name == USER_PROMPT_SUBMIT)
                 .then(|| ContextSize::new(sessions.clone()).notice(event))
@@ -118,7 +97,7 @@ pub fn answer(event: &Value) -> Option<Value> {
                 RereadGuard::new(sessions.clone()).record(event);
             }
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
-            joined(name, [put_back, board, context_size, same_file])
+            joined(name, [board, context_size, same_file])
         }
         _ => None,
     }

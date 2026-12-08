@@ -136,7 +136,7 @@ pub fn session(path: &Path) -> Option<Session> {
         count(subagent, true, &mut counts, &mut date);
     }
     Some(Session {
-        name: crate::recall::session_name(&path),
+        name: crate::sessions::session_name(&path),
         date,
         subagents: subagents.len(),
         counts,

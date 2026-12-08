@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed: `codeglance recall` and the after-compaction notes; use `envai recall`.
 - **A large diff printed whole is refused.** The hook refuses a Bash call
   that is only `git diff` or `git show` of revisions, or `gh pr diff N`,
   whose output goes to the screen whole and changes over 400 lines (git
