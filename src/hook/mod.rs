@@ -13,6 +13,8 @@
 //! its context crosses a threshold. `board_news` brings the board to a session
 //! without its asking, `board_caller` tells the server which subagent
 //! makes a board call, and `board_session` which session it serves.
+//! `orientation` tells a subagent that starts the shape of the repository
+//! and which tool answers which question.
 
 mod agy;
 mod board_caller;
@@ -28,10 +30,13 @@ mod edits;
 mod glob;
 mod grep_guard;
 mod hatch;
+mod orientation;
+mod own_claims;
 mod read_guard;
 mod reread_guard;
 mod roster;
 mod same_file;
+mod verdict;
 
 pub use board_caller::BoardCaller;
 pub use board_news::BoardNews;
@@ -40,13 +45,16 @@ pub use commit_guard::CommitGuard;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
 pub use grep_guard::{GrepGuard, RESEND_LIMIT};
+pub use hatch::IGNORED_AFTER;
+pub use orientation::{MAX_LINES as ORIENTATION_MAX_LINES, Orientation};
 pub use read_guard::{
-    LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, ReadGuard, TOGETHER_LINES,
-    refusal_output,
+    Boards, LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, ReadGuard, SCAN_MAX_BYTES,
+    TOGETHER_LINES, refusal_output,
 };
 pub use reread_guard::RereadGuard;
 pub use roster::Roster;
 pub use same_file::SameFile;
+pub use verdict::Verdict;
 
 use crate::board::{self, Board};
 use crate::sessions::sessions_dir;
@@ -60,6 +68,9 @@ const BASH_TOOL: &str = "Bash";
 const HOME: &str = "HOME";
 const POST_COMPACT: &str = "PostCompact";
 const SESSION_START: &str = "SessionStart";
+const SUBAGENT_START: &str = "SubagentStart";
+/// Where the orientation of each repository is kept, under the home.
+const ORIENTATION_DIR: &str = ".cache/codeglance/orientation";
 const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
 const POST_TOOL_USE: &str = "PostToolUse";
 
@@ -84,7 +95,7 @@ pub fn answer(event: &Value) -> Option<Value> {
             {
                 name_session(event);
             }
-            guard_refusal(event).map(|reason| refusal_output(&reason))
+            guard_verdict(event).map(|verdict| verdict.output())
         }
         POST_COMPACT => {
             if let Some(sessions) = sessions_dir() {
@@ -99,6 +110,13 @@ pub fn answer(event: &Value) -> Option<Value> {
             let roster = Roster.context(event, SystemTime::now());
             let board = board_news(&sessions).and_then(|news| news.at_start(event, board::now()));
             joined(SESSION_START, [roster, board])
+        }
+        SUBAGENT_START => {
+            let orientation = Orientation::new(home()?.join(ORIENTATION_DIR));
+            joined(
+                SUBAGENT_START,
+                [orientation.context(event, SystemTime::now())],
+            )
         }
         name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
             if name == USER_PROMPT_SUBMIT {
@@ -122,10 +140,39 @@ pub fn answer(event: &Value) -> Option<Value> {
 
 /// Why the `PreToolUse` event should not run, from any guard.
 fn guard_refusal(event: &Value) -> Option<String> {
-    ReadGuard::standard()
-        .with_sessions(sessions_dir().unwrap_or_default())
+    match guard_verdict(event)? {
+        Verdict::Refuse(reason) => Some(reason),
+        Verdict::Note(_) => None,
+    }
+}
+
+/// What the guards make of the `PreToolUse` event: the read guard's
+/// refusal, else another guard's, else the read guard's note.
+fn guard_verdict(event: &Value) -> Option<Verdict> {
+    let read = read_guard().verdict(event);
+    if matches!(read, Some(Verdict::Refuse(_))) {
+        return read;
+    }
+    other_refusal(event).map(Verdict::Refuse).or(read)
+}
+
+/// The read guard, with the board of each repository when there are boards.
+fn read_guard() -> ReadGuard {
+    let sessions = sessions_dir().unwrap_or_default();
+    let guard = ReadGuard::standard().with_sessions(sessions.clone());
+    match board_places(&sessions) {
+        Some((_, boards)) => guard.with_boards(Boards {
+            dir: boards,
+            now: board::now(),
+        }),
+        None => guard,
+    }
+}
+
+/// Why the `PreToolUse` event should not run, from a guard but the read one.
+fn other_refusal(event: &Value) -> Option<String> {
+    GrepGuard::new(sessions_dir().unwrap_or_default())
         .refusal(event)
-        .or_else(|| GrepGuard::new(sessions_dir().unwrap_or_default()).refusal(event))
         .or_else(|| DiffGuard::standard(sessions_dir()?).refusal(event))
         .or_else(|| RereadGuard::new(sessions_dir()?).refusal(event))
         .or_else(|| {

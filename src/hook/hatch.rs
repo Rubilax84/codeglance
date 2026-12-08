@@ -4,6 +4,11 @@
 //! hash: calls refused together in one parallel batch and retried together
 //! each find their own, and two hooks running at once never write the same
 //! file. Past `KEPT` refused calls the oldest are forgotten.
+//!
+//! Each call made again is counted, per guard and per context, in one
+//! small file: a context that made `IGNORED_AFTER` refused calls again
+//! ignores that guard's refusals, and each one costs it a round trip that
+//! saves nothing. A guard may ask and stop refusing there.
 
 use super::board_memory::Memory;
 use serde_json::Value;
@@ -13,6 +18,12 @@ const KEPT: usize = 16;
 const BASH: &str = "Bash";
 /// How much of the call's hash names its file.
 const HASH_CHARS: usize = 16;
+/// How many refused calls a context makes again before it is taken to
+/// ignore the guard's refusals.
+pub const IGNORED_AFTER: usize = 2;
+/// The start of the file a guard counts the calls made again in; not the
+/// guard's own prefix, which `clear` and the trim empty.
+const RETRIED_PREFIX: &str = "retried-";
 
 pub struct Hatch<'a> {
     memory: &'a Memory,
@@ -33,8 +44,24 @@ impl<'a> Hatch<'a> {
         let repeated = self.memory.read(&name) == Some(call);
         if repeated {
             self.memory.forget(&name);
+            let retried = (self.retries() + 1).to_string();
+            self.memory.write(&self.retried_file(), &retried);
         }
         repeated
+    }
+
+    /// How many refused calls the context made again, ever.
+    pub fn retries(&self) -> usize {
+        self.memory
+            .read(&self.retried_file())
+            .and_then(|count| count.trim().parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// Whether the context ignores this guard's refusals: it made
+    /// `IGNORED_AFTER` of them again.
+    pub fn ignored(&self) -> bool {
+        self.retries() >= IGNORED_AFTER
     }
 
     /// Remembers `event`'s call as refused.
@@ -52,6 +79,10 @@ impl<'a> Hatch<'a> {
         for name in self.memory.names_oldest_first(&self.prefix()) {
             self.memory.forget(&name);
         }
+    }
+
+    fn retried_file(&self) -> String {
+        format!("{RETRIED_PREFIX}{}", self.file)
     }
 
     fn prefix(&self) -> String {
@@ -114,6 +145,30 @@ mod tests {
         assert!(hatch.take(&call(2)) && hatch.take(&call(1)));
         assert!(!hatch.take(&call(1)), "the way past is used up");
         assert!(!hatch.take(&call(3)), "never refused");
+    }
+
+    #[test]
+    fn each_call_made_again_is_counted_and_two_mean_the_refusals_are_ignored() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = memory(home.path());
+        let (hatch, other) = (
+            Hatch::new(&memory, "test-refused"),
+            Hatch::new(&memory, "other-refused"),
+        );
+        hatch.open(&call(1));
+        assert!(!hatch.take(&call(2)), "a call never refused");
+        assert_eq!((hatch.retries(), hatch.ignored()), (0, false));
+        assert!(hatch.take(&call(1)));
+        assert_eq!((hatch.retries(), hatch.ignored()), (1, false));
+        hatch.open(&call(3));
+        hatch.clear();
+        assert_eq!(hatch.retries(), 1, "clear keeps the count");
+        hatch.open(&call(3));
+        assert!(hatch.take(&call(3)));
+        assert_eq!((hatch.retries(), hatch.ignored()), (IGNORED_AFTER, true));
+        assert!(!other.ignored(), "another guard counts its own");
+        memory.write(&hatch.retried_file(), "garbage");
+        assert_eq!(hatch.retries(), 0, "an unreadable count is none");
     }
 
     #[test]

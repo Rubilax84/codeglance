@@ -648,8 +648,12 @@ fn a_grep_of_one_file_for_a_name_many_files_define_runs() {
     let few = tested_files(READ_MAX);
     let reason = refused(&bash(few.root(), grep)).expect("in no more files than read shows");
     assert!(
-        reason.contains("(`codeglance read tests --in src/f0.rs`)"),
+        reason.contains("as `codeglance read tests --in src/f0.rs` prints it:\n"),
         "{reason}"
+    );
+    assert!(
+        reason.contains("\tmod tests {\n"),
+        "the body asked for: {reason}"
     );
 }
 
@@ -1024,7 +1028,7 @@ fn a_grep_among_other_commands_is_answered_and_the_rest_asked_again() {
     let repo = shop();
     let reason = refused(&bash(
         repo.root(),
-        "sed -n 1,3p src/lib.rs; grep -n -A4 'export class Cart' libs/cart/src/cart.ts; git status",
+        "sed -n 1,3p src/lib.rs; grep -n 'export class Cart' libs/cart/src/cart.ts; git status",
     ))
     .expect("refused with the answer");
     assert_eq!(
@@ -1033,6 +1037,27 @@ fn a_grep_among_other_commands_is_answered_and_the_rest_asked_again() {
          libs/cart/src/cart.ts:1  class  Cart\n\
          Run the command again with `codeglance read Cart --in libs/cart/src/cart.ts` in place of this grep: it prints the source, \
          and the rest of the command runs as you wrote it. For every place it is used, grep the name alone."
+    );
+    let reason = refused(&bash(
+        repo.root(),
+        "sed -n 1,3p src/lib.rs; grep -n -A4 'export class Cart' libs/cart/src/cart.ts; git status",
+    ))
+    .expect("lines around the match: refused with the body");
+    assert!(
+        reason.starts_with(
+            "codeglance knows where `Cart` is defined under libs/cart/src/cart.ts, and this grep \
+             asks for the lines around it: the source, as \
+             `codeglance read Cart --in libs/cart/src/cart.ts` prints it:\n"
+        ),
+        "{reason}"
+    );
+    assert!(reason.contains("\n4\t  }\n"), "the body: {reason}");
+    assert!(
+        reason.ends_with(
+            "That is what the grep was after. Run the rest of the command again without this \
+             grep. For every place it is used, grep the name alone."
+        ),
+        "{reason}"
     );
     let reason = refused(&bash(
         repo.root(),
