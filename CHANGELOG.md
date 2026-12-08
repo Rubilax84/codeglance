@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`review --pr <N>` reviews the checked out pull or merge request.** It
+  asks `gh` (GitHub) or `glab` (GitLab), picked by the `origin` URL, for the
+  target branch and head commit, refuses unless `HEAD` is that head and
+  `origin/<target>` is fetched, and reviews from their merge base, as
+  `--diff <merge-base>` does. `--pr` and `--diff` exclude each other. CLI only,
+  not in `review_diff`.
 - **One server answers about any local repository.** `list_projects`,
   `map_project`, `map_file`, `find_symbol`, `read_symbol` and `search_code`
   take an optional absolute `repo` (a repository or a folder of them; a

@@ -19,7 +19,7 @@ mod board_memory;
 mod board_news;
 mod board_tool;
 mod context_size;
-mod diff_guard;
+pub(crate) mod diff_guard;
 mod edits;
 mod glob;
 mod grep_guard;

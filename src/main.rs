@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{ArgGroup, Parser, Subcommand};
 use codeglance::board::{self, Board, Seat};
 use codeglance::cache::{FileCache, PRUNE_AGE};
 use codeglance::embed::Embedder;
@@ -8,7 +8,7 @@ use codeglance::hook;
 use codeglance::lexical::DiskTerms;
 use codeglance::regions::DiskRegions;
 use codeglance::repo::{ONE_REPOSITORY, Root};
-use codeglance::review::Review;
+use codeglance::review::{Review, pull_request};
 use codeglance::search::Search;
 use codeglance::sessions;
 use codeglance::similar::{Changes, Similar};
@@ -88,12 +88,22 @@ enum Command {
         /// any git repository is read as it is, to try a snippet).
         paths: Vec<String>,
     },
-    /// For each definition a change since a git ref adds or rewrites: where
-    /// it is used and which tests name it.
+    /// For each definition a change since a git ref, or of the checked out
+    /// pull request, adds or rewrites: where it is used and which tests name it.
+    #[command(group(ArgGroup::new("since").required(true).args(["diff", "pr"])))]
     Review {
         /// The git ref the change is measured from: a branch, a tag, a commit.
         #[arg(long, value_name = "REF")]
-        diff: String,
+        diff: Option<String>,
+        /// The open pull request (GitHub) or merge request (GitLab) of this
+        /// number, checked out here: measured from where its branch left its
+        /// target. Asks `gh` or `glab`; fetches and checks out nothing.
+        #[arg(
+            long,
+            value_name = "N",
+            value_parser = clap::builder::RangedU64ValueParser::<u32>::new().range(1..)
+        )]
+        pr: Option<u32>,
         /// Exit with status 2 when a type the change grows is past a limit
         /// (methods, fields, deps), each named on stderr: a gate for CI.
         #[arg(long)]
@@ -348,7 +358,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Search { query, target } => {
             search().context(SETUP)?.search(&query, target.as_deref())?
         }
-        Command::Review { diff, strict } => return review(&root, &diff, strict),
+        Command::Review { diff, pr, strict } => return review(&root, diff, pr, strict),
         Command::Board { name } => seat(&root, &name)?.look(board::now()),
         Command::Note { text, name } => seat(&root, &name)?.note(&text, board::now())?,
         Command::Claim {
@@ -378,9 +388,14 @@ const PAST_A_LIMIT: i32 = 2;
 
 /// The review on stdout; with `strict`, each limit a grown type is past on
 /// stderr, and the exit status says so.
-fn review(root: &Root, reference: &str, strict: bool) -> Result<()> {
+fn review(root: &Root, diff: Option<String>, pr: Option<u32>, strict: bool) -> Result<()> {
     let repository = root.repository().context(ONE_REPOSITORY)?;
-    let verdict = Review::standard(repository.to_path_buf()).verdict(reference)?;
+    let reference = match (diff, pr) {
+        (Some(reference), _) => reference,
+        (None, Some(number)) => pull_request::checked_out(repository, number)?,
+        (None, None) => unreachable!("clap requires --diff or --pr"),
+    };
+    let verdict = Review::standard(repository.to_path_buf()).verdict(&reference)?;
     println!("{}", verdict.text);
     if strict && !verdict.breaches.is_empty() {
         for breach in &verdict.breaches {

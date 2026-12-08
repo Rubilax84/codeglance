@@ -17,7 +17,7 @@
 mod command;
 mod measure;
 mod message;
-mod process;
+pub(crate) mod process;
 
 #[cfg(test)]
 mod tests;
