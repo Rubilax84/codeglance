@@ -845,3 +845,67 @@ fn a_client_that_names_nothing_sits_as_an_agent_at_its_listing() {
     codex.finish();
     nameless.finish();
 }
+
+/// `repo` lets one server answer about another local repository: the
+/// answer names it, a bad path is a tool error, and without `repo` the
+/// served repository answers as before. The board's tools and review_diff
+/// do not take it.
+#[test]
+fn repo_makes_the_tools_answer_about_another_repository() {
+    let served = TempRepo::new();
+    served
+        .write("src/served.ts", "export function inServed() {}\n")
+        .commit();
+    let other = TempRepo::new();
+    other
+        .write("lib/other.ts", "export function inOther() {}\n")
+        .commit();
+    let other_path = other.root().to_str().unwrap();
+    let mut client = Client::start(&served);
+    let instructions = client.initialize();
+    assert!(instructions.contains("`repo`"), "{instructions}");
+
+    let list = client.request(2, "tools/list", json!({}));
+    for tool in list["result"]["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let takes_repo = tool["inputSchema"]["properties"]["repo"].is_object();
+        let expected = !["board", "claim", "note", "release", "review_diff"].contains(&name);
+        assert_eq!(takes_repo, expected, "{name}");
+    }
+
+    let (failed, text) = client.call(
+        3,
+        "find_symbol",
+        json!({"name": "inOther", "repo": other_path}),
+    );
+    assert!(!failed, "{text}");
+    assert_eq!(
+        text.lines().next(),
+        Some(format!("repo: {other_path}").as_str()),
+        "{text}"
+    );
+    assert!(text.contains("lib/other.ts"), "{text}");
+
+    let (failed, text) = client.call(4, "find_symbol", json!({"name": "inServed"}));
+    assert!(
+        !failed && !text.contains("repo:") && text.contains("src/served.ts"),
+        "{text}"
+    );
+
+    let (failed, text) = client.call(5, "list_projects", json!({"repo": other_path}));
+    assert!(!failed && text.starts_with("repo: "), "{text}");
+    let (failed, text) = client.call(
+        6,
+        "map_file",
+        json!({"path": "lib/other.ts", "repo": other_path}),
+    );
+    assert!(!failed && text.contains("inOther"), "{text}");
+
+    let (failed, text) = client.call(
+        7,
+        "find_symbol",
+        json!({"name": "inOther", "repo": "relative/path"}),
+    );
+    assert!(failed && text.contains("absolute"), "{text}");
+    client.finish();
+}

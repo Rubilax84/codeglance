@@ -304,7 +304,7 @@ fn run(cli: Cli) -> Result<()> {
         // An agent started outside every repository still gets its tools,
         // and each of them says why it has nothing to answer.
         (Err(_), Command::Serve) => {
-            return block_on(server::serve(Tools::nowhere(start), None, None, None));
+            return block_on(server::serve(Tools::nowhere(start), None, None, None, None));
         }
         (Err(error), _) => return Err(error),
     };
@@ -320,9 +320,14 @@ fn run(cli: Cli) -> Result<()> {
             let review = root
                 .repository()
                 .map(|repository| Review::standard(repository.to_path_buf()));
+            let embedder = embedder();
+            let search = embedder
+                .clone()
+                .map(|embedder| Search::standard(&root, embedder));
             return block_on(server::serve(
                 Tools::standard(&root),
-                search(),
+                search,
+                embedder,
                 Some(root.dir()),
                 review,
             ));

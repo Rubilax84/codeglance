@@ -309,6 +309,18 @@ Every tool is also a CLI command that prints the same text:
 `codeglance model`, see [Semantic search](#semantic-search)), with
 `--repo <dir>` to look at another repository.
 
+Over MCP, `list_projects`, `map_project`, `map_file`, `find_symbol`,
+`read_symbol` and `search_code` also take an optional `repo`: the absolute
+path of another local repository (or of a folder of them), so one server
+answers about any repository on the machine instead of the agent falling
+back to grep. A relative path, one with `..`, and one that is no repository
+are refused with a message. The answer's first line is `repo: <path>`, so
+it is never taken for the served repository's; paths stay relative to that
+repository, whose caches are kept in its own `.agent-cache`. Up to four
+other repositories are kept ready, the least recently used dropped first;
+`search_code` reuses the model the server already loaded. The board's
+tools and `review_diff` stay on the served repository.
+
 **list_projects** - the projects of a monorepo, from its `project.json`
 files: name, root, tags and the import alias from `tsconfig.base.json`.
 
