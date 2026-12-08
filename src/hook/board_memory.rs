@@ -55,7 +55,7 @@ impl Memory {
     }
 
     /// The names of the files that start with `prefix`, the oldest written
-    /// first.
+    /// first; a temp file another hook is still writing is not one.
     pub(super) fn names_oldest_first(&self, prefix: &str) -> Vec<String> {
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return Vec::new();
@@ -65,7 +65,10 @@ impl Memory {
             .filter_map(|entry| {
                 let name = entry.file_name().into_string().ok()?;
                 let written = entry.metadata().ok()?.modified().ok()?;
-                name.starts_with(prefix).then_some((written, name))
+                let in_flight = Path::new(&name)
+                    .extension()
+                    .is_some_and(|ext| ext == crate::atomic::TEMP_EXTENSION);
+                (name.starts_with(prefix) && !in_flight).then_some((written, name))
             })
             .collect();
         named.sort();

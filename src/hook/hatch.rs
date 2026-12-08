@@ -10,6 +10,7 @@ use serde_json::Value;
 
 /// How many refused calls of one guard a context keeps.
 const KEPT: usize = 16;
+const BASH: &str = "Bash";
 /// How much of the call's hash names its file.
 const HASH_CHARS: usize = 16;
 
@@ -63,9 +64,15 @@ impl<'a> Hatch<'a> {
     }
 }
 
-/// The tool and its input: what makes two calls the same.
+/// The tool and its input: what makes two calls the same. A Bash call is
+/// its command alone: a retry with another description is the same call.
 fn call_of(event: &Value) -> String {
-    format!("{}\n{}", event["tool_name"], event["tool_input"])
+    let input = &event["tool_input"];
+    let input = match event["tool_name"].as_str() {
+        Some(BASH) => &input["command"],
+        _ => input,
+    };
+    format!("{}\n{}", event["tool_name"], input)
 }
 
 #[cfg(test)]
@@ -110,6 +117,27 @@ mod tests {
     }
 
     #[test]
+    fn a_bash_call_is_its_command_alone_and_another_tool_its_whole_input() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = memory(home.path());
+        let hatch = Hatch::new(&memory, "test-refused");
+        let bash = |command: &str, description: &str| json!({"tool_name": "Bash", "tool_input": {"command": command, "description": description}});
+        let read = |path: &str, limit: u32| json!({"tool_name": "Read", "tool_input": {"file_path": path, "limit": limit}});
+        hatch.open(&bash("git diff", "first try"));
+        assert!(
+            !hatch.take(&bash("git show", "first try")),
+            "another command"
+        );
+        assert!(hatch.take(&bash("git diff", "a retry, reworded")));
+        hatch.open(&read("a.rs", 10));
+        assert!(
+            !hatch.take(&read("a.rs", 20)),
+            "a Read keeps its whole input"
+        );
+        assert!(hatch.take(&read("a.rs", 10)));
+    }
+
+    #[test]
     fn another_guard_keeps_its_own_calls_and_clear_forgets_them_all() {
         let home = tempfile::tempdir().unwrap();
         let memory = memory(home.path());
@@ -124,6 +152,21 @@ mod tests {
         read.clear();
         assert!(!read.take(&call(1)) && !read.take(&call(3)));
         assert!(reread.take(&call(2)), "clearing one guard spares another");
+    }
+
+    #[test]
+    fn a_temp_file_another_hook_is_writing_is_neither_trimmed_nor_cleared() {
+        let home = tempfile::tempdir().unwrap();
+        let memory = memory(home.path());
+        let hatch = Hatch::new(&memory, "test-refused");
+        let in_flight = format!("test-refused-0123.1-1.{}", crate::atomic::TEMP_EXTENSION);
+        memory.write(&in_flight, "half");
+        for n in 0..=KEPT {
+            hatch.open(&call(n));
+        }
+        assert_eq!(memory.read(&in_flight).as_deref(), Some("half"), "trim");
+        hatch.clear();
+        assert_eq!(memory.read(&in_flight).as_deref(), Some("half"), "clear");
     }
 
     #[test]
