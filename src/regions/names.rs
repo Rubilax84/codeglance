@@ -4,6 +4,7 @@
 //! A key names a member, never a symbol in scope; a binding is the file's
 //! own symbol of that name.
 
+use crate::nesting::{Depth, MOST_SYNTAX_NESTED};
 use std::ops::Range;
 use tree_sitter::Node;
 
@@ -97,13 +98,13 @@ pub fn bindings(node: Node, source: &[u8], into: &mut Vec<Range<usize>>) {
     if let Some((_, field)) = BINDINGS.iter().find(|(k, _)| *k == kind)
         && let Some(target) = node.child_by_field_name(field)
     {
-        bound(target, into);
+        bound(target, into, Depth::within(MOST_SYNTAX_NESTED));
     }
     if let Some((_, field)) = REFUTABLE.iter().find(|(k, _)| *k == kind)
         && let Some(target) = node.child_by_field_name(field)
     {
         let mut names = Vec::new();
-        bound(target, &mut names);
+        bound(target, &mut names, Depth::within(MOST_SYNTAX_NESTED));
         let lower = |name: &Range<usize>| !source[name.start].is_ascii_uppercase();
         into.extend(names.into_iter().filter(lower));
     }
@@ -119,12 +120,16 @@ pub fn bindings(node: Node, source: &[u8], into: &mut Vec<Range<usize>>) {
     }
 }
 
-/// `target` itself when it is a name, or each name its pattern binds.
-fn bound(target: Node, into: &mut Vec<Range<usize>>) {
+/// `target` itself when it is a name, or each name its pattern binds, down
+/// to the limit of `depth`.
+fn bound(target: Node, into: &mut Vec<Range<usize>>, depth: Depth) {
     if BOUND_KINDS.contains(&target.kind()) {
         into.push(target.byte_range());
         return;
     }
+    let Some(deeper) = depth.deeper() else {
+        return;
+    };
     if !PATTERNS.contains(&target.kind()) {
         return;
     }
@@ -133,7 +138,7 @@ fn bound(target: Node, into: &mut Vec<Range<usize>>) {
     for (at, child) in children.into_iter().enumerate() {
         let field = target.field_name_for_named_child(at as u32);
         if !field.is_some_and(|f| NOT_BOUND_FIELDS.contains(&f)) {
-            bound(child, into);
+            bound(child, into, deeper);
         }
     }
 }
@@ -204,5 +209,20 @@ mod tests {
         );
         assert_eq!(keys, ["name", "other"]);
         assert_eq!(bound, ["a", "b", "c", "d", "e", "h", "name"]);
+    }
+
+    /// A pattern nested far past `MOST_SYNTAX_NESTED` binds its names down
+    /// to the limit, never past the stack.
+    #[test]
+    fn a_pattern_nested_past_the_limit_is_read_down_to_it() {
+        let levels = 20_000;
+        let source = format!(
+            "fn f() {{\n    let (top, {}deep{}) = v;\n}}\n",
+            "(".repeat(levels),
+            ",)".repeat(levels)
+        );
+        let (_, bound) = names("a.rs", &source);
+        assert!(bound.contains(&"top".to_owned()), "{bound:?}");
+        assert!(!bound.contains(&"deep".to_owned()), "past the limit");
     }
 }

@@ -321,3 +321,37 @@ fn other_files_never_ask_for_the_grammar() {
     assert_eq!(outline.symbols[0].name, "Cart");
     assert!(grammars.loads() > 0);
 }
+
+/// Nesting far past `MOST_NESTED` is outlined down to it, and the walk
+/// never runs out of stack.
+#[test]
+fn nesting_past_the_limit_is_outlined_down_to_it() {
+    use codeglance::nesting::MOST_NESTED;
+    let levels = |n: usize| {
+        support::depth(
+            &csharp()
+                .outline(&support::nested("namespace A { ", "}", n))
+                .unwrap(),
+        )
+    };
+    assert_eq!(
+        levels(MOST_NESTED + 1),
+        MOST_NESTED + 1,
+        "all of it, up to the limit"
+    );
+    assert_eq!(levels(support::FAR_TOO_DEEP), MOST_NESTED + 1);
+}
+
+#[test]
+fn types_nested_past_the_limit_are_outlined_down_to_it() {
+    use codeglance::nesting::MOST_NESTED;
+    let levels = |n: usize| {
+        support::depth(
+            &csharp()
+                .outline(&support::nested("class A { ", "}", n))
+                .unwrap(),
+        )
+    };
+    assert_eq!(levels(MOST_NESTED + 1), MOST_NESTED + 1);
+    assert_eq!(levels(support::FAR_TOO_DEEP), MOST_NESTED + 1);
+}

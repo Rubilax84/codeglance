@@ -147,3 +147,23 @@ fn a_file_without_types_and_a_syntax_error() {
     assert_eq!(symbols.first().map(String::as_str), Some("class Good 1-1"));
     assert!(Java.outline("}}} class (").is_ok());
 }
+
+/// Nesting far past `MOST_NESTED` is outlined down to it, and the walk
+/// never runs out of stack.
+#[test]
+fn nesting_past_the_limit_is_outlined_down_to_it() {
+    use codeglance::nesting::MOST_NESTED;
+    let levels = |n: usize| {
+        support::depth(
+            &Java
+                .outline(&support::nested("class A { ", "}", n))
+                .unwrap(),
+        )
+    };
+    assert_eq!(
+        levels(MOST_NESTED + 1),
+        MOST_NESTED + 1,
+        "all of it, up to the limit"
+    );
+    assert_eq!(levels(support::FAR_TOO_DEEP), MOST_NESTED + 1);
+}

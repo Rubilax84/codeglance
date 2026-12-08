@@ -602,11 +602,8 @@ fn shop() -> TempRepo {
 #[test]
 fn a_grep_for_where_a_name_is_defined_is_answered_with_the_definition() {
     let repo = shop();
-    let reason = refused(&bash(
-        repo.root(),
-        r#"grep -rn "export class Cart" libs apps"#,
-    ))
-    .expect("refused with the answer");
+    let reason = refused(&bash(repo.root(), r#"grep -rn "export class Cart" libs"#))
+        .expect("refused with the answer");
     assert_eq!(
         reason,
         "codeglance knows where `Cart` is defined under libs, which this grep looks for:\n\
@@ -626,6 +623,15 @@ fn a_grep_for_where_a_name_is_defined_is_answered_with_the_definition() {
             repo.root().display()
         )),
         "{reason}"
+    );
+    // `apps` defines no `Cart`, and its text may still match: the grep
+    // answers for both paths, the tools for one.
+    assert_eq!(
+        refused(&bash(
+            repo.root(),
+            r#"grep -rn "export class Cart" libs apps"#
+        )),
+        None
     );
     let reason = refused(&bash(repo.root(), "grep -rn 'fn total' .")).expect("Rust too");
     assert!(
@@ -804,23 +810,24 @@ fn another_language_naming_it_at_one_path_of_several_runs() {
 }
 
 /// Source in a language codeglance does not outline that never names the
-/// definition cannot hold it: the grep is answered from the rest.
+/// definition cannot hold it: the grep of the whole repository is answered
+/// from the rest.
 #[test]
 fn another_language_that_does_not_name_it_is_no_reason_to_run() {
     let repo = shop();
     repo.write("server/models.rb", "class Basket\nend\n")
         .write("ios/App.swift", "struct App {}\n")
         .commit();
-    for command in [
-        "grep -rn 'class Cart' .",
-        "grep -rn 'class Cart' libs server ios",
-    ] {
-        let reason = refused(&bash(repo.root(), command)).expect(command);
-        assert!(
-            reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
-            "{reason}"
-        );
-    }
+    let reason = refused(&bash(repo.root(), "grep -rn 'class Cart' .")).expect("answered");
+    assert!(
+        reason.contains("libs/cart/src/cart.ts:1  class  Cart"),
+        "{reason}"
+    );
+    assert_eq!(
+        refused(&bash(repo.root(), "grep -rn 'class Cart' libs server ios")),
+        None,
+        "paths named one by one are each answered, or the grep runs"
+    );
     assert_eq!(
         refused(&bash(repo.root(), "grep -rn 'class Basket' .")),
         None,

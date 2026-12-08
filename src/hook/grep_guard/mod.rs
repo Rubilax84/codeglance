@@ -9,8 +9,9 @@
 //! ignores, a path holding source in a language it does not outline that
 //! names it (Python, Go: the grep would find definitions there too; SQL
 //! only for a function or a type), a name nothing it outlines defines as
-//! the keyword says (a `type of` where only a method `of` is) - each runs
-//! as asked. A filter naming the files searched (`--include`, `-g`, `-t`)
+//! the keyword says (a `type of` where only a method `of` is), a grep of
+//! several paths one of which defines no such name (`src docs`: the text
+//! may still be there) - each runs as asked. A filter naming the files searched (`--include`, `-g`, `-t`)
 //! narrows the answer to them. A grep for the bare name, every use, is
 //! never judged. A grep of named files for a name more files define than
 //! read_symbol shows (`mod tests`) runs; one for another name is answered

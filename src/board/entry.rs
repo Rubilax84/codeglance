@@ -4,6 +4,7 @@
 
 use super::item::{SYMBOL_MARK, split};
 use super::session::{plain_or_none, session_id};
+use super::view::shown;
 use crate::neighbours::short;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
@@ -119,9 +120,11 @@ impl Entry {
     }
 }
 
-/// `text` on one line, its spaces collapsed, cut at `NOTE_CHARS`.
+/// `text` on one line, its spaces collapsed, cut at `NOTE_CHARS`, and
+/// with each control character replaced as the board shows one: kept as
+/// written, it would reach whoever reads the board's file in a terminal.
 fn one_line(text: &str) -> String {
-    short(text, NOTE_CHARS)
+    shown(&short(text, NOTE_CHARS))
 }
 
 /// The files or tasks as the board names them: a path under `root`
@@ -212,6 +215,14 @@ mod tests {
         assert!(long.text.ends_with('…'));
         let exact = Entry::note("codex 7", &"a".repeat(NOTE_CHARS), 5).unwrap();
         assert_eq!(exact.text.len(), NOTE_CHARS, "not cut at the limit");
+    }
+
+    #[test]
+    fn a_note_or_a_claim_keeps_no_control_character() {
+        let note = Entry::note("codex 7", "ok\u{1b}[31mred\u{7}\nnext", 5).unwrap();
+        assert_eq!(note.text, "ok\u{FFFD}[31mred\u{FFFD} next");
+        let claim = Entry::claim("a 1", vec!["x.rs".into()], "w\u{1b}]52;", 1, 9, None).unwrap();
+        assert_eq!(claim.text, "w\u{FFFD}]52;");
     }
 
     #[test]

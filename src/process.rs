@@ -37,11 +37,38 @@ pub fn run(command: Command, limit: Duration) -> Result<String, Failure> {
     run_fed(command, None, limit)
 }
 
-fn run_fed(
+/// What a program that ran to its end printed, and whether it succeeded.
+pub struct Ended {
+    pub success: bool,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// `command` run to its end within `limit`, its stderr kept: for a caller
+/// that tells why it failed in the program's own words (git's). `Err` only
+/// when it could not start, its output could not be read, or it was killed
+/// for taking longer.
+pub fn run_to_end(command: Command, limit: Duration) -> Result<Ended, Failure> {
+    finish(command, None, limit, Stdio::piped())
+}
+
+fn run_fed(command: Command, input: Option<Vec<u8>>, limit: Duration) -> Result<String, Failure> {
+    let ended = finish(command, input, limit, Stdio::null())?;
+    if ended.success {
+        Ok(String::from_utf8_lossy(&ended.stdout).into_owned())
+    } else {
+        Err(Failure::Failed)
+    }
+}
+
+/// `command` given `input`, waited for up to `limit`; its stderr goes to
+/// `stderr`, and is read only when that is a pipe.
+fn finish(
     mut command: Command,
     input: Option<Vec<u8>>,
     limit: Duration,
-) -> Result<String, Failure> {
+    stderr: Stdio,
+) -> Result<Ended, Failure> {
     let stdin = match input {
         Some(_) => Stdio::piped(),
         None => Stdio::null(),
@@ -49,7 +76,7 @@ fn run_fed(
     let mut child = command
         .stdin(stdin)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(stderr)
         .spawn()
         .map_err(|_| Failure::NotStarted)?;
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
@@ -57,19 +84,14 @@ fn run_fed(
         // other; a program that stops reading ends the write with its exit.
         thread::spawn(move || stdin.write_all(&input));
     }
-    let mut stdout = child.stdout.take().ok_or(Failure::NotStarted)?;
-    // Read as it runs, so a long output never fills the pipe and stalls it.
-    let (send, read) = mpsc::channel();
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = send.send(stdout.read_to_end(&mut bytes).ok().map(|_| bytes));
-    });
+    let stdout = read_beside(child.stdout.take().ok_or(Failure::NotStarted)?);
+    let stderr = child.stderr.take().map(read_beside);
     let deadline = Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
-            // The reader is left: a child of the program may hold the pipe.
+            // The readers are left: a child of the program may hold the pipes.
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -77,17 +99,39 @@ fn run_fed(
             }
         }
     };
-    // A child of the program may hold the pipe past its exit: the end of
-    // the output is waited for up to the same deadline, the reader left.
-    let left = deadline.saturating_duration_since(Instant::now());
-    let bytes = match read.recv_timeout(left) {
-        Ok(bytes) => bytes.ok_or(Failure::Failed)?,
-        Err(_) => return Err(Failure::TimedOut),
+    let stdout = collected(&stdout, deadline)?;
+    let stderr = match stderr {
+        Some(stderr) => collected(&stderr, deadline)?,
+        None => Vec::new(),
     };
-    if status.success() {
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
-    } else {
-        Err(Failure::Failed)
+    Ok(Ended {
+        success: status.success(),
+        stdout,
+        stderr,
+    })
+}
+
+/// A pipe read to its end on a thread of its own, so a long output never
+/// fills it and stalls the program.
+fn read_beside(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<Option<Vec<u8>>> {
+    let (send, read) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = send.send(pipe.read_to_end(&mut bytes).ok().map(|_| bytes));
+    });
+    read
+}
+
+/// What `read_beside` read. A child of the program may hold the pipe past
+/// its exit: the end is waited for up to the same deadline, the reader left.
+fn collected(
+    read: &mpsc::Receiver<Option<Vec<u8>>>,
+    deadline: Instant,
+) -> Result<Vec<u8>, Failure> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    match read.recv_timeout(left) {
+        Ok(bytes) => bytes.ok_or(Failure::Failed),
+        Err(_) => Err(Failure::TimedOut),
     }
 }
 
@@ -140,5 +184,25 @@ mod tests {
         let mut head = Command::new("head");
         head.args(["-c", "1"]);
         assert_eq!(output_fed(head, large, limit), Some("x".to_owned()));
+    }
+
+    #[test]
+    fn a_run_to_its_end_keeps_both_outputs_and_still_has_an_end() {
+        let mut sh = Command::new("sh");
+        sh.args(["-c", "echo out; echo err >&2; exit 3"]);
+        let ended = run_to_end(sh, Duration::from_secs(5)).unwrap_or_else(|_| panic!("ran"));
+        assert!(!ended.success);
+        assert_eq!(ended.stdout, b"out\n");
+        assert_eq!(ended.stderr, b"err\n");
+        let mut slow = Command::new("sh");
+        slow.args(["-c", "sleep 3"]);
+        let stopped = run_to_end(slow, Duration::from_millis(100));
+        assert!(matches!(stopped, Err(Failure::TimedOut)));
+        let held = {
+            let mut sh = Command::new("sh");
+            sh.args(["-c", "(sleep 3 >/dev/null &); echo hi"]);
+            run_to_end(sh, Duration::from_millis(300))
+        };
+        assert!(matches!(held, Err(Failure::TimedOut)), "stderr held open");
     }
 }

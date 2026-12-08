@@ -17,6 +17,7 @@
 //! the definition may be, so `fn total` is answered by a function or a
 //! method, not by a field of that name.
 
+use crate::nesting::MOST_NESTED;
 use crate::outline::SymbolKind;
 
 /// A definition a pattern looks for.
@@ -77,9 +78,6 @@ const AFTER_NAME: &[char] = &[' ', '(', '{', '<', ':', ';', '=', ',', '$', '"', 
 /// The most patterns an alternation is spread into: past it, the pattern
 /// is taken to name more than one thing.
 const MOST_CHOICES: usize = 16;
-/// The most groups open inside one another: past it the pattern is no
-/// definition looked for, and the parse goes no deeper.
-const MOST_NESTED: usize = 32;
 
 /// How a program reads its pattern. In a basic regular expression (grep's
 /// own) `\|` is a choice and `\(` a group, `|` and `(` plain characters;
@@ -176,6 +174,7 @@ fn alternation(
     mut at: usize,
     depth: usize,
 ) -> Option<(Vec<String>, usize)> {
+    // Groups nested past it are no definition looked for.
     if depth > MOST_NESTED {
         return None;
     }

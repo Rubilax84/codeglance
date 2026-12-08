@@ -5,6 +5,7 @@ pub(crate) mod git;
 mod guard;
 mod lone;
 pub(crate) mod neutral_git;
+mod real_dirs;
 mod source;
 mod toplevel;
 
@@ -15,6 +16,7 @@ pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 
 use crate::hash::blob_sha1;
 use anyhow::{Context, Result, bail};
+use real_dirs::RealDirs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::panic::resume_unwind;
@@ -39,6 +41,9 @@ pub struct Repo {
     /// Files that are a copy of another of `files`, byte for byte: known
     /// and readable, but listed once, under the other's path.
     copies: BTreeSet<String>,
+    /// What git tracks that is not a regular file - a symlink, a
+    /// submodule: known, so a folder holding one is not empty, never read.
+    unread: BTreeSet<String>,
 }
 
 impl Repo {
@@ -62,10 +67,19 @@ impl Repo {
             (entries, changes)
         });
         let mut files = BTreeMap::new();
+        let mut unread = BTreeSet::new();
+        // Git compares neither an unwatched entry nor an untracked file
+        // with what it was: the disk is asked whether each is still a file
+        // inside the root.
+        let mut real = RealDirs::new(&root);
         for entry in entries? {
+            if !entry.regular {
+                unread.insert(entry.path);
+                continue;
+            }
             let blob = match (entry.stage, entry.unwatched) {
                 (0, false) => Blob::Indexed(entry.sha),
-                (0, true) if !is_regular_file(&root.join(&entry.path)) => continue,
+                (0, true) if !real.holds_file(&entry.path) => continue,
                 _ => Blob::Changed,
             };
             files.insert(entry.path, blob);
@@ -81,7 +95,7 @@ impl Repo {
                     }
                 }
                 git::Change::Untracked(path) => {
-                    if is_regular_file(&root.join(&path)) {
+                    if real.holds_file(&path) {
                         files.insert(path, Blob::Changed);
                     }
                 }
@@ -91,24 +105,29 @@ impl Repo {
             root,
             files,
             copies: BTreeSet::new(),
+            unread,
         })
     }
 
     /// Several repositories under `root` as one, each path prefixed with
     /// the directory its repository is in.
     pub fn nested(root: PathBuf, parts: Vec<(String, Repo)>) -> Repo {
-        let files = parts
-            .into_iter()
-            .flat_map(|(dir, repo)| {
+        let mut files = BTreeMap::new();
+        let mut unread = BTreeSet::new();
+        for (dir, repo) in parts {
+            let prefixed = |path: String| format!("{dir}/{path}");
+            files.extend(
                 repo.files
                     .into_iter()
-                    .map(move |(path, blob)| (format!("{dir}/{path}"), blob))
-            })
-            .collect();
+                    .map(|(path, blob)| (prefixed(path), blob)),
+            );
+            unread.extend(repo.unread.into_iter().map(prefixed));
+        }
         Repo {
             root,
             files,
             copies: BTreeSet::new(),
+            unread,
         }
     }
 
@@ -135,14 +154,23 @@ impl Repo {
 
     /// The known paths inside directory `dir` ("" is the whole repository).
     pub fn files_under<'a>(&'a self, dir: &'a str) -> impl Iterator<Item = (&'a str, &'a Blob)> {
-        let prefix = match dir {
-            "" => String::new(),
-            _ => format!("{dir}/"),
-        };
+        let prefix = folder_prefix(dir);
         self.files
             .range(prefix.clone()..)
             .take_while(move |(path, _)| path.starts_with(&prefix))
             .map(|(path, blob)| (path.as_str(), blob))
+    }
+
+    /// Whether git tracks anything inside directory `dir`, a symlink or a
+    /// submodule as well as a file.
+    pub fn tracks_under(&self, dir: &str) -> bool {
+        let prefix = folder_prefix(dir);
+        self.files_under(dir).next().is_some()
+            || self
+                .unread
+                .range(prefix.clone()..)
+                .next()
+                .is_some_and(|path| path.starts_with(&prefix))
     }
 
     pub fn blob(&self, path: &str) -> Option<&Blob> {
@@ -165,15 +193,17 @@ impl Repo {
         if !self.files.contains_key(path) {
             bail!("`{path}` is not a file git knows here");
         }
-        let full = self.root.join(path);
-        if !is_regular_file(&full) {
-            bail!("`{path}` is not a regular file");
+        if !RealDirs::new(&self.root).holds_file(path) {
+            bail!("`{path}` is not a regular file inside the repository");
         }
-        fs::read(&full).with_context(|| format!("reading `{path}`"))
+        fs::read(self.root.join(path)).with_context(|| format!("reading `{path}`"))
     }
 }
 
-/// A symlink is never followed: it could point outside the root.
-fn is_regular_file(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
+/// `dir/`, what every path inside it starts with; "" for the whole root.
+fn folder_prefix(dir: &str) -> String {
+    match dir {
+        "" => String::new(),
+        _ => format!("{dir}/"),
+    }
 }

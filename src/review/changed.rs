@@ -15,7 +15,9 @@ use anyhow::Result;
 pub fn definitions(repo: &Repo, outlines: &Outlines, hunks: &Hunks) -> Result<Vec<Definition>> {
     let mut found = Vec::new();
     for (path, lines) in hunks {
-        if is_test(path) {
+        // A moved submodule or a changed symlink is in the diff, and is no
+        // file to outline.
+        if is_test(path) || repo.blob(path).is_none() {
             continue;
         }
         for symbol in &outlines.of(repo, path)?.symbols {

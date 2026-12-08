@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Rubilax84/codeglance",
   "title": "codeglance",
-  "description": "Repository maps, file outlines, definitions and semantic search for AI coding agents; session recall",
+  "description": "Repository maps, file outlines, definitions and semantic search for AI coding agents",
   "repository": {
     "url": "https://github.com/Rubilax84/codeglance",
     "source": "github",

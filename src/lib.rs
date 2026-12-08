@@ -39,6 +39,7 @@ pub mod index;
 pub mod jsonc;
 pub mod lexical;
 pub mod neighbours;
+pub mod nesting;
 pub mod nx;
 pub mod outline;
 pub mod outlines;

@@ -12,6 +12,7 @@
 use super::loaded::GrammarOutliner;
 use super::syntax::{joined, named_children, node_symbol, parse, text};
 use super::{Symbol, SymbolKind};
+use crate::nesting::Depth;
 use anyhow::Result;
 use tree_sitter::{Language, Node};
 
@@ -82,7 +83,7 @@ impl Walker<'_> {
                 scoped = self.namespace(node);
                 continue;
             }
-            let Some(symbol) = self.declaration(node) else {
+            let Some(symbol) = self.declaration(node, Depth::top()) else {
                 continue;
             };
             match scoped.as_mut() {
@@ -98,14 +99,14 @@ impl Walker<'_> {
     }
 
     /// A namespace or a type, in a namespace or at the top level.
-    fn declaration(&self, node: Node) -> Option<Symbol> {
+    fn declaration(&self, node: Node, depth: Depth) -> Option<Symbol> {
         if node.kind() != "namespace_declaration" {
-            return self.type_declaration(node, false);
+            return self.type_declaration(node, false, depth);
         }
         let mut namespace = self.namespace(node)?;
-        if let Some(body) = node.child_by_field_name("body") {
+        if let (Some(body), Some(deeper)) = (node.child_by_field_name("body"), depth.deeper()) {
             namespace.children = named_children(body)
-                .filter_map(|member| self.declaration(member))
+                .filter_map(|member| self.declaration(member, deeper))
                 .collect();
         }
         Some(namespace)
@@ -121,7 +122,7 @@ impl Walker<'_> {
         ))
     }
 
-    fn type_declaration(&self, node: Node, in_interface: bool) -> Option<Symbol> {
+    fn type_declaration(&self, node: Node, in_interface: bool, depth: Depth) -> Option<Symbol> {
         let (kind, is_interface) = match node.kind() {
             "class_declaration" => (SymbolKind::Class, false),
             "struct_declaration" => (SymbolKind::Struct, false),
@@ -138,7 +139,7 @@ impl Walker<'_> {
         if kind != SymbolKind::Type
             && let Some(body) = node.child_by_field_name("body")
         {
-            kept = self.members(body, is_interface, &mut symbol.children);
+            kept = self.members(body, is_interface, &mut symbol.children, depth);
         }
         if let Some(primary) = named_children(node).find(|n| n.kind() == "parameter_list") {
             match node.kind() {
@@ -152,7 +153,9 @@ impl Walker<'_> {
         Some(symbol)
     }
 
-    fn members(&self, body: Node, in_interface: bool, out: &mut Vec<Symbol>) -> Kept {
+    /// The members of a type at `depth`; a type nested in it past
+    /// `MOST_NESTED` is left out.
+    fn members(&self, body: Node, in_interface: bool, out: &mut Vec<Symbol>, depth: Depth) -> Kept {
         let mut kept = Kept::default();
         for member in named_children(body) {
             match member.kind() {
@@ -166,7 +169,11 @@ impl Walker<'_> {
                     kept.constructed = kept.constructed.max(deps);
                 }
                 "field_declaration" => self.fields(member, in_interface, out, &mut kept),
-                _ => out.extend(self.type_declaration(member, in_interface)),
+                _ => out.extend(
+                    depth
+                        .deeper()
+                        .and_then(|d| self.type_declaration(member, in_interface, d)),
+                ),
             }
         }
         kept

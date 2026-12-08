@@ -2,12 +2,18 @@
 //! `neutral_git`, so nothing a repository's own configuration names runs
 //! on the way.
 
+use crate::process::{self, Failure};
 use anyhow::{Context, Result, bail};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 pub(crate) const GIT: &str = "git";
+/// How long one git command may take. A repository can make git wait
+/// forever - a FIFO where its `.gitignore` is - and every tool call and hook
+/// waits on the scan; a real repository's status ends long before.
+const GIT_LIMIT: Duration = Duration::from_secs(30);
 const MODE_REGULAR: &str = "100644";
 const MODE_EXECUTABLE: &str = "100755";
 
@@ -18,6 +24,9 @@ pub struct IndexEntry {
     /// Marked assume-unchanged or skip-worktree: git no longer compares the
     /// file on disk with this blob id, so the id may not be what is there.
     pub unwatched: bool,
+    /// A regular file's mode; a symlink and a submodule are known but
+    /// never read.
+    pub regular: bool,
 }
 
 pub enum Change {
@@ -36,8 +45,8 @@ pub fn common_dir(dir: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
 }
 
-/// Regular files in the index with their blob ids; symlinks and
-/// submodules are left out.
+/// Every entry of the index with its blob id, symlinks and submodules
+/// marked as not regular.
 pub fn index_entries(root: &Path) -> Result<Vec<IndexEntry>> {
     let out = run(root, &["ls-files", "-z", "-s", "-v"])?;
     let mut entries = Vec::new();
@@ -51,14 +60,12 @@ pub fn index_entries(root: &Path) -> Result<Vec<IndexEntry>> {
         else {
             continue;
         };
-        if mode != MODE_REGULAR && mode != MODE_EXECUTABLE {
-            continue;
-        }
         entries.push(IndexEntry {
             path: path.to_owned(),
             sha: sha.to_owned(),
             stage: stage.parse().unwrap_or(0),
             unwatched: is_unwatched(tag),
+            regular: mode == MODE_REGULAR || mode == MODE_EXECUTABLE,
         });
     }
     Ok(entries)
@@ -115,20 +122,98 @@ pub(crate) fn command(dir: &Path) -> Command {
 }
 
 pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    output(command(dir), args)
+    output(command(dir), args, GIT_LIMIT)
 }
 
-fn output(mut git: Command, args: &[&str]) -> Result<Vec<u8>> {
-    let output = git
-        .args(args)
-        .output()
-        .context("running git (is it installed?)")?;
-    if !output.status.success() {
+fn output(mut git: Command, args: &[&str], limit: Duration) -> Result<Vec<u8>> {
+    git.args(args);
+    let ended = match process::run_to_end(git, limit) {
+        Ok(ended) => ended,
+        Err(Failure::TimedOut) => bail!(
+            "git {} took over {} s and was stopped",
+            args.join(" "),
+            limit.as_secs_f32()
+        ),
+        Err(Failure::NotStarted | Failure::Failed) => bail!("running git (is it installed?)"),
+    };
+    if !ended.success {
         bail!(
             "git {} failed: {}",
             args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
+            String::from_utf8_lossy(&ended.stderr).trim()
         );
     }
-    Ok(output.stdout)
+    Ok(ended.stdout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::regular_file::tests::{fifo, within_bound};
+
+    /// Git opens a `.gitignore` to read it, and a FIFO there never ends.
+    #[test]
+    fn a_git_that_never_ends_is_stopped_at_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let init = output(command(&root), &["init", "-q"], GIT_LIMIT);
+        assert!(init.is_ok(), "{init:?}");
+        fifo(&root, ".gitignore");
+        let status = within_bound(move || {
+            output(
+                command(&root),
+                &["status", "--porcelain"],
+                Duration::from_millis(500),
+            )
+        });
+        let error = status
+            .expect_err("a FIFO .gitignore never ends")
+            .to_string();
+        assert!(error.contains("was stopped"), "{error}");
+    }
+
+    #[test]
+    fn a_failing_git_says_why_in_its_own_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = run(dir.path(), &["rev-parse", "--verify", "HEAD"])
+            .expect_err("no repository")
+            .to_string();
+        assert!(
+            error.contains("git rev-parse --verify HEAD failed: fatal"),
+            "{error}"
+        );
+    }
+
+    /// A file of either mode is read; a symlink is known and marked.
+    #[test]
+    fn plain_and_executable_files_are_regular_and_a_symlink_is_not() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let init = output(command(root), &["init", "-q"], GIT_LIMIT);
+        assert!(init.is_ok(), "{init:?}");
+        std::fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
+        std::fs::write(root.join("run.sh"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(root.join("run.sh"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        std::os::unix::fs::symlink("a.rs", root.join("link")).unwrap();
+        let add = output(command(root), &["add", "a.rs", "run.sh", "link"], GIT_LIMIT);
+        assert!(add.is_ok(), "{add:?}");
+        let regular: Vec<(String, bool)> = index_entries(root)
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.path, entry.regular))
+            .collect();
+        let expected = [("a.rs", true), ("link", false), ("run.sh", true)];
+        assert_eq!(regular, expected.map(|(path, is)| (path.to_owned(), is)));
+    }
+
+    #[test]
+    fn a_git_that_cannot_be_started_is_said_so() {
+        let missing = tempfile::tempdir().unwrap().path().join("git");
+        let error = output(Command::new(missing), &["status"], GIT_LIMIT)
+            .expect_err("no such program")
+            .to_string();
+        assert_eq!(error, "running git (is it installed?)");
+    }
 }
