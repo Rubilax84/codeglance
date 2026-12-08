@@ -22,8 +22,14 @@ fn sent() -> String {
 }
 
 fn assert_echoed(error: impl std::fmt::Display) {
-    let text = error.to_string();
-    assert!(text.chars().count() < ECHO_CHARS + 120, "{}", &text[..300]);
+    // The whole chain, as the CLI prints it.
+    let text = format!("{error:#}");
+    let longest = text.split(|c| c != 'y').map(str::len).max().unwrap_or(0);
+    assert!(longest < ECHO_CHARS, "{}", &text[..300]);
+    assert!(
+        text.len() < 4 * ECHO_CHARS + 400,
+        "a few cut echoes at most"
+    );
     assert!(!text.contains('\n'), "{text:?}");
 }
 
@@ -59,6 +65,7 @@ fn a_long_or_multiline_input_is_echoed_cut_short_on_one_line() {
         String::from_utf8_lossy(&out.stderr).trim_end().to_owned()
     };
     assert_echoed(cli(&["similar", &sent]));
+    assert_echoed(cli(&["review", "--diff", &sent]));
     assert_echoed(cli(&["similar", &format!("{absolute}.ts")]));
 }
 

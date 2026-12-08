@@ -3,6 +3,7 @@
 //! on the way.
 
 use crate::process::{self, Failure};
+use crate::shown::echoed;
 use anyhow::{Context, Result, bail};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -131,7 +132,7 @@ fn output(mut git: Command, args: &[&str], limit: Duration) -> Result<Vec<u8>> {
         Ok(ended) => ended,
         Err(Failure::TimedOut) => bail!(
             "git {} took over {} s and was stopped",
-            args.join(" "),
+            echoed(&args.join(" ")),
             limit.as_secs_f32()
         ),
         Err(Failure::NotStarted | Failure::Failed) => bail!("running git (is it installed?)"),
@@ -139,8 +140,8 @@ fn output(mut git: Command, args: &[&str], limit: Duration) -> Result<Vec<u8>> {
     if !ended.success {
         bail!(
             "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&ended.stderr).trim()
+            echoed(&args.join(" ")),
+            echoed(String::from_utf8_lossy(&ended.stderr).trim())
         );
     }
     Ok(ended.stdout)
@@ -160,9 +161,10 @@ mod tests {
         assert!(init.is_ok(), "{init:?}");
         fifo(&root, ".gitignore");
         let status = within_bound(move || {
+            let long = format!("codeglance.unused={}", "p".repeat(10_000));
             output(
                 command(&root),
-                &["status", "--porcelain"],
+                &["-c", &long, "status", "--porcelain"],
                 Duration::from_millis(500),
             )
         });
@@ -170,6 +172,10 @@ mod tests {
             .expect_err("a FIFO .gitignore never ends")
             .to_string();
         assert!(error.contains("was stopped"), "{error}");
+        assert!(
+            error.len() < 2 * crate::shown::ECHO_CHARS,
+            "the pathspec cut short"
+        );
     }
 
     #[test]
@@ -182,6 +188,20 @@ mod tests {
             error.contains("git rev-parse --verify HEAD failed: fatal"),
             "{error}"
         );
+    }
+
+    /// What git repeats of an argument is cut short, on one line.
+    #[test]
+    fn a_failing_git_repeats_a_long_argument_cut_short() {
+        let dir = tempfile::tempdir().unwrap();
+        let init = output(command(dir.path()), &["init", "-q"], GIT_LIMIT);
+        assert!(init.is_ok(), "{init:?}");
+        let long = format!("x\n{}", "y".repeat(10_000));
+        let error = run(dir.path(), &["cat-file", "-t", &long])
+            .expect_err("no such object")
+            .to_string();
+        assert!(error.len() < 3 * crate::shown::ECHO_CHARS, "{error}");
+        assert!(!error.contains('\n'), "{error}");
     }
 
     /// A file of either mode is read; a symlink is known and marked.
