@@ -51,7 +51,8 @@ const ADD_EVERY: &[&str] = &["-A", "--all"];
 /// and those whose value, if any, is only the rest of the cluster.
 const SHORT_VALUED: &[char] = &['m', 'F', 'C', 'c', 't'];
 const SHORT_ATTACHED: &[char] = &['u', 'S'];
-const PWD_FORMS: &[&str] = &["$PWD", "${PWD}"];
+/// The variable a path may start from: the directory the command runs in.
+const PWD: &str = "PWD";
 const END_OF_OPTIONS: &str = "--";
 
 /// One git command of the line that matters to a commit: a `git add`
@@ -76,7 +77,10 @@ pub fn commits(command: &str, cwd: &Path, home: Option<&Path>) -> Vec<Commit> {
         if segments[at].scope == Scope::Captured {
             continue;
         }
-        match step(&shell::words(&segments[at].text), cwd.join(dir)) {
+        let dir = cwd.join(dir);
+        let pwd = dir.components().collect::<PathBuf>();
+        let words = shell::words_expanding(&segments[at].text, PWD, &pwd.to_string_lossy());
+        match step(&words, dir) {
             Some(Step::Add {
                 tracked,
                 every,
@@ -202,26 +206,12 @@ fn add(args: &[&String], dir: &Path) -> Step {
     }
 }
 
-/// `path` from `dir`; a leading `$PWD` or `${PWD}` is `dir` itself, the
-/// one variable whose value is known here.
+/// `path` from `dir`. `$PWD`, the one variable whose value is known here,
+/// was expanded with the words.
 fn absolute(dir: &Path, path: &str) -> String {
-    let rest = PWD_FORMS.iter().find_map(|form| path.strip_prefix(form));
-    match rest {
-        Some("") => dir
-            .components()
-            .collect::<PathBuf>()
-            .to_string_lossy()
-            .into_owned(),
-        Some(rest) if rest.starts_with('/') => dir
-            .join(rest.trim_start_matches('/'))
-            .to_string_lossy()
-            .into_owned(),
-        _ => dir.join(path).to_string_lossy().into_owned(),
-    }
+    dir.join(path).to_string_lossy().into_owned()
 }
 
-/// What a cluster of short options (`am`, `ia`, `mfix`) says: the flags
-/// before any value, and whether its value is the next word.
 struct Cluster {
     flags: Vec<char>,
     takes_next: bool,
@@ -431,6 +421,37 @@ mod tests {
             strings(&["/repo/$PWDX/b.ts"])
         );
         assert_eq!(added(&line("'$HOME/b.ts'")), strings(&["/repo/$HOME/b.ts"]));
+        assert_eq!(
+            added(&line("'$PWD/b.ts'")),
+            strings(&["/repo/$PWD/b.ts"]),
+            "single quotes keep it a name"
+        );
+        assert_eq!(
+            added(&line("$PWD/b.ts")),
+            strings(&["/repo/b.ts"]),
+            "unquoted"
+        );
+    }
+
+    #[test]
+    fn pwd_after_git_c_is_the_directory_the_command_runs_in() {
+        let dir = |line: &str| read(line)[0].dir.clone();
+        assert_eq!(dir("git -C \"$PWD\" commit -m x"), PathBuf::from("/repo"));
+        assert_eq!(
+            dir("git -C \"${PWD}/sub\" commit -m x"),
+            PathBuf::from("/repo/sub")
+        );
+        assert_eq!(
+            dir("cd sub && git -C \"$PWD\" commit -m x"),
+            PathBuf::from("/repo/sub")
+        );
+        assert_eq!(
+            dir("git -C '$PWD' commit -m x"),
+            PathBuf::from("/repo/$PWD"),
+            "single quotes"
+        );
+        let added = &read("git -C \"$PWD\" add a.ts && git commit -m x")[0].added;
+        assert_eq!(added, &strings(&["/repo/a.ts"]));
     }
 
     #[test]

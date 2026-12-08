@@ -9,6 +9,7 @@ use crate::diff::Lines;
 use crate::find::matches;
 use crate::outline::{Outliners, Symbol};
 use crate::outlines::{MAX_PARSE_BYTES, parse};
+use crate::regular_file::read_regular;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,11 +25,7 @@ pub struct Worktree(pub PathBuf);
 
 impl Source for Worktree {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        let file = self.0.join(path);
-        if std::fs::metadata(&file).ok()?.len() > MAX_PARSE_BYTES as u64 {
-            return None;
-        }
-        std::fs::read(file).ok()
+        read_regular(&self.0.join(path), MAX_PARSE_BYTES as u64)
     }
 }
 
@@ -141,5 +138,13 @@ mod tests {
             moved.lines_of("a.ts", "Cart.total"),
             [Lines { start: 6, end: 8 }]
         );
+    }
+
+    #[test]
+    fn a_fifo_in_the_working_tree_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::regular_file::tests::fifo(dir.path(), "pipe.ts");
+        let tree = Worktree(dir.path().to_path_buf());
+        assert!(crate::regular_file::tests::within_bound(move || tree.read("pipe.ts")).is_none());
     }
 }

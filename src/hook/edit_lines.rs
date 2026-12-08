@@ -6,6 +6,7 @@
 
 use super::edits::edited_files;
 use crate::diff::Lines;
+use crate::regular_file::read_regular_text;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -58,19 +59,31 @@ pub(super) fn edited(tool: &str, input: &Value, cwd: &Path) -> Vec<EditedFile> {
 }
 
 /// The lines each of `texts` stands at in `file`; `None` when there is no
-/// text to look for, one is empty or not found, or the file cannot be read.
+/// text to look for, one is empty or not found, or the file is not a
+/// regular file it can read.
 fn placed(file: &Path, texts: &[String]) -> Option<Vec<Lines>> {
     if texts.is_empty() || texts.iter().any(|text| text.trim().is_empty()) {
         return None;
     }
-    let content = std::fs::read_to_string(file).ok()?;
+    placed_in(&read_regular_text(file, u64::MAX)?, texts)
+}
+
+/// The lines each of `texts` stands at in `content`; `None` when one is
+/// not there. Newlines are counted once, from one match to the next: a
+/// count from the top for each match is quadratic in a file with many.
+fn placed_in(content: &str, texts: &[String]) -> Option<Vec<Lines>> {
     let mut lines = Vec::new();
     for text in texts {
         let before = lines.len();
+        let spans = newlines(text.trim_end_matches('\n'));
+        let (mut line, mut counted) = (1, 0);
         for (at, _) in content.match_indices(text.as_str()) {
-            let start = content[..at].matches('\n').count() + 1;
-            let end = start + text.trim_end_matches('\n').matches('\n').count();
-            lines.push(Lines { start, end });
+            line += newlines(&content[counted..at]);
+            counted = at;
+            lines.push(Lines {
+                start: line,
+                end: line + spans,
+            });
         }
         if lines.len() == before {
             return None;
@@ -79,10 +92,16 @@ fn placed(file: &Path, texts: &[String]) -> Option<Vec<Lines>> {
     Some(lines)
 }
 
+fn newlines(text: &str) -> usize {
+    text.bytes().filter(|byte| *byte == b'\n').count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::regular_file::tests::{fifo, within_bound};
     use serde_json::json;
+    use std::time::Duration;
 
     const FILE: &str =
         "class Cart {\n  add() {\n    one();\n  }\n  total() {\n    two();\n    two();\n  }\n}\n";
@@ -150,5 +169,73 @@ mod tests {
             "one edit not found"
         );
         assert!(lines_of("Read", json!({"file_path": file})).is_empty());
+    }
+
+    #[test]
+    fn a_fifo_named_by_an_edit_is_the_whole_file_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = fifo(dir.path(), "pipe.ts");
+        let lines =
+            within_bound(move || lines_of("Edit", json!({"file_path": pipe, "new_string": "x"})));
+        assert_eq!(lines, [vec![Lines::WHOLE]]);
+    }
+
+    /// The count from the top for every match, as it was before.
+    fn counted_from_the_top(content: &str, texts: &[String]) -> Option<Vec<Lines>> {
+        let mut lines = Vec::new();
+        for text in texts {
+            let before = lines.len();
+            for (at, _) in content.match_indices(text.as_str()) {
+                let start = content[..at].matches('\n').count() + 1;
+                let end = start + text.trim_end_matches('\n').matches('\n').count();
+                lines.push(Lines { start, end });
+            }
+            if lines.len() == before {
+                return None;
+            }
+        }
+        Some(lines)
+    }
+
+    #[test]
+    fn counting_from_match_to_match_places_as_counting_from_the_top() {
+        let texts = |all: &[&str]| all.iter().map(|text| text.to_string()).collect::<Vec<_>>();
+        let cases = [
+            (FILE, texts(&["two();"])),
+            (FILE, texts(&["two();\n", "  }\n"])),
+            (FILE, texts(&["one();", "gone"])),
+            ("\n\nab\n\nab\nab", texts(&["ab", "\nab\n"])),
+            ("aaaa\naaaa", texts(&["aa", "a\na"])),
+            ("x", texts(&["x"])),
+        ];
+        for (content, texts) in cases {
+            assert_eq!(
+                placed_in(content, &texts),
+                counted_from_the_top(content, &texts),
+                "{content:?} {texts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_found_eighty_thousand_times_is_placed_in_well_under_a_second() {
+        let content = "    call();\n    other_line_of_text();\n".repeat(80_000);
+        let texts = vec!["call();".to_owned()];
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(placed_in(&content, &texts));
+        });
+        let lines = receiver
+            .recv_timeout(Duration::from_secs(2))
+            .expect("placing took past two seconds")
+            .unwrap();
+        assert_eq!(lines.len(), 80_000);
+        assert_eq!(
+            lines[79_999],
+            Lines {
+                start: 159_999,
+                end: 159_999
+            }
+        );
     }
 }

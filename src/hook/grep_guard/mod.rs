@@ -12,13 +12,16 @@
 //! the keyword says (a `type of` where only a method `of` is) - each runs
 //! as asked. A filter naming the files searched (`--include`, `-g`, `-t`)
 //! narrows the answer to them. A grep for the bare name, every use, is
-//! never judged.
+//! never judged. A grep of named files for a name more files define than
+//! read_symbol shows (`mod tests`) runs; one for another name is answered
+//! with the read of that file (`--in`).
 
 mod command;
 mod files;
 mod pattern;
 
 use super::{BASH_TOOL, home};
+use crate::body::READ_MAX;
 use crate::repo::Root;
 use crate::tools::{Exact, Tools};
 use command::Search;
@@ -58,13 +61,23 @@ fn answer(search: &Search, cwd: &Path) -> Option<String> {
     let here = std::fs::canonicalize(cwd).ok()?;
     let mut places: Vec<String> = Vec::new();
     let mut found = Vec::new();
+    let mut reads = Vec::new();
     for wanted in &all {
         let before = found.len();
+        let mut files = Vec::new();
         for path in &search.paths {
             let place = definitions(&cwd.join(path), wanted, &search.files)?;
             let Some(lines) = place.found else {
                 continue;
             };
+            if place.file {
+                // A name defined in many files (`tests`, `new`) is not
+                // what a grep of one file is after: it runs.
+                if defined_widely(&place.root, wanted) {
+                    return None;
+                }
+                files.extend(place.target.clone());
+            }
             let target = place.target.filter(|target| !places.contains(target));
             places.extend(target);
             found.push(match place.root == here {
@@ -75,6 +88,7 @@ fn answer(search: &Search, cwd: &Path) -> Option<String> {
         if found.len() == before {
             return None;
         }
+        reads.push(read_command(&wanted.name, &files));
     }
     let found = found.join("\n");
     let under = match places.is_empty() {
@@ -84,10 +98,6 @@ fn answer(search: &Search, cwd: &Path) -> Option<String> {
     let names: Vec<String> = all
         .iter()
         .map(|wanted| format!("`{}`", wanted.name))
-        .collect();
-    let reads: Vec<String> = all
-        .iter()
-        .map(|wanted| format!("`codeglance read {}`", wanted.name))
         .collect();
     let (names, reads) = (names.join(", "), reads.join(", "));
     let (is, it) = match all.len() {
@@ -108,12 +118,35 @@ fn answer(search: &Search, cwd: &Path) -> Option<String> {
     ))
 }
 
+/// The read that prints the definition of `name`: in the one file of
+/// `files` the grep names, when it names one, since read_symbol shows only
+/// the first few of a name.
+fn read_command(name: &str, files: &[String]) -> String {
+    match files {
+        [file] => format!("`codeglance read {name} --in {file}`"),
+        _ => format!("`codeglance read {name}`"),
+    }
+}
+
+/// Whether more files of the repository at `root` define `wanted` than
+/// read_symbol shows.
+fn defined_widely(root: &Path, wanted: &Wanted) -> bool {
+    let Ok(root) = Root::find(root) else {
+        return false;
+    };
+    let everywhere =
+        Tools::standard(&root).exact_definitions(&wanted.name, &wanted.kinds, None, &|_| true);
+    matches!(everywhere, Ok(Exact::Found { total, .. }) if total > READ_MAX)
+}
+
 /// What the tools know of a name at one path of the grep.
 struct Place {
     /// As find_symbol lists them, the paths from `root`; `None` for none.
     found: Option<String>,
     /// The path as the tools name it; `None` for a whole repository.
     target: Option<String>,
+    /// Whether the path is a file, not a directory.
+    file: bool,
     root: PathBuf,
 }
 
@@ -135,13 +168,14 @@ fn definitions(path: &Path, wanted: &Wanted, files: &Files) -> Option<Place> {
         })
         .ok()?
     {
-        Exact::Found(lines) => Some(lines),
+        Exact::Found { lines, .. } => Some(lines),
         Exact::Nowhere => None,
         Exact::Unknown => return None,
     };
     Some(Place {
         found,
         target: target.map(str::to_owned),
+        file: !path.is_dir(),
         root: root.dir().to_path_buf(),
     })
 }

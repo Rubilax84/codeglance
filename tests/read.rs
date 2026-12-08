@@ -74,12 +74,40 @@ fn past_the_most_shown_the_rest_of_the_name_is_counted() {
     repo.commit();
     let (tools, _) = repo.tools();
     let text = tools.read_symbol("save", None).unwrap();
-    assert_eq!(text.matches("function  save").count(), READ_MAX, "{text}");
-    assert!(text.starts_with("f0.ts:1-1"), "path order: {text}");
-    assert!(
-        text.ends_with("… 2 more of that name: find_symbol lists them, `Class.method` picks one"),
+    assert_eq!(
+        text.matches("export function save").count(),
+        READ_MAX,
         "{text}"
     );
+    assert!(text.starts_with("f0.ts:1-1"), "path order: {text}");
+    assert!(
+        text.ends_with(
+            "… 2 more of that name, not shown:\n\
+             f3.ts:1  function  save\n\
+             f4.ts:1  function  save\n\
+             Read one by its path: target (`--in <dir-or-file>` on the command line), \
+             or `Class.method`."
+        ),
+        "{text}"
+    );
+    let one = tools.read_symbol("save", Some("f4.ts")).unwrap();
+    assert_eq!(
+        one,
+        "f4.ts:1-1  function  save\n1\texport function save() {}"
+    );
+}
+
+#[test]
+fn no_more_than_the_most_shown_names_nothing_hidden() {
+    let repo = TempRepo::new();
+    for n in 0..READ_MAX {
+        repo.write(&format!("f{n}.ts"), "export function save() {}\n");
+    }
+    repo.commit();
+    let (tools, _) = repo.tools();
+    let text = tools.read_symbol("save", None).unwrap();
+    assert_eq!(text.matches("function  save").count(), READ_MAX, "{text}");
+    assert!(!text.contains("not shown"), "{text}");
 }
 
 #[test]

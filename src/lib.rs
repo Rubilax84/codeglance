@@ -43,6 +43,7 @@ pub mod nx;
 pub mod outline;
 pub mod outlines;
 pub mod regions;
+pub mod regular_file;
 pub mod render;
 pub mod repo;
 pub mod review;

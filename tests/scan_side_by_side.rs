@@ -7,6 +7,11 @@ use std::process::Command;
 /// The blob id git gives an empty file.
 const EMPTY_BLOB: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 
+/// How long the stand-in waits for the other question, in tenths of a
+/// second: seconds, since a script just written takes a while to start the
+/// first time.
+const WAIT_TENTHS: u32 = 150;
+
 /// A `git` whose `ls-files` and `status` each answer only once the other
 /// has started: asked one after the other, the first gives up and fails.
 fn stand_in(marks: &std::path::Path) -> String {
@@ -17,8 +22,8 @@ meet() {{
   touch "{marks}/$1"
   i=0
   while [ ! -e "{marks}/$2" ]; do
-    i=$((i + 1)); [ $i -gt 60 ] && exit 1
-    sleep 0.05
+    i=$((i + 1)); [ $i -gt {WAIT_TENTHS} ] && exit 1
+    sleep 0.1
   done
 }}
 case " $* " in

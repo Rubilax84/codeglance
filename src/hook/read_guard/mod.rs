@@ -176,7 +176,7 @@ impl ReadGuard {
     /// The file's outline as `codeglance file <name>` prints it, capped to
     /// `OUTLINE_MAX_LINES` lines; `None` when the file has no symbols to show.
     fn outline_of(&self, read: &SourceRead, name: &str) -> Option<String> {
-        let bytes = std::fs::read(&read.file).ok()?;
+        let bytes = read.bytes()?;
         let outline = outlines::parse(&self.outliners, &read.relative, &bytes);
         if outline.symbols.is_empty() {
             return None;

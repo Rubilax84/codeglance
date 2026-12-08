@@ -112,13 +112,17 @@ pub fn no_exact(asked: &str, name: &str, found: &[Definition], total: usize) -> 
 }
 
 /// Each definition as `path:start-end  kind  name`, then its lines
-/// numbered; `total` counts every definition of the name.
-pub fn bodies(bodies: &[Body], total: usize) -> String {
+/// numbered; then where the `hidden` ones are, of `left` not shown, and how
+/// to read one of them.
+pub fn bodies(bodies: &[Body], hidden: &[Definition], left: usize) -> String {
     let mut blocks: Vec<String> = bodies.iter().map(body).collect();
-    let left = total - bodies.len();
     if left > 0 {
+        let name = &bodies[0].definition.name;
         blocks.push(format!(
-            "… {left} more of that name: find_symbol lists them, `Class.method` picks one"
+            "… {left} more of that name, not shown:\n{}\n\
+             Read one by its path: target (`--in <dir-or-file>` on the command line), \
+             or `Class.method`.",
+            definitions(name, hidden, left)
         ));
     }
     blocks.join("\n\n")

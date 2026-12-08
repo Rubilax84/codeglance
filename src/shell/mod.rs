@@ -10,7 +10,7 @@ mod words;
 
 pub use dirs::{CD, is_cd, located};
 pub use segments::{Scope, Segment, segments};
-pub use words::{is_plain, is_plain_with_globs, words};
+pub use words::{is_plain, is_plain_with_globs, words, words_expanding};
 
 /// The programs that search files for a pattern.
 pub const GREPS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag"];
