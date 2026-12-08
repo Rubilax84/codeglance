@@ -4,13 +4,14 @@
 
 use crate::body::{Body, READ_MAX, Wanted};
 use crate::cache::{FileCache, MemoryCache, Remembered};
-use crate::find::{self, Definition};
+use crate::find::{self, Asked, Definition};
 use crate::nx;
 use crate::outline::{self, Outliners, SymbolKind};
 use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
 use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
+use crate::shown::echoed;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -23,11 +24,17 @@ pub const OTHER_CODE_READ_BYTES: u64 = 16 << 20;
 /// What the tools know of the definitions of a name in some files.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exact {
-    /// As find_symbol lists them, and how many there are in all.
-    Found { lines: String, total: usize },
+    /// As find_symbol lists them, how many there are in all, and whether
+    /// one has a longer name than the one asked for.
+    Found {
+        lines: String,
+        total: usize,
+        longer_names: bool,
+    },
     /// None is there.
     Nowhere,
-    /// Source the tools do not outline may hold one: only a grep can say.
+    /// Source the tools do not outline, or a file no answer could name,
+    /// may hold one: only a grep can say.
     Unknown,
 }
 
@@ -87,7 +94,7 @@ impl Tools {
                     None => outline,
                 })
             }
-            Target::Dir(_) => bail!("`{path}` is a directory: map_project shows it"),
+            Target::Dir(_) => bail!("`{}` is a directory: map_project shows it", echoed(path)),
         }
     }
 
@@ -98,36 +105,38 @@ impl Tools {
         Ok(render::definitions(name, &kept, total))
     }
 
-    /// The definitions named exactly `name` that are one of `kinds`, in
-    /// the files of `target` that `keeps` takes; unknown when one of those
-    /// files is source the tools do not outline that names it, which may
-    /// define it too.
+    /// The definitions `question` takes (named `name`, or starting with it,
+    /// and one of its kinds) in the files of `target` in `repo` that
+    /// `keeps` takes; unknown when one of those files is source the tools
+    /// do not outline that names it, which may define it too.
     pub fn exact_definitions(
         &self,
-        name: &str,
-        kinds: &[SymbolKind],
+        repo: &Repo,
+        question: Asked,
         target: Option<&str>,
         keeps: &dyn Fn(&str) -> bool,
     ) -> Result<Exact> {
-        let name = asked(name)?;
-        let repo = self.scan()?;
-        let mut paths = scope::paths(&repo, target)?;
+        let name = asked(question.name)?;
+        let question = Asked { name, ..question };
+        let mut paths = scope::paths(repo, target)?;
         paths.retain(|path| keeps(path));
-        if self.other_code_may_define(&repo, &paths, name, kinds) {
+        if repo.hides_any() || self.other_code_may_define(repo, &paths, name, question.kinds) {
             return Ok(Exact::Unknown);
         }
         let exact: Vec<Definition> = self
-            .definitions_among(&repo, name, paths)?
+            .definitions_among(repo, name, paths)?
             .into_iter()
-            .filter(|definition| definition.name == name && kinds.contains(&definition.kind))
+            .filter(|definition| question.takes(definition))
             .collect();
         if exact.is_empty() {
             return Ok(Exact::Nowhere);
         }
+        let longer_names = exact.iter().any(|definition| definition.name != name);
         let (kept, total) = find::rank(name, exact);
         Ok(Exact::Found {
             lines: render::definitions(name, &kept, total),
             total,
+            longer_names,
         })
     }
 
@@ -135,11 +144,15 @@ impl Tools {
     /// with none of that name, the ones that start with it, as find_symbol
     /// lists them.
     pub fn read_symbol(&self, name: &str, target: Option<&str>) -> Result<String> {
+        self.read_symbol_in(&self.scan()?, name, target)
+    }
+
+    /// `read_symbol` in `repo`, scanned already.
+    pub fn read_symbol_in(&self, repo: &Repo, name: &str, target: Option<&str>) -> Result<String> {
         let asked = asked(name)?;
         let wanted = Wanted::parse(asked);
-        let repo = self.scan()?;
         let (exact, others): (Vec<_>, Vec<_>) = self
-            .definitions(&repo, wanted.name, target)?
+            .definitions(repo, wanted.name, target)?
             .into_iter()
             .partition(|definition| wanted.is(definition));
         if exact.is_empty() {
@@ -216,7 +229,9 @@ impl Tools {
         Ok(found.into_iter().flatten().collect())
     }
 
-    fn scan(&self) -> Result<Repo> {
+    /// The repository as git has it now, for questions asked of it
+    /// together.
+    pub fn scan(&self) -> Result<Repo> {
         self.source.scan()
     }
 }

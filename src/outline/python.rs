@@ -1,13 +1,27 @@
 //! Python, read with tree-sitter: top-level functions and classes,
-//! methods inside a class, decorators shown like Rust attributes, and
-//! module-level UPPER_CASE constants. A leading `_` keeps a name private.
+//! methods and classes inside a class, decorators shown like Rust
+//! attributes, and module-level UPPER_CASE constants - also those under an
+//! `if`, `try` or `with` (`if TYPE_CHECKING:`, `try: import`), as far in as
+//! `MOST_NESTED`. A leading `_` keeps a name private.
 
-use super::syntax::{clip_decorator, joined, named_children, node_symbol, parse, text};
+use super::nodes::{clip_decorator, joined, named_children, node_symbol, parse, text};
 use super::{Outliner, Symbol, SymbolKind, extension};
+use crate::nesting::Depth;
 use anyhow::Result;
 use tree_sitter::{Language, Node};
 
 const PYTHON_EXTENSIONS: &[&str] = &["py", "pyi"];
+/// The statements whose blocks a definition may stand in, as if it stood
+/// where the statement does.
+const COMPOUND: &[&str] = &[
+    "if_statement",
+    "elif_clause",
+    "else_clause",
+    "try_statement",
+    "except_clause",
+    "finally_clause",
+    "with_statement",
+];
 
 pub struct Python;
 
@@ -23,7 +37,7 @@ impl Outliner for Python {
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(walker.block(tree.root_node(), Within::Module))
+        Ok(walker.block(tree.root_node(), Within::Module, Depth::top()))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_python::LANGUAGE))
@@ -42,30 +56,45 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
-    fn block(&self, list: Node, within: Within) -> Vec<Symbol> {
+    fn block(&self, list: Node, within: Within, depth: Depth) -> Vec<Symbol> {
         named_children(list)
-            .filter_map(|node| self.statement(node, within))
+            .flat_map(|node| self.statement(node, within, depth))
             .collect()
     }
 
-    fn statement(&self, node: Node, within: Within) -> Option<Symbol> {
-        match node.kind() {
-            "decorated_definition" => self.decorated(node, within),
+    fn statement(&self, node: Node, within: Within, depth: Depth) -> Vec<Symbol> {
+        let one = match node.kind() {
+            "decorated_definition" => self.decorated(node, within, depth),
             "function_definition" => self.function(node, within, &[]),
-            "class_definition" if within == Within::Module => self.class(node, &[]),
+            "class_definition" => self.class(node, &[], depth),
             "expression_statement" if within == Within::Module => self.constant(node),
+            kind if COMPOUND.contains(&kind) => return self.compound(node, within, depth),
             _ => None,
-        }
+        };
+        one.into_iter().collect()
     }
 
-    fn decorated(&self, node: Node, within: Within) -> Option<Symbol> {
+    /// What the blocks and clauses of an `if`, `try` or `with` declare.
+    fn compound(&self, node: Node, within: Within, depth: Depth) -> Vec<Symbol> {
+        let Some(depth) = depth.deeper() else {
+            return Vec::new();
+        };
+        named_children(node)
+            .flat_map(|part| match part.kind() {
+                "block" => self.block(part, within, depth),
+                _ => self.statement(part, within, depth),
+            })
+            .collect()
+    }
+
+    fn decorated(&self, node: Node, within: Within, depth: Depth) -> Option<Symbol> {
         let decorators: Vec<Node> = named_children(node)
             .filter(|n| n.kind() == "decorator")
             .collect();
         let definition = node.child_by_field_name("definition")?;
         match definition.kind() {
             "function_definition" => self.function(definition, within, &decorators),
-            "class_definition" if within == Within::Module => self.class(definition, &decorators),
+            "class_definition" => self.class(definition, &decorators, depth),
             _ => None,
         }
     }
@@ -78,10 +107,13 @@ impl Walker<'_> {
         self.symbol(node, kind, decorators, Vec::new())
     }
 
-    fn class(&self, node: Node, decorators: &[Node]) -> Option<Symbol> {
+    /// A class and what its body declares, unless that is nested past the
+    /// limit.
+    fn class(&self, node: Node, decorators: &[Node], depth: Depth) -> Option<Symbol> {
         let children = node
             .child_by_field_name("body")
-            .map(|body| self.block(body, Within::Class))
+            .zip(depth.deeper())
+            .map(|(body, depth)| self.block(body, Within::Class, depth))
             .unwrap_or_default();
         self.symbol(node, SymbolKind::Class, decorators, children)
     }

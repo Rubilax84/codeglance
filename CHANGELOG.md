@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+- **A committed cache is told by the disk, not by its spelling.** A clone
+  committing `.Agent-Cache/codeglance/...` on a disk that ignores case
+  filled the cache folder with outlines it chose, and they were served and
+  written beside. Whether git tracks anything in the cache folder is now
+  decided by comparing the entries the disk holds (device and inode) of
+  every top-level folder with tracked paths against `.agent-cache`'s, once
+  a scan. The word counts and the vectors of such a cache are no longer
+  read or written either; before, only the outlines and the regions
+  stopped. An outline read back from the cache is taken only when its
+  symbols' lines lie inside the file and in order and its names hold no
+  control character.
+- **A method called `method` keeps its name.** Only a constructor named
+  after its kind is shown once (`constructor L2-2`); any other member
+  whose name is its kind is shown with both.
+- **What a caller sent comes back cut short.** Every error that repeats a
+  path, a ref or a `repo` shows at most 200 characters of it, on one
+  line, however long it was or whatever it held.
+- **A path with blanks around it is taken as written first.** A file
+  whose name starts or ends with a blank is found; the trimmed name is
+  tried only when the name as written is not there.
+- **TypeScript namespaces and nested Python classes are outlined.** A
+  `namespace`, `declare namespace`, `module 'x'`, `declare module 'x'` and
+  `declare global` are modules holding what they declare, 32 deep at
+  most. A Python class in a class, and a definition under `if`, `elif`,
+  `else`, `try`, `except`, `finally` or `with`, are outlined. The outliner
+  version is raised, so every cached outline is made again once.
+- **A file whose name git quotes is in the diff.** A changed file named
+  with a `"` or a `\` came out of `git diff` between quotes and was left
+  out of `review --diff`, `similar --diff`, the pull request review and
+  the commit guard; its header is now unquoted first.
+- **A refused grep is answered with what the grep would find, or runs.**
+  A pattern that ends at the name (`class Order`) is answered with every
+  definition whose name starts with it (`OrderService` too), since the
+  grep matches those; `\b`, `(`, a blank or `-w` after the name keeps it
+  to the name. A grep that ignores case (`-i`, `-y`, ag's smart case with
+  a lowercase pattern, ripgrep's `-S`) runs, and so does one of more than
+  8 paths. Each repository a grep names is scanned once per call, not once
+  per path and name.
+- **No name a repository chose starts a line of an answer.** A file or
+  folder whose name holds a newline, another control character, a line
+  or paragraph separator or a mark that turns the text around is known
+  (a folder holding it is not empty) but never listed, read, diffed or
+  named, and a grep for a definition in a repository holding one runs. A
+  name inside a file, a project's name, tags and alias, and the
+  repository's own folder reach every answer (CLI, MCP and the hooks)
+  with each such character replaced by U+FFFD; a name sent to look for is
+  repeated cut at 200 characters. The orientation a subagent is given
+  carries the version that wrote it, so one an older version listed is
+  listed again.
 - **The reread guard never stands between an agent and its Edit.** A Read
   is refused only after a read Claude Code counts as the one an Edit needs:
   a Read shown whole, or a Bash view of one file in one command with no

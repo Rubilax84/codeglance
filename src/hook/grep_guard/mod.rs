@@ -20,17 +20,21 @@
 //! source, as that read prints it, so no read has to follow. The answer
 //! lists what the outlines hold, so a definition they miss (a class inside
 //! a function) is not in it: a refused grep made again right after runs,
-//! once.
+//! once. A pattern that ends at the name is answered with the longer names
+//! that start with it too; a grep that ignores case, or names more than
+//! `MOST_PATHS` paths, runs. Each repository is scanned once a call.
 
 mod answer;
 mod command;
 mod files;
+mod known;
 mod pattern;
 mod program;
 
 use super::board_memory::Memory;
 use super::hatch::Hatch;
 use super::{BASH_TOOL, home};
+pub use answer::MOST_PATHS;
 use answer::answer;
 use serde_json::Value;
 use std::path::{Path, PathBuf};

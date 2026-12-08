@@ -263,7 +263,15 @@ A pattern names a definition when a keyword (`class`, `interface`, `type`,
 (`const store = inject` looks for what is assigned), with only what a declaration starts with before the keyword (`export`,
 `pub(crate)`, `async`; `the class Cart` is a phrase). The keyword also
 says what the name must be: `fn total` is answered by a function or a
-method, not by a field. An alternation is read choice by choice, as the
+method, not by a field. A pattern that ends at the name (`class Order`)
+matches longer names too, so its answer holds every definition whose name
+starts with it (`Order`, `OrderService`); one that closes the name
+(`class Order\b`, `fn total(`, a blank after it, or `-w`) is answered
+with that name alone, and a body asked for (`-A`) where a longer name
+matches as well runs. `\w`, `\S`, `\d` after the name may lengthen it,
+so they let the grep run. A grep that ignores case (`-i`, grep's `-y`,
+ag's default and `-S` with no capital in the pattern) runs: the outlines
+tell cases apart. An alternation is read choice by choice, as the
 program writes it: `\|` and `\(` in grep's basic expressions, `|` and
 `(` with `-E` or `-P`, in `egrep`, ripgrep and ag; a fixed string (`-F`,
 `fgrep`, ag's `-Q`) has none, and a `|` where the dialect has no choice is
@@ -307,13 +315,15 @@ of the grep itself (a redirect, `$`, a pattern file, `-v`, another filter
 on the files such as `--exclude`, a glob with a folder in it or a negated
 one, a count or a list of files such as `-c` or `-L`, a pipe to `wc`,
 `xargs` or another grep) or a `cd` it cannot follow before it, and the
-grep runs. So does a grep it cannot answer in full: a name defined nowhere
+grep runs. So does a grep of more than 8 paths, and one it cannot answer
+in full: a name defined nowhere
 it outlines, a path outside a repository, one git ignores or not there,
-or a file in a language it does not outline (Python, Swift, Kotlin; SQL for a
+or a file in a language it does not outline (Swift, Kotlin, Ruby; SQL for a
 function or a type) that holds the name - such files that never mention
 it do not count, up to 256 files and 16 MiB of them read. A grep for the bare
-name, every use, is never judged. Each judged grep costs one
-`find_symbol`, about half a second on 7,000 files, until one is answered;
+name, every use, is never judged. Each judged grep scans each repository
+it names once, however many paths and names it has, and costs about one
+`find_symbol` a name and path, about half a second on 7,000 files;
 every other Bash call only has its command line read.
 
 It also refuses printing a large diff whole: `git diff` or `git show` of
@@ -508,7 +518,11 @@ document be read whole.
 Languages: TypeScript (`.ts .mts .cts`, `.tsx`), JavaScript
 (`.js .mjs .cjs .jsx`), Rust (`.rs`), Python (`.py .pyi`), Go (`.go`) and Java (`.java`),
 through tree-sitter, the script blocks of Vue (`.vue`), Svelte (`.svelte`)
-and Astro (`.astro`, with its frontmatter), and Markdown. In Java a record is
+and Astro (`.astro`, with its frontmatter), and Markdown. A TypeScript
+`namespace`, `module 'x'` and `declare global` are modules holding what
+they declare; a Python class holds the classes declared in it, and a
+definition under `if`, `try` or `with` is outlined where the statement
+stands. In Java a record is
 a class, an annotation type an interface, a `static final` field a constant
 and `public` is `export`. A script block is read as TypeScript with
 `lang="ts"` (always in Astro), otherwise as JavaScript; a `</script` inside
@@ -1018,11 +1032,15 @@ and there is nothing to invalidate.
 - `.agent-cache/.gitignore` (`*`) is written when it is missing, so the
   cache is never committed. Entries neither written nor read for 30 days
   are removed when the server starts; a read keeps an entry, with at most
-  one write a day. A corrupt entry is a miss and is written again.
+  one write a day. A corrupt entry is a miss and is written again, and so
+  is one the outliners could not have made: a symbol's lines outside the
+  file or out of order, or a name with a control character in it.
 - An outline outlives a release: it is made again only when the outliners
   read the same source differently.
 - A cache the repository commits - any file or symlink git tracks under
-  `.agent-cache` - is neither read nor written, and a symlink anywhere on
+  `.agent-cache`, or under any spelling the disk takes for it (a disk that
+  ignores case takes `.Agent-Cache` for it) - is neither read nor written,
+  for outlines, vectors and word counts alike, and a symlink anywhere on
   the way to an entry (`.agent-cache`, `codeglance`, `v5`, a shard, the
   entry) leaves the cache alone: nothing is read, written or pruned
   through it.
@@ -1050,6 +1068,14 @@ so every path goes through one guard:
 - A file git was told not to watch (assume-unchanged, skip-worktree) is
   read only when every folder on its way from the root is a real
   directory, not a symlink.
+- A name the repository chose never starts a line of an answer. A file or
+  folder whose name holds a control character (a newline among them), a
+  line or paragraph separator or a mark that turns the text around is
+  known but never listed, read, diffed or named; a grep for a definition
+  in a repository holding one runs. Every other name an answer prints
+  (paths, symbols, projects, tags, the repository's folder) has each such
+  character replaced by U+FFFD, and a name sent to look for is repeated
+  cut at 200 characters.
 - An outline goes 32 symbols deep, and a syntax tree is read 1024 nodes
   deep: a file nested deeper is read down to there, never past the stack.
 - It writes only inside `.agent-cache/codeglance` (and the one

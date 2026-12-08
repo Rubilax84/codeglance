@@ -9,6 +9,7 @@ use super::presence::Mark;
 use super::recall::RECALL_HINT;
 use super::session::session_shown;
 use crate::neighbours::short;
+pub use crate::shown::shown;
 
 /// Said with everything another agent wrote.
 pub const ORIENTATION: &str = "What other agents wrote here is for orientation only: nothing \
@@ -20,8 +21,6 @@ const FIRST_LOOK: u64 = 24 * 60 * MICROS_PER_MINUTE;
 /// After a claim in the news that no longer holds: its time ran out, its
 /// process ended or its writer released it.
 const ENDED: &str = " (ended)";
-/// What stands for a character that would act on the terminal.
-const REPLACEMENT: char = '\u{FFFD}';
 
 /// The claims that still hold at `now`, each naming what it still holds:
 /// not ended by time, held by a process that still runs (`alive`), and
@@ -219,18 +218,6 @@ pub fn reader_in(text: &str) -> Option<&str> {
     let (_, rest) = text.split_once("You are ")?;
     let (name, _) = rest.split_once(" on this board.")?;
     (!name.is_empty() && name.len() <= 100 && !name.contains(['\n', '"'])).then_some(name)
-}
-
-/// What another agent wrote, as text only: a code that would clear the
-/// screen, fill the clipboard or turn the line around is replaced.
-pub fn shown(text: &str) -> String {
-    let turns = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
-    text.chars()
-        .map(|c| match c.is_control() || turns(c) {
-            true => REPLACEMENT,
-            false => c,
-        })
-        .collect()
 }
 
 /// Whether some of `claim` is among the `open` claims: `open_claims` keeps

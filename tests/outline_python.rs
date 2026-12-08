@@ -153,3 +153,73 @@ fn syntax_error_gives_what_parsed() {
     );
     assert!(Python.outline("def ::: ((( )))").is_ok());
 }
+
+#[test]
+fn a_class_in_a_class_and_definitions_under_if_try_and_with_are_outlined() {
+    let source = "\
+class Outer:
+    class Inner:
+        def m(self): pass
+    @dataclass
+    class Data:
+        pass
+    if FAST:
+        def quick(self): pass
+if TYPE_CHECKING:
+    LIMIT = 1
+elif OTHER:
+    def other(): pass
+else:
+    class Fallback: pass
+try:
+    def tried(): pass
+except ImportError:
+    def caught(): pass
+finally:
+    def last(): pass
+with lock:
+    def held(): pass
+for x in y:
+    def looped(): pass
+";
+    assert_eq!(
+        flat_outline(&Python, source),
+        [
+            "export class Outer 1-8",
+            "  export class Inner 2-3",
+            "    export method m 3-3",
+            "  export @dataclass class Data 4-6 (name at 5)",
+            "  export method quick 8-8",
+            "export const LIMIT 10-10",
+            "export function other 12-12",
+            "export class Fallback 14-14",
+            "export function tried 16-16",
+            "export function caught 18-18",
+            "export function last 20-20",
+            "export function held 22-22",
+        ]
+    );
+}
+
+#[test]
+fn classes_and_blocks_nested_past_the_limit_are_outlined_down_to_it() {
+    use codeglance::nesting::MOST_NESTED;
+    let nested = |open: &str, n: usize| {
+        (0..n)
+            .map(|level| format!("{}{open}\n", "    ".repeat(level)))
+            .collect::<String>()
+            + &"    ".repeat(n)
+            + "pass\n"
+    };
+    let levels = |source: String| support::depth(&Python.outline(&source).unwrap());
+    assert_eq!(levels(nested("class A:", 3)), 3);
+    assert_eq!(levels(nested("class A:", MOST_NESTED + 1)), MOST_NESTED + 1);
+    assert_eq!(levels(nested("class A:", MOST_NESTED + 5)), MOST_NESTED + 1);
+    let under_ifs = nested("if x:", MOST_NESTED + 5) + "def f(): pass\n";
+    assert_eq!(levels(under_ifs), 1, "the def after the ifs");
+    let deep_def = nested("if x:", MOST_NESTED) + &"    ".repeat(MOST_NESTED) + "def f(): pass\n";
+    assert_eq!(levels(deep_def), 1, "at the limit");
+    let too_deep =
+        nested("if x:", MOST_NESTED + 1) + &"    ".repeat(MOST_NESTED + 1) + "def f(): pass\n";
+    assert_eq!(levels(too_deep), 0, "past it");
+}

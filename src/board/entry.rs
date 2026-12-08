@@ -6,6 +6,7 @@ use super::item::{SYMBOL_MARK, split};
 use super::session::{plain_or_none, session_id};
 use super::view::shown;
 use crate::neighbours::short;
+use crate::shown::echoed;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
@@ -146,7 +147,7 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         let relative = match path.is_absolute() {
             true => match inside(root, path) {
                 Some(inside) => inside,
-                None => bail!("{name} is outside the repository"),
+                None => bail!("{} is outside the repository", echoed(name)),
             },
             false => path.to_path_buf(),
         };
@@ -154,7 +155,7 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
             .components()
             .any(|part| part == Component::ParentDir)
         {
-            bail!("{name} leaves the repository");
+            bail!("{} leaves the repository", echoed(name));
         }
         let name = match (spelled_once(&relative), symbol) {
             (file, Some(symbol)) if !file.is_empty() => format!("{file}{SYMBOL_MARK}{symbol}"),

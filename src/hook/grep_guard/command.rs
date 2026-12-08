@@ -6,8 +6,10 @@
 //! the command runs around it. A filter that names the files searched by
 //! their name (grep's `--include`, ripgrep's `--glob` and `--type`) comes
 //! with the search. A redirection, an expansion, a pattern from a file, an
-//! inverted match, another filter on the files, a count or a list of files, a pipe that turns the lines into something else, a grep
-//! after a `cd` that cannot be followed - none is read.
+//! inverted match, a match that ignores case (`-i`, ag's lowercase pattern),
+//! another filter on the files, a count or a list of files, a pipe that
+//! turns the lines into something else, a grep after a `cd` that cannot be
+//! followed - none is read.
 
 use super::files::Files;
 use super::pattern::Dialect;
@@ -26,6 +28,10 @@ const PATTERN_OPTIONS: &[&str] = &["-e", "--regexp"];
 const PATTERN_FILE_OPTIONS: &[&str] = &["-f", "--file"];
 const INVERT_OPTION: &str = "--invert-match";
 const INVERT_LETTER: char = 'v';
+/// The option that matches only whole words: no longer name starts with
+/// the one a pattern ends at.
+const WORDS_OPTION: &str = "--word-regexp";
+const WORDS_LETTER: char = 'w';
 /// Long options that search only the files they name, which the search
 /// keeps with it when the program is the one that takes them.
 const NAMED_FILTERS: &[&str] = &["--include", "--glob", "--type"];
@@ -89,6 +95,8 @@ pub struct Search {
     /// Whether it asks for lines around each match (`-A`, `-B`, `-C`): the
     /// body of what it finds.
     pub context: bool,
+    /// Whether it matches whole words only (`-w`).
+    pub whole_words: bool,
 }
 
 /// Every search of `command` the guard can read, in order: each pipeline
@@ -106,21 +114,22 @@ pub fn searches(command: &str, home: Option<&Path>) -> Vec<Search> {
             if !segments[at + 1..pipeline.end].iter().all(shows_lines) {
                 return None;
             }
-            let (patterns, dialect, paths, files, context) = grep(&segments[*at])?;
-            let paths = match paths.is_empty() {
+            let grep = grep(&segments[*at])?;
+            let paths = match grep.paths.is_empty() {
                 true => vec![dir.clone()],
-                false => paths.iter().map(|path| dir.join(path)).collect(),
+                false => grep.paths.iter().map(|path| dir.join(path)).collect(),
             };
             let alone = located.iter().all(|(other, _)| {
                 pipeline.contains(other) || segments[*other].text.trim().is_empty()
             });
             Some(Search {
-                patterns,
-                dialect,
+                patterns: grep.patterns,
+                dialect: grep.dialect,
                 paths,
-                files,
+                files: grep.files,
                 alone,
-                context,
+                context: grep.context,
+                whole_words: grep.whole_words,
             })
         })
         .collect()
@@ -161,18 +170,26 @@ fn shows_lines(segment: &Segment) -> bool {
             .is_some_and(|program| SHOWING_PIPES.contains(&shell::program(program)))
 }
 
-/// The patterns of a grep, their dialect, its paths, the files it keeps
-/// and whether it asks for lines around each match.
-type Arguments = (Vec<String>, Dialect, Vec<String>, Files, bool);
+/// What the arguments of one grep say, its paths as written.
+struct Arguments {
+    patterns: Vec<String>,
+    dialect: Dialect,
+    paths: Vec<String>,
+    files: Files,
+    context: bool,
+    whole_words: bool,
+}
 
 /// The arguments of a grep; `None` for a pattern file, an inverted match, a
-/// filter on the files it cannot keep or another output than the lines
-/// matched.
+/// match that ignores case, a filter on the files it cannot keep or
+/// another output than the lines matched.
 fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option<Arguments> {
     let mut patterns = Vec::new();
     let mut positional = Vec::new();
     let mut files = Files::default();
     let mut context = false;
+    let mut case = kind.default_case();
+    let mut whole_words = false;
     let mut words = args.iter();
     while let Some(word) = words.next() {
         if word == END_OF_OPTIONS {
@@ -198,6 +215,8 @@ fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option
                 (None, false) => None,
             };
             dialect = kind.dialect(&name).unwrap_or(dialect);
+            case = kind.case(&name).unwrap_or(case);
+            whole_words |= name == WORDS_OPTION;
             if CONTEXT_OPTIONS.contains(&name.as_str()) {
                 context |= value.as_deref() != Some(NO_CONTEXT);
             }
@@ -216,7 +235,10 @@ fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option
             if letter == INVERT_LETTER || kind.letters_not_answered().contains(letter) {
                 return None;
             }
-            dialect = kind.dialect(&format!("-{letter}")).unwrap_or(dialect);
+            let option = format!("-{letter}");
+            dialect = kind.dialect(&option).unwrap_or(dialect);
+            case = kind.case(&option).unwrap_or(case);
+            whole_words |= letter == WORDS_LETTER;
             if !kind.letters_with_value().contains(letter) {
                 continue;
             }
@@ -225,7 +247,6 @@ fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option
                 true => words.next()?.clone(),
                 false => attached.to_owned(),
             };
-            let option = format!("-{letter}");
             if CONTEXT_LETTERS.contains(letter) {
                 context |= value != NO_CONTEXT;
             }
@@ -243,7 +264,17 @@ fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option
     if patterns.is_empty() && !positional.is_empty() {
         patterns.push(positional.remove(0));
     }
-    (!patterns.is_empty()).then_some((patterns, dialect, positional, files, context))
+    if patterns.is_empty() || case.ignored_by(&patterns) {
+        return None;
+    }
+    Some(Arguments {
+        patterns,
+        dialect,
+        paths: positional,
+        files,
+        context,
+        whole_words,
+    })
 }
 
 #[cfg(test)]

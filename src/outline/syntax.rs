@@ -1,34 +1,24 @@
 //! Walks a tree-sitter tree of JavaScript or TypeScript (the TypeScript
-//! grammar extends the JavaScript one, so one walker reads both).
+//! grammar extends the JavaScript one, so one walker reads both). A
+//! TypeScript `namespace`, `module 'x'` and `declare global` hold what
+//! they declare, as far in as `MOST_NESTED`.
 
+use super::nodes::{decorator_name, joined, named_children, parse, text};
 use super::{Symbol, SymbolKind, state};
-use anyhow::{Context as _, Result};
-use tree_sitter::{Language, Node, Parser, Tree};
+use crate::nesting::Depth;
+use anyhow::Result;
+use tree_sitter::{Language, Node};
 
 const DEFAULT_EXPORT_NAME: &str = "default";
 pub(super) const CONSTRUCTOR: &str = "constructor";
-/// A longer attribute or decorator is cut here.
-const ATTRIBUTE_MAX_CHARS: usize = 40;
-const CUT: &str = "…";
-
-pub(super) fn parse(language: &Language, source: &str) -> Result<Tree> {
-    let mut parser = Parser::new();
-    parser.set_language(language)?;
-    parser.parse(source, None).context("the parser gave up")
-}
+/// The name of what `declare global { ... }` declares.
+const GLOBAL_NAME: &str = "global";
+/// What a module name written as a string is quoted with.
+const QUOTES: &[char] = &['\'', '"', '`'];
 
 pub fn symbols(language: &Language, source: &str) -> Result<Vec<Symbol>> {
     let tree = parse(language, source)?;
-    let mut walker = Walker {
-        source: source.as_bytes(),
-        symbols: Vec::new(),
-        exported_later: Vec::new(),
-    };
-    for node in named_children(tree.root_node()) {
-        walker.statement(node, &Enclosing::default());
-    }
-    walker.mark_exported_later();
-    Ok(walker.symbols)
+    Ok(Walker::new(source.as_bytes(), Depth::top()).walk(tree.root_node()))
 }
 
 /// What an enclosing `export` statement adds to the declaration in it.
@@ -45,17 +35,58 @@ struct Walker<'a> {
     symbols: Vec<Symbol>,
     /// Names in `export { a, b }` and `export default a`.
     exported_later: Vec<String>,
+    /// How deep in namespaces the statements walked are.
+    depth: Depth,
 }
 
-impl Walker<'_> {
+impl<'a> Walker<'a> {
+    fn new(source: &'a [u8], depth: Depth) -> Walker<'a> {
+        Walker {
+            source,
+            symbols: Vec::new(),
+            exported_later: Vec::new(),
+            depth,
+        }
+    }
+
+    /// The symbols the statements of `block` declare.
+    fn walk(mut self, block: Node) -> Vec<Symbol> {
+        for node in named_children(block) {
+            self.statement(node, &Enclosing::default());
+        }
+        self.mark_exported_later();
+        self.symbols
+    }
+
     fn statement(&mut self, node: Node, context: &Enclosing) {
         let kind = match node.kind() {
             "export_statement" => return self.export(node),
             "ambient_declaration" => {
                 for inner in named_children(node) {
+                    match inner.kind() {
+                        "statement_block" => {
+                            self.namespace(GLOBAL_NAME.to_owned(), node, Some(inner), context)
+                        }
+                        _ => self.statement(inner, context),
+                    }
+                }
+                return;
+            }
+            // A namespace at the top of a file parses as an expression;
+            // no other expression declares anything.
+            "expression_statement" => {
+                for inner in named_children(node) {
                     self.statement(inner, context);
                 }
                 return;
+            }
+            "internal_module" | "module" => {
+                let Some(name) = node.child_by_field_name("name") else {
+                    return;
+                };
+                let name = self.text(name).trim_matches(QUOTES).to_owned();
+                let body = node.child_by_field_name("body");
+                return self.namespace(name, node, body, context);
             }
             "lexical_declaration" | "variable_declaration" => {
                 return self.variables(node, context);
@@ -82,6 +113,16 @@ impl Walker<'_> {
         symbol.children = children;
         if kind == SymbolKind::Class {
             state::count(&mut symbol, node, self.source);
+        }
+        self.symbols.push(symbol);
+    }
+
+    /// A namespace named `name` and what its `body` declares, unless that
+    /// is nested past the limit.
+    fn namespace(&mut self, name: String, node: Node, body: Option<Node>, context: &Enclosing) {
+        let mut symbol = self.symbol(SymbolKind::Module, name, node, context);
+        if let (Some(body), Some(depth)) = (body, self.depth.deeper()) {
+            symbol.children = Walker::new(self.source, depth).walk(body);
         }
         self.symbols.push(symbol);
     }
@@ -243,57 +284,5 @@ fn method_kind(member: Node, name: &str) -> SymbolKind {
         (Some("set"), _) => SymbolKind::Setter,
         (_, CONSTRUCTOR) => SymbolKind::Constructor,
         _ => SymbolKind::Method,
-    }
-}
-
-/// `@Component({...})` as `@Component`: the text up to its arguments.
-pub(super) fn decorator_name(text: &str) -> String {
-    let end = text.find(['(', ' ', '\n', '<']).unwrap_or(text.len());
-    text[..end].to_owned()
-}
-
-pub(super) fn joined(decorators: Vec<String>) -> Option<String> {
-    match decorators.is_empty() {
-        true => None,
-        false => Some(decorators.join(" ")),
-    }
-}
-
-/// Collapses whitespace to one line and cuts past `ATTRIBUTE_MAX_CHARS`.
-pub(super) fn clip_decorator(raw: &str) -> String {
-    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    match text.char_indices().nth(ATTRIBUTE_MAX_CHARS) {
-        Some((cut, _)) => format!("{}{CUT}", text[..cut].trim_end()),
-        None => text,
-    }
-}
-
-pub(super) fn text<'s>(node: Node, source: &'s [u8]) -> &'s str {
-    node.utf8_text(source).unwrap_or("")
-}
-
-pub(super) fn named_children(node: Node) -> impl Iterator<Item = Node> {
-    let mut cursor = node.walk();
-    let children: Vec<Node> = node.named_children(&mut cursor).collect();
-    children.into_iter()
-}
-
-pub(super) fn node_symbol(
-    kind: SymbolKind,
-    name: impl Into<String>,
-    node: Node,
-    exported: bool,
-) -> Symbol {
-    Symbol {
-        kind,
-        name: name.into(),
-        exported,
-        decorator: None,
-        start_line: node.start_position().row + 1,
-        end_line: node.end_position().row + 1,
-        name_line: None,
-        children: Vec::new(),
-        fields: 0,
-        deps: 0,
     }
 }

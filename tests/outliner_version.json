@@ -1,5 +1,5 @@
 {
-  "version": "outliners-3",
+  "version": "outliners-4",
   "outlines": {
     "Sample.java": {
       "parsed_as": "java",
@@ -733,6 +733,44 @@
           "start_line": 19,
           "end_line": 19,
           "children": []
+        },
+        {
+          "kind": "module",
+          "name": "m",
+          "exported": false,
+          "decorator": null,
+          "start_line": 20,
+          "end_line": 20,
+          "children": [
+            {
+              "kind": "function",
+              "name": "f",
+              "exported": true,
+              "decorator": null,
+              "start_line": 20,
+              "end_line": 20,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "module",
+          "name": "Space",
+          "exported": false,
+          "decorator": null,
+          "start_line": 21,
+          "end_line": 21,
+          "children": [
+            {
+              "kind": "const",
+              "name": "a",
+              "exported": true,
+              "decorator": null,
+              "start_line": 21,
+              "end_line": 21,
+              "children": []
+            }
+          ]
         }
       ]
     },

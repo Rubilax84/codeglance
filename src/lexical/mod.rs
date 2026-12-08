@@ -17,7 +17,7 @@ pub use words::words;
 
 use crate::chunk::CHUNKER_VERSION;
 use crate::index::chunks_of;
-use crate::outlines::Outlines;
+use crate::outlines::{Outlines, commits_a_cache};
 use crate::repo::Repo;
 use crate::store::BlobStore;
 use anyhow::Result;
@@ -114,15 +114,21 @@ impl Lexicon {
     }
 
     /// The terms of `path`, which has `chunks` chunks: an entry of another
-    /// length belongs to another cut and is a miss.
+    /// length belongs to another cut and is a miss. A cache the repository
+    /// commits is neither read nor written.
     pub fn terms(&self, repo: &Repo, path: &str, chunks: usize) -> Result<FileTerms> {
-        let hit = self.cache.get(&self.space, &repo.blob_id(path)?);
-        if let Some(terms) = hit.filter(|terms| terms.bags().len() == chunks) {
+        let trusted = !commits_a_cache(repo);
+        if trusted
+            && let Some(terms) = self.cache.get(&self.space, &repo.blob_id(path)?)
+            && terms.bags().len() == chunks
+        {
             return Ok(terms);
         }
         let (sha, cut) = chunks_of(&self.outlines, repo, path)?;
         let terms = FileTerms::of(path, &cut);
-        self.cache.put(&self.space, &sha, &terms);
+        if trusted {
+            self.cache.put(&self.space, &sha, &terms);
+        }
         Ok(terms)
     }
 }

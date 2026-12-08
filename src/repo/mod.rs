@@ -5,6 +5,8 @@ pub(crate) mod git;
 mod guard;
 mod lone;
 pub(crate) mod neutral_git;
+mod on_disk;
+pub(crate) mod quoted;
 mod real_dirs;
 mod source;
 mod toplevel;
@@ -15,12 +17,14 @@ pub use lone::LoneFile;
 pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 
 use crate::hash::blob_sha1;
+use crate::shown::{echoed, is_plain};
 use anyhow::{Context, Result, bail};
 use real_dirs::RealDirs;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::thread;
 
 /// How the content of a known file is identified.
@@ -42,8 +46,13 @@ pub struct Repo {
     /// and readable, but listed once, under the other's path.
     copies: BTreeSet<String>,
     /// What git tracks that is not a regular file - a symlink, a
-    /// submodule: known, so a folder holding one is not empty, never read.
+    /// submodule - and every path whose name no answer could show as it is
+    /// (a newline in it would start a line of the answer): known, so a
+    /// folder holding one is not empty, never listed and never read.
     unread: BTreeSet<String>,
+    /// What the disk knows the top-level folders holding tracked paths by,
+    /// looked at on the first question (`tracks_on_disk`).
+    top_entries: OnceLock<HashSet<on_disk::EntryId>>,
 }
 
 impl Repo {
@@ -73,7 +82,7 @@ impl Repo {
         // inside the root.
         let mut real = RealDirs::new(&root);
         for entry in entries? {
-            if !entry.regular {
+            if !entry.regular || !is_plain(&entry.path) {
                 unread.insert(entry.path);
                 continue;
             }
@@ -94,6 +103,9 @@ impl Repo {
                         *blob = Blob::Changed;
                     }
                 }
+                git::Change::Untracked(path) if !is_plain(&path) => {
+                    unread.insert(path);
+                }
                 git::Change::Untracked(path) => {
                     if real.holds_file(&path) {
                         files.insert(path, Blob::Changed);
@@ -106,6 +118,7 @@ impl Repo {
             files,
             copies: BTreeSet::new(),
             unread,
+            top_entries: OnceLock::new(),
         })
     }
 
@@ -116,6 +129,10 @@ impl Repo {
         let mut unread = BTreeSet::new();
         for (dir, repo) in parts {
             let prefixed = |path: String| format!("{dir}/{path}");
+            if !is_plain(&dir) {
+                unread.extend(repo.files.into_keys().chain(repo.unread).map(prefixed));
+                continue;
+            }
             files.extend(
                 repo.files
                     .into_iter()
@@ -128,6 +145,7 @@ impl Repo {
             files,
             copies: BTreeSet::new(),
             unread,
+            top_entries: OnceLock::new(),
         }
     }
 
@@ -173,6 +191,12 @@ impl Repo {
                 .is_some_and(|path| path.starts_with(&prefix))
     }
 
+    /// Whether git knows a path left out of every list for its name: a
+    /// search that says it saw everything would not have seen that file.
+    pub fn hides_any(&self) -> bool {
+        self.unread.iter().any(|path| !is_plain(path))
+    }
+
     pub fn blob(&self, path: &str) -> Option<&Blob> {
         self.files.get(path)
     }
@@ -183,7 +207,7 @@ impl Repo {
         match self.blob(path) {
             Some(Blob::Indexed(sha)) => Ok(sha.clone()),
             Some(Blob::Changed) => Ok(blob_sha1(&self.read(path)?)),
-            None => bail!("`{path}` is not a file git knows here"),
+            None => bail!("`{}` is not a file git knows here", echoed(path)),
         }
     }
 
@@ -191,10 +215,13 @@ impl Repo {
     /// an ignored secret or a path outside the root is never read.
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {
         if !self.files.contains_key(path) {
-            bail!("`{path}` is not a file git knows here");
+            bail!("`{}` is not a file git knows here", echoed(path));
         }
         if !RealDirs::new(&self.root).holds_file(path) {
-            bail!("`{path}` is not a regular file inside the repository");
+            bail!(
+                "`{}` is not a regular file inside the repository",
+                echoed(path)
+            );
         }
         fs::read(self.root.join(path)).with_context(|| format!("reading `{path}`"))
     }

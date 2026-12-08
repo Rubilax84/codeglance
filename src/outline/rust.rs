@@ -5,7 +5,7 @@
 //! decorators, and it starts at the first of them, as a decorated class
 //! does.
 
-use super::syntax::{clip_decorator, joined, named_children, parse, text};
+use super::nodes::{clip_decorator, joined, named_children, parse, text};
 use super::{Outliner, Symbol, SymbolKind, extension};
 use crate::nesting::Depth;
 use anyhow::Result;

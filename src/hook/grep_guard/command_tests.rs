@@ -299,9 +299,9 @@ fn each_program_reads_its_pattern_in_the_dialect_its_options_say() {
         ("rg -F 'fn a' src", Dialect::Fixed),
         ("rg --fixed-strings 'fn a' src", Dialect::Fixed),
         ("rg -P 'fn a' src", Dialect::Extended),
-        ("ag 'fn a' src", Dialect::Extended),
-        ("ag -Q 'fn a' src", Dialect::Fixed),
-        ("ag --literal 'fn a' src", Dialect::Fixed),
+        ("ag -s 'fn a' src", Dialect::Extended),
+        ("ag -sQ 'fn a' src", Dialect::Fixed),
+        ("ag -s --literal 'fn a' src", Dialect::Fixed),
     ];
     for (command, want) in cases {
         assert_eq!(dialect(command), Some(want), "{command}");
@@ -328,7 +328,7 @@ fn lines_around_each_match_ask_for_the_body_and_none_does_not() {
         "rg -C 5 'fn total' src | head -40",
         "rg --context=5 'fn total'",
         "grep --after-context 9 'fn total' src",
-        "ag --before-context=2 'fn total'",
+        "ag -s --before-context=2 'fn total'",
         "grep -A 0 -B 2 'fn total' src",
     ] {
         assert_eq!(context(asks), Some(true), "{asks}");
@@ -411,4 +411,51 @@ fn a_grep_whose_lines_a_substitution_takes_is_not_read() {
         [],
         "no home to go to"
     );
+}
+
+#[test]
+fn a_match_that_ignores_case_is_not_read_and_one_that_does_not_is() {
+    for command in [
+        "grep -rni 'class Cart' src",
+        "grep -ry 'class Cart' src",
+        "grep --ignore-case 'class Cart' src",
+        "git grep -i 'class Cart'",
+        "rg -i 'class Cart'",
+        "rg -s -i 'class Cart'",
+        "rg -S 'fn total'",
+        "rg --smart-case 'fn total\\S'",
+        "rg -S -e 'class Cart' -e 'fn total'",
+        "ag 'fn total'",
+        "ag -s -S 'fn total'",
+        "ag -i 'class Cart'",
+        "grep -e 'class Cart' -i src",
+    ] {
+        assert_eq!(read(command), None, "{command}");
+    }
+    for command in [
+        "grep -rn 'class Cart' src",
+        "grep -i --no-ignore-case 'class Cart' src",
+        "grep -rns 'fn total' src",
+        "rg 'fn total' src",
+        "rg -i -s 'fn total' src",
+        "rg -S 'class Cart' src",
+        "ag 'class Cart' src",
+        "ag -s 'fn total' src",
+        "ag -i --case-sensitive 'fn total' src",
+    ] {
+        assert!(read(command).is_some(), "{command}");
+    }
+}
+
+#[test]
+fn a_match_of_whole_words_is_told() {
+    let words = |command: &str| {
+        searches(command, Some(Path::new(HOME)))
+            .first()
+            .map(|search| search.whole_words)
+    };
+    assert_eq!(words("grep -rnw 'class Cart' src"), Some(true));
+    assert_eq!(words("rg --word-regexp 'class Cart'"), Some(true));
+    assert_eq!(words("ag -w 'class Cart'"), Some(true));
+    assert_eq!(words("grep -rn 'class Cart' src"), Some(false));
 }

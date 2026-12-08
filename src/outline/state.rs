@@ -3,7 +3,8 @@
 //! limit of its own. Every member is counted once, as one or the other.
 
 use super::Symbol;
-use super::syntax::{CONSTRUCTOR, named_children, text};
+use super::nodes::{named_children, text};
+use super::syntax::CONSTRUCTOR;
 use tree_sitter::Node;
 
 /// The function Angular injects a dependency with: `store = inject(Store)`.
