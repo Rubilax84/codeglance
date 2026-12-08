@@ -158,6 +158,10 @@ The reason the agent reads names each long file and the way in: map_file, or
 ranged Read. Everything else runs as asked: a range over less of the file, a
 short file, another language, a file over 1 MiB, outside git, ignored by it
 or a link out of the repository, any other tool, and input it cannot parse.
+The outline comes first, but the refused call made again right after runs (the
+refusal says so; `read-refused` in the session's folder keeps the call refused
+last, and a third call is refused again); without a sessions folder there is no
+way past it.
 
 It also refuses reading again what the same context already read. After
 a Read, or a Bash call that does nothing but plain `cat` and `sed -n A,Bp`
