@@ -2,7 +2,7 @@
 //! an `impl` of their receiver type (so `Type.Method` resolves them),
 //! structs, interfaces, other type declarations, and top-level const/var.
 
-use super::syntax::{named_children, node_symbol, parse, text};
+use super::nodes::{named_children, node_symbol, parse, text};
 use super::{Outliner, Symbol, SymbolKind, extension};
 use anyhow::Result;
 use tree_sitter::{Language, Node};

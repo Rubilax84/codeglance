@@ -5,7 +5,7 @@
 //! (and a member of an interface is public unless it says `private`).
 //! Other fields are counted in `fields`, not listed, as in TypeScript.
 
-use super::syntax::{decorator_name, joined, named_children, node_symbol, parse, text};
+use super::nodes::{decorator_name, joined, named_children, node_symbol, parse, text};
 use super::{Outliner, Symbol, SymbolKind, extension};
 use crate::nesting::Depth;
 use anyhow::Result;

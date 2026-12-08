@@ -6,6 +6,7 @@ mod java;
 mod languages;
 mod loaded;
 mod markdown;
+mod nodes;
 mod python;
 mod rust;
 mod sfc;

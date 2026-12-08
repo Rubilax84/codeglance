@@ -318,7 +318,7 @@ one, a count or a list of files such as `-c` or `-L`, a pipe to `wc`,
 grep runs. So does a grep of more than 8 paths, and one it cannot answer
 in full: a name defined nowhere
 it outlines, a path outside a repository, one git ignores or not there,
-or a file in a language it does not outline (Python, Swift, Kotlin; SQL for a
+or a file in a language it does not outline (Swift, Kotlin, Ruby; SQL for a
 function or a type) that holds the name - such files that never mention
 it do not count, up to 256 files and 16 MiB of them read. A grep for the bare
 name, every use, is never judged. Each judged grep scans each repository
@@ -518,7 +518,11 @@ document be read whole.
 Languages: TypeScript (`.ts .mts .cts`, `.tsx`), JavaScript
 (`.js .mjs .cjs .jsx`), Rust (`.rs`), Python (`.py .pyi`), Go (`.go`) and Java (`.java`),
 through tree-sitter, the script blocks of Vue (`.vue`), Svelte (`.svelte`)
-and Astro (`.astro`, with its frontmatter), and Markdown. In Java a record is
+and Astro (`.astro`, with its frontmatter), and Markdown. A TypeScript
+`namespace`, `module 'x'` and `declare global` are modules holding what
+they declare; a Python class holds the classes declared in it, and a
+definition under `if`, `try` or `with` is outlined where the statement
+stands. In Java a record is
 a class, an annotation type an interface, a `static final` field a constant
 and `public` is `export`. A script block is read as TypeScript with
 `lang="ts"` (always in Astro), otherwise as JavaScript; a `</script` inside

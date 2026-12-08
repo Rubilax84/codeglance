@@ -13,6 +13,12 @@
   stopped. An outline read back from the cache is taken only when its
   symbols' lines lie inside the file and in order and its names hold no
   control character.
+- **TypeScript namespaces and nested Python classes are outlined.** A
+  `namespace`, `declare namespace`, `module 'x'`, `declare module 'x'` and
+  `declare global` are modules holding what they declare, 32 deep at
+  most. A Python class in a class, and a definition under `if`, `elif`,
+  `else`, `try`, `except`, `finally` or `with`, are outlined. The outliner
+  version is raised, so every cached outline is made again once.
 - **A file whose name git quotes is in the diff.** A changed file named
   with a `"` or a `\` came out of `git diff` between quotes and was left
   out of `review --diff`, `similar --diff`, the pull request review and

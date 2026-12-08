@@ -10,7 +10,7 @@
 //! marked `[Inject]`, in `deps`.
 
 use super::loaded::GrammarOutliner;
-use super::syntax::{joined, named_children, node_symbol, parse, text};
+use super::nodes::{joined, named_children, node_symbol, parse, text};
 use super::{Symbol, SymbolKind};
 use crate::nesting::Depth;
 use anyhow::Result;
