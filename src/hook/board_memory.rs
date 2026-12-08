@@ -54,6 +54,24 @@ impl Memory {
         let _ = fs::remove_file(self.dir.join(name));
     }
 
+    /// The names of the files that start with `prefix`, the oldest written
+    /// first.
+    pub(super) fn names_oldest_first(&self, prefix: &str) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut named: Vec<(std::time::SystemTime, String)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let written = entry.metadata().ok()?.modified().ok()?;
+                name.starts_with(prefix).then_some((written, name))
+            })
+            .collect();
+        named.sort();
+        named.into_iter().map(|(_, name)| name).collect()
+    }
+
     pub(super) fn append(&self, name: &str, lines: &[String]) {
         let mut text = self.read(name).unwrap_or_default();
         for line in lines {

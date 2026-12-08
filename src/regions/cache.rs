@@ -14,7 +14,7 @@ use std::time::Duration;
 
 /// Raised whenever what an entry holds, or how a file is read into one,
 /// changes.
-pub const REGIONS_FOLDER: &str = "regions-v1";
+pub const REGIONS_FOLDER: &str = "regions-v2";
 const ENTRY_EXTENSION: &str = "regions.json";
 
 pub trait RegionCache: Send + Sync {
@@ -24,7 +24,7 @@ pub trait RegionCache: Send + Sync {
     fn put(&self, sha: &str, regions: &Regions);
 }
 
-/// `<root>/.agent-cache/codeglance/regions-v1/<sha[0..2]>/<sha>.regions.json`.
+/// `<root>/.agent-cache/codeglance/regions-v2/<sha[0..2]>/<sha>.regions.json`.
 pub struct DiskRegions {
     store: BlobStore,
 }

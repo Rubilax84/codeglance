@@ -3,11 +3,13 @@
 mod folder;
 pub(crate) mod git;
 mod guard;
+mod lone;
 mod source;
 mod toplevel;
 
 pub use folder::Folder;
 pub use guard::Target;
+pub use lone::LoneFile;
 pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 
 use crate::hash::blob_sha1;

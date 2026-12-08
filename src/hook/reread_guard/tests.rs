@@ -221,9 +221,10 @@ fn the_refused_call_made_again_runs_once() {
         "another"
     );
     assert!(
-        session.pre("Read", read_of(&file, 1, 2)).is_some(),
-        "only the last refused call runs again"
+        session.pre("Read", read_of(&file, 1, 2)).is_none(),
+        "each refused call runs again, one refused after it too"
     );
+    assert!(session.pre("Read", read_of(&file, 3, 2)).is_none());
 }
 
 #[test]

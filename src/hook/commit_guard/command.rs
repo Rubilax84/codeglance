@@ -1,9 +1,13 @@
-//! The commits a Bash command line makes, read without running anything:
-//! each `git ... commit` of the line (`git -C dir commit`, after `cd`s and
+//! The commits a Bash command line makes, read without running anything
+//! (a `--pathspec-from-file` aside, read as a list of paths): each
+//! `git ... commit` of the line (`git -C dir commit`, after `cd`s and
 //! `&&`), where it runs, and what it takes: the staged changes, the
-//! tracked files' changes too (`-a`), the paths it names, and what a
-//! `git add` before it in the line stages first.
+//! tracked files' changes too (`-a`), the paths it names (with the staged
+//! changes too under `-i`), and what a `git add` before it in the line
+//! stages first, new files included.
 
+use super::commit::Commit;
+use super::pathspec;
 use crate::shell::{self, Scope};
 use std::path::{Path, PathBuf};
 
@@ -31,58 +35,31 @@ const COMMIT_VALUED: &[&str] = &[
     "--squash",
     "--cleanup",
     "--trailer",
-    "--pathspec-from-file",
 ];
 const COMMIT_ALL: &[&str] = &["--all"];
-/// `git add`'s options that stage every tracked file's changes.
-const ADD_ALL: &[&str] = &["-A", "--all", "-u", "--update"];
-const ADD_VALUED: &[&str] = &["--pathspec-from-file"];
+/// `git commit -i`: the paths it names with the staged changes.
+const COMMIT_INCLUDE: &[&str] = &["--include"];
+const ALL_FLAG: char = 'a';
+const INCLUDE_FLAG: char = 'i';
+/// `git add`'s options that stage every tracked file's changes, and those
+/// that stage every file's, new ones too.
+const ADD_TRACKED: &[&str] = &["-u", "--update"];
+const ADD_EVERY: &[&str] = &["-A", "--all"];
 /// Short options whose value is the rest of the cluster or the next word,
 /// and those whose value, if any, is only the rest of the cluster.
 const SHORT_VALUED: &[char] = &['m', 'F', 'C', 'c', 't'];
 const SHORT_ATTACHED: &[char] = &['u', 'S'];
 const END_OF_OPTIONS: &str = "--";
 
-/// What one diff of a commit is: the working tree's against the last
-/// commit, of `paths` when it names any, or the staged changes.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Take {
-    Staged,
-    Worktree(Vec<String>),
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct Commit {
-    /// Where git runs it, absolute when the line starts at an absolute
-    /// directory.
-    pub dir: PathBuf,
-    /// `-a`, or a `git add -A` before it: every tracked file's changes.
-    pub all: bool,
-    /// The paths it commits as they are in the working tree (absolute).
-    pub paths: Vec<String>,
-    /// The paths a `git add` before it stages (absolute).
-    pub added: Vec<String>,
-}
-
-impl Commit {
-    /// The diffs that together hold all it takes.
-    pub fn takes(&self) -> Vec<Take> {
-        if self.all {
-            return vec![Take::Worktree(Vec::new())];
-        }
-        if !self.paths.is_empty() {
-            return vec![Take::Worktree(self.paths.clone())];
-        }
-        match self.added.is_empty() {
-            true => vec![Take::Staged],
-            false => vec![Take::Staged, Take::Worktree(self.added.clone())],
-        }
-    }
-}
-
-/// One git command of the line that matters to a commit.
+/// One git command of the line that matters to a commit: a `git add`
+/// stages the tracked files' changes (`-u`), every file's (`-A`) or those
+/// of its paths.
 enum Step {
-    Add { all: bool, paths: Vec<String> },
+    Add {
+        tracked: bool,
+        every: bool,
+        paths: Vec<String>,
+    },
     Commit(Commit),
 }
 
@@ -90,20 +67,26 @@ enum Step {
 /// none for a line that makes none, or one whose `cd` cannot be followed.
 pub fn commits(command: &str, cwd: &Path, home: Option<&Path>) -> Vec<Commit> {
     let segments = shell::segments(&shell::without_error_redirections(command));
-    let mut staged = (false, Vec::new());
+    let mut staged = (false, false, Vec::new());
     let mut commits = Vec::new();
     for (at, dir) in shell::located(&segments, home) {
         if segments[at].scope == Scope::Captured {
             continue;
         }
         match step(&shell::words(&segments[at].text), cwd.join(dir)) {
-            Some(Step::Add { all, paths }) => {
-                staged.0 |= all;
-                staged.1.extend(paths);
+            Some(Step::Add {
+                tracked,
+                every,
+                paths,
+            }) => {
+                staged.0 |= tracked;
+                staged.1 |= every;
+                staged.2.extend(paths);
             }
             Some(Step::Commit(mut commit)) => {
-                let (all, added) = std::mem::take(&mut staged);
-                commit.all |= all;
+                let (tracked, every, added) = std::mem::take(&mut staged);
+                commit.all |= tracked;
+                commit.added_every = every;
                 commit.added = added;
                 commits.push(commit);
             }
@@ -141,51 +124,73 @@ fn step(words: &[String], mut dir: PathBuf) -> Option<Step> {
 fn commit(args: &[&String], dir: PathBuf) -> Commit {
     let mut commit = Commit {
         all: false,
+        include: false,
         paths: Vec::new(),
         added: Vec::new(),
+        added_every: false,
+        unknown: false,
         dir,
     };
+    let mut list = pathspec::List::default();
     let mut args = args.iter();
     while let Some(word) = args.next() {
+        if list.reads(word, &mut args) {
+            continue;
+        }
         match word.as_str() {
             END_OF_OPTIONS => commit
                 .paths
                 .extend(args.by_ref().map(|path| absolute(&commit.dir, path))),
             all if COMMIT_ALL.contains(&all) => commit.all = true,
+            include if COMMIT_INCLUDE.contains(&include) => commit.include = true,
             valued if COMMIT_VALUED.contains(&valued) => {
                 args.next();
             }
             long if long.starts_with("--") => {}
             short if short.starts_with('-') && short.len() > 1 => {
-                let (all, takes_next) = cluster(&short[1..]);
-                commit.all |= all;
-                if takes_next {
+                let flags = cluster(&short[1..]);
+                commit.all |= flags.contains(&ALL_FLAG);
+                commit.include |= flags.contains(&INCLUDE_FLAG);
+                if flags.takes_next {
                     args.next();
                 }
             }
             path => commit.paths.push(absolute(&commit.dir, path)),
         }
     }
+    match list.paths(&commit.dir) {
+        Some(paths) => {
+            let paths = paths.iter().map(|path| absolute(&commit.dir, path));
+            commit.paths.extend(paths.collect::<Vec<_>>());
+        }
+        None => commit.unknown = true,
+    }
     commit
 }
 
 fn add(args: &[&String], dir: &Path) -> Step {
-    let mut all = false;
+    let (mut tracked, mut every) = (false, false);
     let mut paths = Vec::new();
+    let mut list = pathspec::List::default();
     let mut args = args.iter();
     while let Some(word) = args.next() {
+        if list.reads(word, &mut args) {
+            continue;
+        }
         match word.as_str() {
             END_OF_OPTIONS => paths.extend(args.by_ref().map(|path| absolute(dir, path))),
-            every if ADD_ALL.contains(&every) => all = true,
-            valued if ADD_VALUED.contains(&valued) => {
-                args.next();
-            }
+            option if ADD_TRACKED.contains(&option) => tracked = true,
+            option if ADD_EVERY.contains(&option) => every = true,
             option if option.starts_with('-') => {}
             path => paths.push(absolute(dir, path)),
         }
     }
+    // A list it cannot read stages what nobody can say: nothing is counted.
+    let listed = list.paths(dir).unwrap_or_default();
+    paths.extend(listed.iter().map(|path| absolute(dir, path)));
     Step::Add {
-        all: all && paths.is_empty(),
+        tracked: tracked && paths.is_empty(),
+        every: every && paths.is_empty(),
         paths,
     }
 }
@@ -194,25 +199,40 @@ fn absolute(dir: &Path, path: &str) -> String {
     dir.join(path).to_string_lossy().into_owned()
 }
 
-/// What a cluster of short options (`am`, `a`, `mfix`) says: whether it
-/// holds `-a` before any value, and whether its value is the next word.
-fn cluster(flags: &str) -> (bool, bool) {
-    let mut all = false;
-    for (at, flag) in flags.char_indices() {
-        if flag == 'a' {
-            all = true;
-        } else if SHORT_VALUED.contains(&flag) {
-            return (all, at + flag.len_utf8() == flags.len());
-        } else if SHORT_ATTACHED.contains(&flag) {
-            return (all, false);
-        }
+/// What a cluster of short options (`am`, `ia`, `mfix`) says: the flags
+/// before any value, and whether its value is the next word.
+struct Cluster {
+    flags: Vec<char>,
+    takes_next: bool,
+}
+
+impl Cluster {
+    fn contains(&self, flag: &char) -> bool {
+        self.flags.contains(flag)
     }
-    (all, false)
+}
+
+fn cluster(given: &str) -> Cluster {
+    let mut flags = Vec::new();
+    for (at, flag) in given.char_indices() {
+        if SHORT_VALUED.contains(&flag) {
+            let takes_next = at + flag.len_utf8() == given.len();
+            return Cluster { flags, takes_next };
+        } else if SHORT_ATTACHED.contains(&flag) {
+            break;
+        }
+        flags.push(flag);
+    }
+    Cluster {
+        flags,
+        takes_next: false,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hook::commit_guard::commit::Take;
 
     fn read(command: &str) -> Vec<Commit> {
         commits(command, Path::new("/repo"), Some(Path::new("/home/me")))
@@ -222,8 +242,11 @@ mod tests {
         Commit {
             dir: PathBuf::from(dir),
             all: false,
+            include: false,
             paths: Vec::new(),
             added: Vec::new(),
+            added_every: false,
+            unknown: false,
         }
     }
 
@@ -261,15 +284,37 @@ mod tests {
         assert_eq!(
             read("git add -A && git commit -m x"),
             [Commit {
-                all: true,
+                added_every: true,
                 ..one("/repo")
             }]
         );
         assert_eq!(
-            read("git add -u sub && git commit -m x")[0].added,
-            strings(&["/repo/sub"]),
-            "-u of a path stages that path"
+            read("git add -A && git commit -m x")[0].takes(),
+            [Take::Worktree(Vec::new()), Take::Untracked],
+            "-A stages new files too"
         );
+        assert_eq!(
+            read("git add -u && git commit -m x")[0].takes(),
+            [Take::Worktree(Vec::new())],
+            "-u only the tracked ones"
+        );
+        assert_eq!(
+            read("git add new.ts && git commit -am x")[0].takes(),
+            [
+                Take::Worktree(Vec::new()),
+                Take::Worktree(strings(&["/repo/new.ts"]))
+            ]
+        );
+        for of_a_path in [
+            "git add -u sub && git commit -m x",
+            "git add -A sub && git commit",
+        ] {
+            assert_eq!(
+                read(of_a_path)[0].takes(),
+                [Take::Staged, Take::Worktree(strings(&["/repo/sub"]))],
+                "{of_a_path} stages that path"
+            );
+        }
         assert_eq!(
             read("git add a.ts && git commit -m x")[0].takes(),
             [Take::Staged, Take::Worktree(strings(&["/repo/a.ts"]))]
@@ -297,12 +342,67 @@ mod tests {
             assert_eq!(read(staged), [one("/repo")], "{staged}");
             assert_eq!(read(staged)[0].takes(), [Take::Staged], "{staged}");
         }
-        let named = &read("git commit -m x src/a.ts -- b.ts -c")[0];
+        let named = &read("git add x.ts && git commit -m x src/a.ts -- b.ts -c")[0];
         assert_eq!(
             named.paths,
             strings(&["/repo/src/a.ts", "/repo/b.ts", "/repo/-c"])
         );
         assert_eq!(named.takes(), [Take::Worktree(named.paths.clone())]);
+    }
+
+    #[test]
+    fn with_include_the_named_paths_are_taken_with_the_staged_changes() {
+        for include in [
+            "git commit -i a.ts -m x",
+            "git commit --include -m x a.ts",
+            "git commit -im x a.ts",
+            "git commit -qi a.ts",
+        ] {
+            let commit = &read(include)[0];
+            assert!(commit.include, "{include}");
+            assert_eq!(
+                commit.takes(),
+                [Take::Staged, Take::Worktree(strings(&["/repo/a.ts"]))],
+                "{include}"
+            );
+        }
+        assert_eq!(
+            read("git add b.ts && git commit -i a.ts")[0].takes(),
+            [
+                Take::Staged,
+                Take::Worktree(strings(&["/repo/a.ts"])),
+                Take::Worktree(strings(&["/repo/b.ts"]))
+            ]
+        );
+        assert!(!read("git commit -m i a.ts")[0].include, "a message");
+    }
+
+    #[test]
+    fn a_pathspec_file_names_the_paths_and_one_it_cannot_read_takes_nothing_known() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("list"), "a.ts\nsrc/b.ts\n").unwrap();
+        let at = |command: &str| commits(command, dir.path(), None);
+        let root = dir.path().to_string_lossy();
+        let listed = strings(&[&format!("{root}/a.ts"), &format!("{root}/src/b.ts")]);
+        let commit = &at("git commit --pathspec-from-file list -m x")[0];
+        assert_eq!(commit.takes(), [Take::Worktree(listed.clone())]);
+        let commit = &at("git commit -i --pathspec-from-file=list -m x")[0];
+        assert_eq!(
+            commit.takes(),
+            [Take::Staged, Take::Worktree(listed.clone())]
+        );
+        let commit = &at("git add --pathspec-from-file list && git commit -m x")[0];
+        assert_eq!(commit.added, listed);
+        for unknown in [
+            "git commit --pathspec-from-file - -m x",
+            "git commit --pathspec-from-file missing -m x",
+        ] {
+            let commit = &at(unknown)[0];
+            assert!(commit.unknown, "{unknown}");
+            assert_eq!(commit.takes(), [], "{unknown}");
+        }
+        let commit = &at("git add --pathspec-from-file - && git commit -m x")[0];
+        assert_eq!(commit.takes(), [Take::Staged], "an add of a list unknown");
     }
 
     #[test]

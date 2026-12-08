@@ -19,11 +19,12 @@ pub struct Item<'a> {
 
 impl<'a> Item<'a> {
     /// `name` as the board keeps it: `path#Symbol` is a symbol when the
-    /// path has no blank and the symbol is one a claim may name; anything
-    /// else (`task #12`) is a name as given.
+    /// text before the last `#` names a file and the text after it is a
+    /// symbol a claim may name; anything else (`task #12`,
+    /// `src/C#/Program.cs`, `docs/notes#v2.md`) is a name as given.
     pub fn of(name: &'a str) -> Item<'a> {
-        match name.split_once(SYMBOL_MARK) {
-            Some((path, symbol)) if is_path(path) && is_symbol(symbol) => Item {
+        match file_and_symbol(name) {
+            Some((path, symbol)) if is_symbol(symbol) => Item {
                 path,
                 symbol: Some(symbol),
             },
@@ -64,11 +65,12 @@ pub fn released_by(named: &[String], claimed: &str) -> bool {
     named.iter().any(|item| Item::of(item).releases(&claimed))
 }
 
-/// `name` split as a claim may give it: the path and, after `#`, a symbol
-/// checked; refused when it names a symbol a claim may not name.
+/// `name` split as a claim may give it: the file and, after the last `#`,
+/// a symbol checked; refused when it names a symbol a claim may not name.
+/// Text after the `#` that goes on into folders is a path (`src/C#/a.cs`).
 pub fn split(name: &str) -> Result<(&str, Option<&str>)> {
-    match name.split_once(SYMBOL_MARK) {
-        Some((path, symbol)) if is_path(path) => {
+    match file_and_symbol(name) {
+        Some((path, symbol)) if !symbol.contains('/') => {
             if !is_symbol(symbol) {
                 bail!(
                     "{name}: a symbol after `{SYMBOL_MARK}` is letters, digits and `_ . : $`, \
@@ -81,8 +83,16 @@ pub fn split(name: &str) -> Result<(&str, Option<&str>)> {
     }
 }
 
-fn is_path(path: &str) -> bool {
-    !path.is_empty() && !path.chars().any(char::is_whitespace)
+/// `name` cut at its last `#`, when the text before it names a file: no
+/// blank in it, and its last part has an extension.
+fn file_and_symbol(name: &str) -> Option<(&str, &str)> {
+    let (path, symbol) = name.rsplit_once(SYMBOL_MARK)?;
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let extension = file.rsplit_once('.').map(|(_, extension)| extension);
+    let is_file = !path.chars().any(char::is_whitespace)
+        && extension
+            .is_some_and(|ext| !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric()));
+    is_file.then_some((path, symbol))
 }
 
 fn is_symbol(symbol: &str) -> bool {
@@ -117,7 +127,18 @@ mod tests {
             Item::of("src/lib.rs#Parser::parse").symbol,
             Some("Parser::parse")
         );
-        for whole in ["src/a.ts", "task #12", "#12", "a.rs#", "a.rs#x y"] {
+        for whole in [
+            "src/a.ts",
+            "task #12",
+            "#12",
+            "a.rs#",
+            "a.rs#x y",
+            "src/C#/Program.cs",
+            "docs/notes#v2.md",
+            "Makefile#all",
+            "v2.#draft",
+            "docs/a.md#old/x.md",
+        ] {
             assert_eq!(
                 Item::of(whole),
                 Item {
@@ -140,7 +161,21 @@ mod tests {
             ("task #12 in parser", None)
         );
         assert_eq!(split("#12").unwrap(), ("#12", None));
-        for bad in ["a.ts#", "a.ts#Cart total", "a.ts#Cart/total", "a.ts#a#b"] {
+        for path in [
+            "src/C#/Program.cs",
+            "docs/notes#v2.md",
+            "docs/a.md#old/x.md",
+            "a.ts#a#b",
+            "a b.ts#x",
+        ] {
+            assert_eq!(split(path).unwrap(), (path, None), "{path}");
+        }
+        assert_eq!(
+            split("src/C#/Cart.cs#Cart.Total").unwrap(),
+            ("src/C#/Cart.cs", Some("Cart.Total")),
+            "the symbol follows the last `#`"
+        );
+        for bad in ["a.ts#", "a.ts#Cart total", "a.ts#Cart-total"] {
             assert!(split(bad).is_err(), "{bad}");
         }
         let longest = format!("a.ts#{}", "x".repeat(SYMBOL_CHARS));

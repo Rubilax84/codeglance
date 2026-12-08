@@ -41,6 +41,10 @@ const BINDINGS: &[(&str, &str)] = &[
     ("for_expression", "pattern"),
     ("range_clause", "left"),
 ];
+/// Rust's refutable patterns, `if let [first, rest @ ..] = v` and a match
+/// arm's: a name in them is a binding only when spelled as one, in lower
+/// case, as `None` and `MAX` name a variant and a constant there.
+const REFUTABLE: &[(&str, &str)] = &[("let_condition", "pattern"), ("match_arm", "pattern")];
 /// Kinds whose children are each a parameter, a name or a pattern.
 const PARAMETER_LISTS: &[&str] = &[
     "formal_parameters",
@@ -70,10 +74,11 @@ const PATTERNS: &[&str] = &[
     "identifier_pattern",
     "or_pattern",
     "captured_pattern",
+    "match_pattern",
     "expression_list",
 ];
 /// Fields inside a pattern that name a type or a member, not a binding.
-const NOT_BOUND_FIELDS: &[&str] = &["type", "key", "right"];
+const NOT_BOUND_FIELDS: &[&str] = &["type", "key", "right", "condition"];
 /// The identifier kinds a binding is spelled with.
 const BOUND_KINDS: &[&str] = &["identifier", "shorthand_property_identifier_pattern"];
 
@@ -86,13 +91,21 @@ pub fn key(node: Node) -> Option<Range<usize>> {
         .then(|| name.byte_range())
 }
 
-/// The ranges of the names `node` binds, added to `into`.
-pub fn bindings(node: Node, into: &mut Vec<Range<usize>>) {
+/// The ranges of the names `node` of `source` binds, added to `into`.
+pub fn bindings(node: Node, source: &[u8], into: &mut Vec<Range<usize>>) {
     let kind = node.kind();
     if let Some((_, field)) = BINDINGS.iter().find(|(k, _)| *k == kind)
         && let Some(target) = node.child_by_field_name(field)
     {
         bound(target, into);
+    }
+    if let Some((_, field)) = REFUTABLE.iter().find(|(k, _)| *k == kind)
+        && let Some(target) = node.child_by_field_name(field)
+    {
+        let mut names = Vec::new();
+        bound(target, &mut names);
+        let lower = |name: &Range<usize>| !source[name.start].is_ascii_uppercase();
+        into.extend(names.into_iter().filter(lower));
     }
     if PARAMETER_LISTS.contains(&kind) {
         let mut cursor = node.walk();
@@ -168,6 +181,22 @@ mod tests {
         );
         assert_eq!(keys, ["a", "a"]);
         assert_eq!(bound, ["c", "i", "j", "k", "p", "q", "s", "x", "y"]);
+        let (_, bound) = names(
+            "a.rs",
+            "fn f(v: &[u8]) {\n    if let [first, rest @ ..] = v {}\n    while let Some(n) = it.next() {}\n    \
+             match v { [only] => {}, [x, .., ref y] if ready => {}, None | Some(EMPTY) => {}, z => {} }\n}\n",
+        );
+        assert_eq!(
+            bound,
+            ["first", "n", "only", "rest", "v", "x", "y", "z"],
+            "never a guard, a variant or a constant"
+        );
+        let (_, bound) = names(
+            "a.rs",
+            "fn f(v: &[u8]) {\n    let [a, b] = pair;\n    let [head, tail @ ..] = v else { return };\n    \
+             let [.., ref last, mut end] = v;\n}\n",
+        );
+        assert_eq!(bound, ["a", "b", "end", "head", "last", "tail", "v"]);
         let (keys, bound) = names(
             "a.py",
             "name = 1\nobj.attr = 2\ndef f(a, b: int, c=3, *, d: int = 4):\n    \

@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 
 pub const READ_TOOL: &str = "Read";
 const CAT: &str = "cat";
-const CD: &str = "cd";
 const SED: &str = "sed";
 const SED_QUIET: &str = "-n";
 const SED_PRINT: char = 'p';
@@ -40,9 +39,14 @@ impl FileRead {
 
     /// The last line it takes of a file of `lines`.
     pub fn last(&self, lines: usize) -> usize {
+        self.last_asked().unwrap_or(lines).min(lines)
+    }
+
+    /// The last line its range asks for; none to the end. An offset and a
+    /// limit past what a line number holds stop at the last one.
+    pub fn last_asked(&self) -> Option<usize> {
         self.count
-            .map_or(lines, |count| (self.first + count).saturating_sub(1))
-            .min(lines)
+            .map(|count| self.first.saturating_add(count).saturating_sub(1))
     }
 
     /// How many lines it takes of a file of `lines`.
@@ -92,9 +96,10 @@ pub fn only_file_reads(event: &Value) -> Option<Vec<FileRead>> {
             let segments = shell::segments(event["tool_input"]["command"].as_str()?);
             let found = segment_reads(&segments, home().as_deref(), cwd);
             let reading = |at: usize| found.iter().any(|(read_at, _)| *read_at == at);
-            let only = segments.iter().enumerate().all(|(at, segment)| {
-                reading(at) || shell::words(&segment.text).first().map(String::as_str) == Some(CD)
-            });
+            let only = segments
+                .iter()
+                .enumerate()
+                .all(|(at, segment)| reading(at) || shell::is_cd(segment));
             only.then_some(())?;
             resolved(
                 found.into_iter().flat_map(|(_, reads)| reads).collect(),

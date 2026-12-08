@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 const GIT: &str = "git";
 const GH: &str = "gh";
 const NO_PAGER: &str = "--no-pager";
-const CD: &str = "cd";
 /// The option that names the repository of a pull request.
 const REPO_OPTIONS: &[&str] = &["-R", "--repo"];
 
@@ -160,7 +159,7 @@ fn blank(segment: &Segment) -> bool {
 }
 
 fn changes_directory(segment: &Segment) -> bool {
-    shell::words(&segment.text).first().map(String::as_str) == Some(CD)
+    shell::is_cd(segment)
 }
 
 /// Whether the segment's output goes to the screen as it is: no pipe takes

@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn a_different_read_is_still_refused_and_takes_the_way_past_of_the_last() {
+    fn reads_refused_together_each_keep_their_own_way_past() {
         let (_dir, file) = temp_repo_with("src/long.ts", &no_symbols());
         let sessions = tempfile::tempdir().unwrap();
         let guard = ReadGuard::standard().with_sessions(sessions.path().to_path_buf());
@@ -339,11 +339,9 @@ mod tests {
         other["tool_input"]["limit"] = json!(500);
         assert!(guard.refusal(&event).is_some());
         assert!(guard.refusal(&other).is_some());
-        assert!(
-            guard.refusal(&event).is_some(),
-            "only the last is remembered"
-        );
-        assert_eq!(guard.refusal(&event), None);
+        assert_eq!(guard.refusal(&event), None, "one refused before another");
+        assert_eq!(guard.refusal(&other), None);
+        assert!(guard.refusal(&event).is_some(), "the way past is used up");
     }
 
     #[test]
