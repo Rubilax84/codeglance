@@ -30,7 +30,7 @@ impl SourceRead {
         if std::fs::metadata(&file).ok()?.len() > MAX_PARSE_BYTES as u64 {
             return None;
         }
-        let root = file.ancestors().find(|dir| dir.join(".git").exists())?;
+        let root = repository_of(&file)?;
         let lines = count_lines(&std::fs::read(&file).ok()?);
         Some(SourceRead {
             relative: file.strip_prefix(root).ok()?.to_str()?.to_owned(),
@@ -56,7 +56,14 @@ impl SourceRead {
     }
 }
 
-fn git_ignores(root: &Path, relative: &str) -> bool {
+/// The top level of the repository `file` is in: the nearest folder above
+/// it with a `.git`.
+pub fn repository_of(file: &Path) -> Option<&Path> {
+    file.ancestors().find(|dir| dir.join(".git").exists())
+}
+
+/// Whether git ignores `relative`, a path from the top level `root`.
+pub fn git_ignores(root: &Path, relative: &str) -> bool {
     crate::repo::git::command(root)
         .args(["check-ignore", "-q", "--", relative])
         .stdout(Stdio::null())

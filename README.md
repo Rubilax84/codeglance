@@ -164,6 +164,21 @@ ranged Read. Everything else runs as asked: a range over less of the file, a
 short file, another language, a file over 1 MiB, outside git, ignored by it
 or a link out of the repository, any other tool, and input it cannot parse.
 
+It also refuses reading again what the same context already read. After
+a Read, or a Bash call that does nothing but plain `cat` and `sed -n A,Bp`
+reads (and `cd`s), shown whole, the `PostToolUse` hook keeps each file of a
+repository it read: the path, the lines, the file's size and modification
+time, never its text. A later read of lines wholly inside one kept read,
+of a file whose size and modification time are the same, is refused with
+the earlier read named. The same call made again right after runs, so an
+output that was lost or cut short never blocks an agent. Each subagent has
+its reads apart from the session's (by the `agent_id` of its events), a
+compaction or `/clear` forgets them, and only the last 200 are kept. An
+output too long to show (persisted to a file), failed (anything on stderr)
+or interrupted is not kept, nor are the lines past where a Read stopped
+short. A call that does anything else, a file outside git or ignored by
+it, and a range only partly read before run as asked.
+
 It also answers a grep in Bash that looks for where a name is defined:
 `grep -rn "class OrdersService" apps libs`, `rg 'fn\s+total(' src`,
 `cd api && git grep -n "export const LIMIT"`. When the name is defined in
@@ -902,7 +917,11 @@ so every path goes through one guard:
   there is a compaction's summary, 0600, from the `PostCompact` hook until
   the next prompt or tool call takes and deletes it. The other is
   `neighbours-told`: the short names of other sessions and the paths of
-  files this one was told they edited, so it is told once.
+  files this one was told they edited, so it is told once. And
+  `reread-records` (with `reread-refused`, the call refused last), 0600,
+  per session and per subagent (`<session>-agent-<id>`): the paths, line
+  ranges, sizes and modification times of the last 200 reads, no text,
+  removed at a compaction or `/clear`.
 - The board of a repository is kept in
   `~/.cache/codeglance/board/<the first 16 hex of the sha1 of its path>/`,
   0700 with its files 0600: `board.jsonl`, the entries (who, when, the note
