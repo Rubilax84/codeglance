@@ -23,8 +23,8 @@ pub const OTHER_CODE_READ_BYTES: u64 = 16 << 20;
 /// What the tools know of the definitions of a name in some files.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exact {
-    /// As find_symbol lists them.
-    Found(String),
+    /// As find_symbol lists them, and how many there are in all.
+    Found { lines: String, total: usize },
     /// None is there.
     Nowhere,
     /// Source the tools do not outline may hold one: only a grep can say.
@@ -125,7 +125,10 @@ impl Tools {
             return Ok(Exact::Nowhere);
         }
         let (kept, total) = find::rank(name, exact);
-        Ok(Exact::Found(render::definitions(name, &kept, total)))
+        Ok(Exact::Found {
+            lines: render::definitions(name, &kept, total),
+            total,
+        })
     }
 
     /// The source of the definitions named exactly `name`, or `Class.method`;
@@ -143,13 +146,15 @@ impl Tools {
             let (kept, total) = find::rank(wanted.name, others);
             return Ok(render::no_exact(asked, wanted.name, &kept, total));
         }
-        let (exact, total) = find::rank(wanted.name, exact);
+        let (mut exact, total) = find::rank(wanted.name, exact);
+        let hidden = exact.split_off(READ_MAX.min(exact.len()));
         let mut bodies = Vec::new();
-        for definition in exact.into_iter().take(READ_MAX) {
+        for definition in exact {
             let source = repo.read(&definition.path)?;
             bodies.push(Body::cut(definition, &source));
         }
-        Ok(render::bodies(&bodies, total))
+        let left = total - bodies.len();
+        Ok(render::bodies(&bodies, &hidden, left))
     }
 
     /// Whether one of `paths` is source in a language the tools do not

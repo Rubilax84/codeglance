@@ -61,7 +61,7 @@ enum Command {
     /// The source of a definition: its name, or Class.method.
     Read {
         name: String,
-        /// A project, alias or directory to search in.
+        /// A project, alias, directory or file to search in.
         #[arg(long = "in", value_name = "TARGET")]
         target: Option<String>,
     },

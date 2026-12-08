@@ -53,7 +53,7 @@ pub struct FindSymbolArgs {
 pub struct ReadSymbolArgs {
     /// The exact name, or `Class.method` for the method of one class.
     pub name: String,
-    /// Optional: a project name, alias or directory to search in instead of the whole repository.
+    /// Optional: a project name, alias, directory or file to search in instead of the whole repository.
     pub target: Option<String>,
     #[serde(flatten)]
     pub at: Elsewhere,

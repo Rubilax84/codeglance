@@ -1,5 +1,6 @@
 mod support;
 
+use codeglance::body::READ_MAX;
 use codeglance::hook::{
     LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, RESEND_LIMIT, TOGETHER_LINES,
 };
@@ -633,6 +634,49 @@ fn a_grep_for_where_a_name_is_defined_is_answered_with_the_definition() {
 }
 
 #[test]
+fn a_grep_of_one_file_is_answered_with_the_read_of_that_file() {
+    let repo = shop();
+    let reason = refused(&bash(
+        repo.root(),
+        "grep -n 'class Cart' libs/cart/src/cart.ts",
+    ))
+    .expect("refused with the answer");
+    assert!(
+        reason.contains("(`codeglance read Cart --in libs/cart/src/cart.ts`)"),
+        "{reason}"
+    );
+}
+
+/// `n` Rust files, each with a `mod tests`.
+fn tested_files(n: usize) -> TempRepo {
+    let repo = TempRepo::new();
+    for at in 0..n {
+        repo.write(
+            &format!("src/f{at}.rs"),
+            "pub fn f() {}\n\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n",
+        );
+    }
+    repo.commit();
+    repo
+}
+
+#[test]
+fn a_grep_of_one_file_for_a_name_many_files_define_runs() {
+    let many = tested_files(READ_MAX + 1);
+    let grep = r#"grep -n "mod tests" -A12 src/f0.rs"#;
+    assert_eq!(refused(&bash(many.root(), grep)), None, "in many files");
+    let reason = refused(&bash(many.root(), r#"grep -rn "mod tests" src"#))
+        .expect("a folder is still answered");
+    assert!(reason.contains("(`codeglance read tests`)"), "{reason}");
+    let few = tested_files(READ_MAX);
+    let reason = refused(&bash(few.root(), grep)).expect("in no more files than read shows");
+    assert!(
+        reason.contains("(`codeglance read tests --in src/f0.rs`)"),
+        "{reason}"
+    );
+}
+
+#[test]
 fn a_grep_the_guard_cannot_answer_in_full_runs() {
     let repo = shop();
     let outside = tempfile::tempdir().unwrap();
@@ -1010,7 +1054,7 @@ fn a_grep_among_other_commands_is_answered_and_the_rest_asked_again() {
         reason,
         "codeglance knows where `Cart` is defined under libs/cart/src/cart.ts, which this grep looks for:\n\
          libs/cart/src/cart.ts:1  class  Cart\n\
-         Run the command again with `codeglance read Cart` in place of this grep: it prints the source, \
+         Run the command again with `codeglance read Cart --in libs/cart/src/cart.ts` in place of this grep: it prints the source, \
          and the rest of the command runs as you wrote it. For every place it is used, grep the name alone."
     );
     let reason = refused(&bash(
