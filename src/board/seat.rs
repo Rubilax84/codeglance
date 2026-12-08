@@ -6,6 +6,7 @@
 
 use super::entry::{Entry, claimed};
 use super::presence::{MarkGuard, alive};
+use super::recall::envai_on_path;
 use super::store::Board;
 use super::view::{
     MICROS_PER_MINUTE, claims_of, latest, look_since, newest, news, open_claims, render, shown,
@@ -107,6 +108,7 @@ impl Seat {
         let entries = self.board.entries();
         let marks: Vec<_> = self
             .board
+            .marks()
             .present()
             .into_iter()
             .filter(|mark| Some(mark.pid) != self.pid)
@@ -121,13 +123,20 @@ impl Seat {
             &claims,
             latest(&fresh, NEWS_SHOWN),
             now,
+            envai_on_path(),
         )
+    }
+
+    /// The session of the agent this seat serves, when the agent's hook
+    /// named it on the server's mark; a seat no process holds has none.
+    fn session(&self) -> Option<String> {
+        self.board.marks().session_of(self.pid?)
     }
 
     pub fn note(&self, text: &str, now: u64) -> Result<String> {
         let name = self.name();
-        self.board
-            .append(&Entry::note(&name, text, now)?, &self.root)?;
+        let note = Entry::note(&name, text, now)?.with_session(self.session().as_deref());
+        self.board.append(&note, &self.root)?;
         Ok(format!(
             "{}\nNoted: every agent at this board sees it at its next look.",
             you_are(&name)
@@ -155,7 +164,8 @@ impl Seat {
                 held.push(format!("{file} is claimed by {} too", shown(&claim.by)));
             }
         }
-        let entry = Entry::claim(&name, files.clone(), why, now, until, self.pid)?;
+        let entry = Entry::claim(&name, files.clone(), why, now, until, self.pid)?
+            .with_session(self.session().as_deref());
         self.board.append(&entry, &self.root)?;
         let mut answer = format!(
             "{}\nClaimed {} for {minutes} min; it ends sooner if you release it{}.",
@@ -179,8 +189,9 @@ impl Seat {
     pub fn release(&self, given: &[String], now: u64) -> Result<String> {
         let name = self.name();
         let files = claimed(&self.root, given)?;
-        self.board
-            .append(&Entry::release(&name, files.clone(), now), &self.root)?;
+        let release =
+            Entry::release(&name, files.clone(), now).with_session(self.session().as_deref());
+        self.board.append(&release, &self.root)?;
         let what = match files.is_empty() {
             true => "all your claims".to_owned(),
             false => files.join(", "),

@@ -3,11 +3,11 @@
 //! subagents through one codeglance server, which takes the word and
 //! answers from that subagent's own seat.
 
-use super::board_memory::{AGENT_ID, Memory};
+use super::board_memory::{AGENT_ID, board_of};
 use super::board_tool::is_board_tool;
-use crate::board::{Board, Callers};
+use crate::board::Callers;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const TOOL_USE_ID: &str = "tool_use_id";
 
@@ -33,10 +33,7 @@ impl BoardCaller {
         is_board_tool(event["tool_name"].as_str()?).then_some(())?;
         let agent = event[AGENT_ID].as_str()?;
         let call = event[TOOL_USE_ID].as_str()?;
-        let memory = Memory::of(&self.sessions, event)?;
-        let root = memory.root_of(event["cwd"].as_str()?)?;
-        let board = Board::new(&self.boards, Path::new(&root));
-        board.dir().is_dir().then_some(())?;
+        let (_, board, _) = board_of(&self.sessions, &self.boards, event)?;
         Callers::of(&board).record(call, agent).ok()
     }
 }

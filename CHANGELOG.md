@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **The board names each seat's session.** The hook writes the
+  `session_id` of `SessionStart`, `UserPromptSubmit` and a board tool's
+  `PreToolUse` on the mark of its agent's server, and the server puts it
+  on each note, claim and release; `board` shows the first eight
+  characters on a seat and a claim (`claude-code 4410 · session
+  0b7d3c1e`) and, when `envai` is on the `PATH` and a line has a session,
+  once: `Why someone claimed a file: envai recall --session <id>`. A
+  subagent's calls carry its session's id. Only a plain id (letters,
+  digits, `-`, `_`, at most 64) is kept, from a hook or a board file; the
+  field is optional, so older boards and older binaries read each other.
 - **C# is outlined, with a grammar installed apart.** `codeglance grammar
   add csharp` (or `--from` a library `scripts/build-grammars.sh` built)
   installs C#'s tree-sitter grammar as a shared library, loaded the first

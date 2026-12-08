@@ -584,6 +584,100 @@ fn two_agents_at_one_board_see_each_other_and_a_homeless_server_lists_no_board()
     homeless.finish();
 }
 
+/// Runs the hook on `event` with `home` as the home directory, as the agent
+/// that started the servers of this test does: the same parent process.
+fn hook_at(home: &Path, event: &Value) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .arg("hook")
+        .env("HOME", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+/// The server never hears which session it serves; the agent's hook does,
+/// and names it on the seat of the server the same agent started: at the
+/// start, at a prompt and before a board call, not after any other tool.
+#[test]
+fn the_hook_names_its_agents_session_on_the_server_and_its_claims_carry_it() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let home = tempfile::tempdir().unwrap();
+    let mut claude = Client::at_home(&repo, home.path());
+    claude.initialize_as("claude-code");
+    let name = format!("claude-code {}", claude.child.id());
+    assert!(!claude.call(2, "board", json!({})).0, "sat at the board");
+    let mut codex = Client::at_home(&repo, home.path());
+    codex.initialize_as("codex");
+    let event = |event: &str, session: &str, extra: Value| {
+        let mut event = json!({
+            "hook_event_name": event,
+            "session_id": session,
+            "transcript_path": home.path().join(format!(".claude/projects/-r/{session}.jsonl")),
+            "cwd": repo.root(),
+        });
+        event
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        event
+    };
+    let read = json!({"tool_name": "Read", "tool_input": {}});
+    let claim = json!({"tool_name": "mcp__codeglance__claim", "tool_input": {}});
+    let steps = [
+        ("PreToolUse", "aaaaaaaa-1", read.clone(), None),
+        ("PreToolUse", "bbbbbbbb-2", claim, Some("bbbbbbbb")),
+        (
+            "UserPromptSubmit",
+            "cccccccc-3",
+            json!({}),
+            Some("cccccccc"),
+        ),
+        (
+            "SessionStart",
+            "dddddddd-4",
+            json!({"source": "resume"}),
+            Some("dddddddd"),
+        ),
+        ("PostToolUse", "eeeeeeee-5", read, Some("dddddddd")),
+        ("SessionStart", "bad id/..", json!({}), Some("dddddddd")),
+    ];
+    for (n, (hook_event, session, extra, named)) in steps.into_iter().enumerate() {
+        hook_at(home.path(), &event(hook_event, session, extra));
+        let file = format!("src/f{n}.rs");
+        let (failed, answer) = claude.call(10 + n as u64, "claim", json!({"files": [file]}));
+        assert!(!failed, "{answer}");
+        let (_, seen) = codex.call(10 + n as u64, "board", json!({}));
+        let line = seen
+            .lines()
+            .find(|line| line.starts_with(&format!("- {file} ·")))
+            .unwrap_or_else(|| panic!("{seen}"));
+        match named {
+            Some(short) => {
+                assert!(
+                    line.starts_with(&format!("- {file} · {name} · session {short} · ")),
+                    "{hook_event}: {seen}"
+                );
+                assert!(
+                    seen.contains(&format!("At the board now: {name} · session {short} (")),
+                    "{seen}"
+                );
+            }
+            None => assert!(!seen.contains("· session "), "{hook_event}: {seen}"),
+        }
+    }
+    codex.finish();
+    claude.finish();
+}
+
 /// An agent started outside every repository, as one whose servers are the
 /// same for every folder is, still gets the tools: each says where it was
 /// started and what to do, and the server keeps serving.

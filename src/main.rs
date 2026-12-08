@@ -425,7 +425,7 @@ fn seat(root: &Root, name: &str) -> Result<Seat> {
     let boards = Board::boards_dir().context("no board without a home directory: set HOME")?;
     let board = Board::new(&boards, root.dir());
     anyhow::ensure!(
-        !board.is_running_seat(name),
+        !board.marks().is_running_seat(name),
         "`{name}` is the seat of an agent at the board now: give a name of your own"
     );
     Ok(Seat::named(board, root.dir().to_path_buf(), name))
