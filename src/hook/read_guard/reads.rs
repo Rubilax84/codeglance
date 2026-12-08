@@ -10,9 +10,20 @@ use std::path::{Path, PathBuf};
 
 pub const READ_TOOL: &str = "Read";
 const CAT: &str = "cat";
+/// The options of `cat` (GNU's and BSD's) that still print every file
+/// whole: numbered, squeezed or with the invisible characters shown.
+const CAT_FLAGS: &str = "AbeEnstTuv";
+/// After it every word is a file.
+const END_OF_OPTIONS: &str = "--";
+/// The file `-` is what comes in, not a file.
+const STDIN: &str = "-";
 const SED: &str = "sed";
 const SED_QUIET: &str = "-n";
+const SED_SCRIPT: &str = "-e";
+const SED_QUIET_SCRIPT: &str = "-ne";
 const SED_PRINT: char = 'p';
+/// The last line of the file, in a sed address.
+const SED_LAST: &str = "$";
 /// What makes a word of `cat` stand for the files it matches.
 const EXPANDED: &[char] = &[ANY_RUN, ANY_ONE, '{', '}'];
 /// The most files the globs of one `cat` stand for that are judged: past
@@ -93,7 +104,7 @@ pub fn only_file_reads(event: &Value) -> Option<Vec<FileRead>> {
         READ_TOOL => file_reads(event),
         BASH_TOOL => {
             let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
-            let segments = shell::segments(event["tool_input"]["command"].as_str()?);
+            let segments = segments(event["tool_input"]["command"].as_str()?);
             let found = segment_reads(&segments, home().as_deref(), cwd);
             let reading = |at: usize| found.iter().any(|(read_at, _)| *read_at == at);
             let only = segments
@@ -133,14 +144,21 @@ const READERS: &[Reader] = &[cat, sed_range];
 /// each under the directories its earlier plain `cd`s moved to (`~` from
 /// `home`, the rest from `cwd`). The globs and braces of a `cat` with no
 /// quote in it stand for the files they match there. A command with a
-/// pipe that filters what it prints, a redirection or another expansion is
+/// pipe that filters what it prints, a redirection other than of its
+/// errors (`2>/dev/null`, `2>&1`) or another expansion is
 /// not judged, nor is anything after a `cd` it cannot follow; a pipe into
 /// it is nothing, since these read files.
 fn command_reads(command: &str, home: Option<&Path>, cwd: &Path) -> Vec<FileRead> {
-    segment_reads(&shell::segments(command), home, cwd)
+    segment_reads(&segments(command), home, cwd)
         .into_iter()
         .flat_map(|(_, reads)| reads)
         .collect()
+}
+
+/// The simple commands of `command`, the redirections of its errors left
+/// out: they change nothing of what it prints.
+fn segments(command: &str) -> Vec<shell::Segment> {
+    shell::segments(&shell::without_error_redirections(command))
 }
 
 /// The reads of `command_reads`, by the place in `segments` of the command
@@ -175,13 +193,29 @@ fn segment_reads(
     reads
 }
 
-/// `cat` and its files, each read whole; an option makes it another
-/// command.
+/// `cat` and its files, each read whole: options that still print them
+/// whole (`-n`) before them, `--` to end the options; another option or
+/// `-` makes it another command.
 fn cat(words: &[String]) -> Option<Vec<FileRead>> {
-    let [cat, files @ ..] = words else {
+    let [cat, args @ ..] = words else {
         return None;
     };
-    (cat == CAT && files.iter().all(|file| !file.starts_with('-')))
+    if cat != CAT {
+        return None;
+    }
+    let flags = |word: &&String| {
+        let letters = word.strip_prefix('-').unwrap_or_default();
+        !letters.is_empty() && letters.chars().all(|flag| CAT_FLAGS.contains(flag))
+    };
+    let options = args.iter().take_while(flags).count();
+    let (ended, files) = match &args[options..] {
+        [end, files @ ..] if end == END_OF_OPTIONS => (true, files),
+        files => (false, files),
+    };
+    let plain = |file: &String| file != STDIN && (ended || !file.starts_with('-'));
+    files
+        .iter()
+        .all(plain)
         .then(|| files.iter().map(FileRead::whole).collect())
 }
 
@@ -232,23 +266,53 @@ fn matching(pattern: &str, dir: &Path) -> Option<Vec<String>> {
         .collect()
 }
 
-/// `sed -n A,Bp file`: lines A to B of one file.
+/// `sed -n A,Bp file`: lines A to B of one file, to its end for `A,$p`,
+/// all of it for `p`; the script may follow `-e` or `-ne`.
 fn sed_range(words: &[String]) -> Option<Vec<FileRead>> {
-    let [sed, quiet, script, file] = words else {
+    let [sed, args @ ..] = words else {
         return None;
     };
-    if sed != SED || quiet != SED_QUIET || file.starts_with('-') {
+    if sed != SED {
         return None;
     }
-    let (from, to) = script.strip_suffix(SED_PRINT)?.split_once(',')?;
-    let (first, last) = (from.parse::<usize>().ok()?, to.parse::<usize>().ok()?);
-    (first >= 1 && last >= first).then(|| {
-        vec![FileRead {
-            path: file.into(),
-            first,
-            count: Some(last - first + 1),
-        }]
-    })
+    let (mut quiet, mut script, mut files) = (false, None, Vec::new());
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        match word.as_str() {
+            SED_QUIET => quiet = true,
+            SED_SCRIPT | SED_QUIET_SCRIPT if script.is_none() => {
+                quiet |= word == SED_QUIET_SCRIPT;
+                script = Some(args.next()?);
+            }
+            _ if word.starts_with('-') => return None,
+            _ if script.is_none() => script = Some(word),
+            _ => files.push(word),
+        }
+    }
+    let ([file], true) = (files.as_slice(), quiet) else {
+        return None;
+    };
+    let (first, count) = printed(script?.strip_suffix(SED_PRINT)?)?;
+    Some(vec![FileRead {
+        path: file.into(),
+        first,
+        count,
+    }])
+}
+
+/// The first line and how many a sed address prints: none for the whole
+/// file, `A,B` or `A,$` for a range.
+fn printed(address: &str) -> Option<(usize, Option<usize>)> {
+    if address.is_empty() {
+        return Some((1, None));
+    }
+    let (from, to) = address.split_once(',')?;
+    let first = from.parse::<usize>().ok().filter(|first| *first >= 1)?;
+    if to == SED_LAST {
+        return Some((first, None));
+    }
+    let last = to.parse::<usize>().ok().filter(|last| *last >= first)?;
+    Some((first, Some(last - first + 1)))
 }
 
 #[cfg(test)]
@@ -341,9 +405,59 @@ mod tests {
     }
 
     #[test]
+    fn a_cat_with_options_that_print_the_file_whole_reads_it_whole() {
+        for command in [
+            "cat -n a.ts",
+            "cat -nA a.ts",
+            "cat -b -s a.ts",
+            "cat -- a.ts",
+            "cat -n -- a.ts",
+            "cat a.ts 2>/dev/null",
+            "cat a.ts 2>&1",
+            "cat -n a.ts 2>/dev/null",
+        ] {
+            assert_eq!(reads(command), [whole("a.ts")], "{command}");
+        }
+        assert_eq!(reads("cat -- -a.ts"), [whole("-a.ts")]);
+    }
+
+    #[test]
+    fn a_call_that_only_reads_may_send_its_errors_away() {
+        let only = |command: &str| {
+            let event = serde_json::json!({"tool_name": BASH_TOOL, "cwd": "/r",
+                "tool_input": {"command": command}});
+            only_file_reads(&event)
+        };
+        let a = || Some(vec![FileRead::whole("/r/a.ts")]);
+        assert_eq!(only("cat a.ts 2>/dev/null"), a());
+        assert_eq!(only("cd /r && cat -n a.ts 2>&1"), a());
+        assert_eq!(only("cat a.ts > b.ts"), None);
+        assert_eq!(only("cat a.ts; rm b.ts"), None);
+    }
+
+    #[test]
     fn a_sed_range_is_found_with_its_lines() {
         assert_eq!(reads("sed -n 1,20p a.ts"), [range("a.ts", 1, 20)]);
         assert_eq!(reads("sed -n '30,30p' a.ts"), [range("a.ts", 30, 1)]);
+        let forms = [
+            ("sed -n -e 1,400p a.ts", range("a.ts", 1, 400)),
+            ("sed -ne 1,400p a.ts", range("a.ts", 1, 400)),
+            ("sed -e 2,3p -n a.ts", range("a.ts", 2, 2)),
+            ("sed -n 1,9p a.ts 2>/dev/null", range("a.ts", 1, 9)),
+            ("sed -n '1,$p' a.ts", whole("a.ts")),
+            ("sed -n p a.ts", whole("a.ts")),
+            (
+                "sed -n '5,$p' a.ts",
+                FileRead {
+                    path: "a.ts".into(),
+                    first: 5,
+                    count: None,
+                },
+            ),
+        ];
+        for (command, want) in forms {
+            assert_eq!(reads(command), [want], "{command}");
+        }
         assert_eq!(
             reads("sed -n \"5,9p\" a.ts; cat b.ts"),
             [range("a.ts", 5, 5), whole("b.ts")]
@@ -354,6 +468,14 @@ mod tests {
             "sed -n 1,9 a.ts",
             "sed -n 9p a.ts",
             "sed -n 1,$p a.ts",
+            "sed -n '0,$p' a.ts",
+            "sed -n '1,$' a.ts",
+            "sed -n -e 1,9p -e 20,30p a.ts",
+            "sed -e 1,9p a.ts",
+            "sed -n -e",
+            "sed -n -i 1,9p a.ts",
+            "sed -n 1,9p -- a.ts",
+            "sed -en 1,9p a.ts",
             "sed -n /a/,/b/p a.ts",
             "sed -n 1,x9p a.ts",
             "sed 1,9p a.ts",
@@ -372,9 +494,16 @@ mod tests {
     fn a_piece_that_is_more_than_a_plain_read_is_not_judged() {
         for other in [
             "cat a.ts | head",
-            "cat -n a.ts",
+            "cat -x a.ts",
+            "cat -nx a.ts",
             "cat --version",
+            "cat --number a.ts",
             "cat a.ts -",
+            "cat -n -",
+            "cat -- -",
+            "cat a.ts -n",
+            "cat a.ts 2>/tmp/errors",
+            "cat a.ts 2>&1 >b.ts",
             "cat $F",
             "cat ~/a.ts",
             "cat [ab].ts",
@@ -423,7 +552,7 @@ mod tests {
         let src = |names: &[&str]| -> Vec<String> {
             names.iter().map(|name| format!("src/{name}")).collect()
         };
-        let cases: [(&str, Vec<String>); 8] = [
+        let cases: [(&str, Vec<String>); 9] = [
             ("cat src/*.ts", src(&["a.ts", "ab.ts", "b.ts"])),
             ("cat src/?.ts", src(&["a.ts", "b.ts"])),
             (
@@ -434,6 +563,7 @@ mod tests {
             ("cat src/.*.ts", src(&[".hidden.ts"])),
             ("cat src/*.rs", vec![]),
             ("cat src/a.ts src/*.html", src(&["a.ts", "a.html"])),
+            ("cat -n src/b*.ts", src(&["b.ts"])),
             (
                 "cd src && cat *.ts",
                 vec!["src/a.ts".into(), "src/ab.ts".into(), "src/b.ts".into()],
@@ -459,7 +589,7 @@ mod tests {
         for command in [
             "cat */a.ts",
             "cat gone/*.ts",
-            "cat -n src/*.ts",
+            "cat -x src/*.ts",
             "sed -n 1,5p src/*.ts",
             "cat \"src/a.ts\" src/*.ts",
             "cat src/{a,b}/{c,d}.ts",

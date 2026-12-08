@@ -86,6 +86,27 @@ const PATCH_OPTIONS: &[&str] = &[
 ];
 /// Short options with a number stuck to them: `-U5`, `-M90%`.
 const NUMBERED_OPTIONS: &[char] = &['U', 'M'];
+/// The options of `PATCH_OPTIONS` that change only how the patch is
+/// printed, not what it changes, and that make git print a patch (or
+/// colours, or a commit's header) beside a stat: they are left out when
+/// the diff is measured.
+const PRINTING_OPTIONS: &[&str] = &[
+    "-p",
+    "--patch",
+    "--unified",
+    "--inter-hunk-context",
+    "-W",
+    "--function-context",
+    "--word-diff",
+    "--color-words",
+    "--color",
+    "--binary",
+    "--format",
+    "--pretty",
+    "--oneline",
+];
+/// The context option, `-U5`.
+const CONTEXT_LETTER: char = 'U';
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct GitDiff {
@@ -93,6 +114,23 @@ pub struct GitDiff {
     pub subcommand: Subcommand,
     /// The options and revisions, as the call gave them.
     pub args: Vec<String>,
+}
+
+impl GitDiff {
+    /// The call's options and revisions that say what the patch changes,
+    /// without those that only print it otherwise (`-U5`, `--color`).
+    pub fn measured_args(&self) -> impl Iterator<Item = &String> {
+        self.args.iter().filter(|arg| !printing(arg))
+    }
+}
+
+/// Whether `arg` changes only how the patch is printed.
+fn printing(arg: &str) -> bool {
+    let name = arg.split('=').next().unwrap_or(arg);
+    PRINTING_OPTIONS.contains(&name)
+        || arg
+            .strip_prefix('-')
+            .is_some_and(|option| option.starts_with(CONTEXT_LETTER) && numbered(option))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -266,6 +304,16 @@ mod tests {
         assert!(git_of("git diff 2>&1").is_some());
         assert_eq!(git_of("git diff HEAD~2").unwrap().args, ["HEAD~2"]);
         assert!(git_of("git diff ~/x").is_none());
+    }
+
+    #[test]
+    fn what_only_prints_the_patch_otherwise_is_not_measured() {
+        let git =
+            git_of("git diff -U3 --unified=9 -p --color=always -W -w -M90% HEAD~1 HEAD").unwrap();
+        let measured: Vec<&String> = git.measured_args().collect();
+        assert_eq!(measured, ["-w", "-M90%", "HEAD~1", "HEAD"]);
+        let shown = git_of("git show --format=%H --word-diff --binary HEAD").unwrap();
+        assert_eq!(shown.measured_args().collect::<Vec<_>>(), ["HEAD"]);
     }
 
     #[test]

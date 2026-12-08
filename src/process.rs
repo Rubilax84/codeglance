@@ -1,9 +1,7 @@
-//! Running a program the guard needs an answer of: argv only, no shell, no
-//! input, and an end to its waiting.
+//! Running a program a hook or a review needs an answer of: argv only, no
+//! shell, no input, and an end to its waiting.
 
-use std::ffi::OsStr;
-use std::io::Read;
-use std::path::Path;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -11,8 +9,6 @@ use std::time::{Duration, Instant};
 
 /// How often a running program is asked whether it is done.
 const POLL: Duration = Duration::from_millis(5);
-/// Git is told not to write to the repository (the index refresh).
-const NO_OPTIONAL_LOCKS: (&str, &str) = ("GIT_OPTIONAL_LOCKS", "0");
 
 /// Why a program gave no output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,28 +21,42 @@ pub enum Failure {
     TimedOut,
 }
 
-/// What `program` prints on stdout when it succeeds within `limit`; `None`
+/// What `command` prints on stdout when it succeeds within `limit`; `None`
 /// when it cannot start, fails, or is killed for taking longer.
-pub fn output(program: &OsStr, args: &[String], dir: &Path, limit: Duration) -> Option<String> {
-    run(program, args, dir, limit).ok()
+pub fn output(command: Command, limit: Duration) -> Option<String> {
+    run(command, limit).ok()
+}
+
+/// `output` of `command` given `input` on stdin, written as it runs.
+pub fn output_fed(command: Command, input: Vec<u8>, limit: Duration) -> Option<String> {
+    run_fed(command, Some(input), limit).ok()
 }
 
 /// `output`, saying why there was none. Stderr is dropped, never read.
-pub fn run(
-    program: &OsStr,
-    args: &[String],
-    dir: &Path,
+pub fn run(command: Command, limit: Duration) -> Result<String, Failure> {
+    run_fed(command, None, limit)
+}
+
+fn run_fed(
+    mut command: Command,
+    input: Option<Vec<u8>>,
     limit: Duration,
 ) -> Result<String, Failure> {
-    let mut child = Command::new(program)
-        .args(args)
-        .current_dir(dir)
-        .env(NO_OPTIONAL_LOCKS.0, NO_OPTIONAL_LOCKS.1)
-        .stdin(Stdio::null())
+    let stdin = match input {
+        Some(_) => Stdio::piped(),
+        None => Stdio::null(),
+    };
+    let mut child = command
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| Failure::NotStarted)?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // Written beside the reading, so neither pipe fills and stalls the
+        // other; a program that stops reading ends the write with its exit.
+        thread::spawn(move || stdin.write_all(&input));
+    }
     let mut stdout = child.stdout.take().ok_or(Failure::NotStarted)?;
     // Read as it runs, so a long output never fills the pipe and stalls it.
     let (send, read) = mpsc::channel();
@@ -86,8 +96,9 @@ mod tests {
     use super::*;
 
     fn sh(script: &str, limit: Duration) -> Result<String, Failure> {
-        let args = ["-c".to_owned(), script.to_owned()];
-        run(OsStr::new("sh"), &args, Path::new("."), limit)
+        let mut sh = Command::new("sh");
+        sh.args(["-c", script]);
+        run(sh, limit)
     }
 
     #[test]
@@ -111,7 +122,23 @@ mod tests {
             sh("sleep 3", Duration::from_millis(100)),
             Err(Failure::TimedOut)
         );
-        let missing = run(OsStr::new("/nonexistent/x"), &[], Path::new("."), limit);
+        let missing = run(Command::new("/nonexistent/x"), limit);
         assert_eq!(missing, Err(Failure::NotStarted));
+    }
+
+    #[test]
+    fn the_input_reaches_the_program_and_a_large_one_never_stalls_it() {
+        let limit = Duration::from_secs(5);
+        let cat = || Command::new("cat");
+        assert_eq!(
+            output_fed(cat(), b"a\0b".to_vec(), limit),
+            Some("a\0b".to_owned())
+        );
+        let large = vec![b'x'; 1 << 20];
+        let echoed = output_fed(cat(), large.clone(), limit).unwrap();
+        assert_eq!(echoed.len(), large.len());
+        let mut head = Command::new("head");
+        head.args(["-c", "1"]);
+        assert_eq!(output_fed(head, large, limit), Some("x".to_owned()));
     }
 }

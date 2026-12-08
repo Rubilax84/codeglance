@@ -2,32 +2,28 @@
 //! file (`git diff -U0`, staged or of the working tree, and the new files
 //! it stages whole, by `git ls-files --others`), and the files as
 //! the commit has them, for where a claimed symbol stands in them. Argv
-//! only, no external diff or text conversion, and an end to the waiting;
+//! only, git run neutral (`neutral_git`), and an end to the waiting;
 //! whatever fails is no answer.
 
 use super::commit::Take;
 use crate::board::Source;
 use crate::diff::{Hunks, Lines, touched};
-use crate::hook::diff_guard::process;
 use crate::outlines::MAX_PARSE_BYTES;
+use crate::process;
+use crate::repo::neutral_git::{self, DIFF_OPTIONS};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 /// How long one git call may take: past it the commit runs as asked.
 const GIT_TIMEOUT: Duration = Duration::from_secs(4);
-/// Before every diff: no program the repository names runs, and the paths
-/// come from the top level, plain, never renamed.
-const DIFF: &[&str] = &[
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "core.quotePath=false",
-    "diff",
+/// Before every diff: the paths come from the top level, plain, never
+/// renamed.
+const DIFF: &[&str] = &["-c", "core.quotePath=false", "diff"];
+const DIFF_FORMAT: &[&str] = &[
     "-U0",
     "--no-color",
-    "--no-ext-diff",
-    "--no-textconv",
     "--no-renames",
     "--no-relative",
     "--src-prefix=a/",
@@ -35,8 +31,6 @@ const DIFF: &[&str] = &[
 ];
 /// The new files git does not ignore, named from the top level.
 const UNTRACKED: &[&str] = &[
-    "-c",
-    "core.fsmonitor=false",
     "ls-files",
     "-z",
     "--others",
@@ -58,6 +52,10 @@ impl Git {
         Git { program }
     }
 
+    fn command(&self, dir: &Path) -> Command {
+        neutral_git::command(&self.program, dir)
+    }
+
     /// The lines `take`, run in `dir`, touches in each file, by its path
     /// from the top level; `None` when git cannot say. The new files among
     /// a take's paths are whole, as a `git add` of them stages them.
@@ -76,18 +74,17 @@ impl Git {
     }
 
     fn diff(&self, dir: &Path, against: &str, paths: &[String]) -> Option<Hunks> {
-        let mut args: Vec<String> = DIFF.iter().map(|arg| (*arg).to_owned()).collect();
-        args.extend([against.to_owned(), END_OF_OPTIONS.to_owned()]);
-        args.extend(paths.iter().cloned());
-        process::output(&self.program, &args, dir, GIT_TIMEOUT).map(|diff| touched(&diff))
+        let mut git = self.command(dir);
+        git.args(DIFF).args(DIFF_OPTIONS).args(DIFF_FORMAT);
+        git.args([against, END_OF_OPTIONS]).args(paths);
+        process::output(git, GIT_TIMEOUT).map(|diff| touched(&diff))
     }
 
     /// The new files of `paths` (every one without paths), each whole.
     fn untracked(&self, dir: &Path, paths: &[String]) -> Option<Hunks> {
-        let mut args: Vec<String> = UNTRACKED.iter().map(|arg| (*arg).to_owned()).collect();
-        args.push(END_OF_OPTIONS.to_owned());
-        args.extend(paths.iter().cloned());
-        let listed = process::output(&self.program, &args, dir, GIT_TIMEOUT)?;
+        let mut git = self.command(dir);
+        git.args(UNTRACKED).arg(END_OF_OPTIONS).args(paths);
+        let listed = process::output(git, GIT_TIMEOUT)?;
         Some(
             crate::repo::git::records(listed.as_bytes())
                 .map(|path| (path.to_owned(), vec![Lines::WHOLE]))
@@ -112,14 +109,9 @@ pub struct Index<'a> {
 
 impl Source for Index<'_> {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        let args = [
-            "-c".to_owned(),
-            "core.fsmonitor=false".to_owned(),
-            "cat-file".to_owned(),
-            "blob".to_owned(),
-            format!(":{path}"),
-        ];
-        let blob = process::output(&self.git.program, &args, &self.root, GIT_TIMEOUT)?;
+        let mut git = self.git.command(&self.root);
+        git.args(["cat-file", "blob", &format!(":{path}")]);
+        let blob = process::output(git, GIT_TIMEOUT)?;
         (blob.len() <= MAX_PARSE_BYTES).then(|| blob.into_bytes())
     }
 }

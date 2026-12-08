@@ -1,16 +1,21 @@
-//! The definition a grep pattern looks for: a keyword that declares
+//! The definitions a grep pattern looks for: a keyword that declares
 //! something, then a name and nothing after it that could make it the
 //! start of a longer one. `class OrdersService`, `fn\s+total(`,
 //! `export const LIMIT\b`; not `class Order.*Service`, `function (\w+)`,
-//! `class (Cart|Basket)`, nor `const store = inject`, which looks for what
-//! is assigned, nor `the class Cart`, a phrase: before the keyword only
-//! what declarations start with (`export`, `pub(crate)`, `async`) may
-//! stand. An alternation is spread into its choices, and it looks for
-//! definitions when each choice looks for one, of one name or of several:
-//! `export (function|const) total`, `class Cart\|interface Cart`,
-//! `fn a\|fn b`. A pattern with a choice that is no definition gives
-//! `None`. The keyword also names the kinds the definition may be, so `fn total` is answered by a
-//! function or a method, not by a field of that name.
+//! nor `const store = inject`, which looks for what is assigned, nor
+//! `the class Cart`, a phrase: before the keyword only what declarations
+//! start with (`export`, `pub(crate)`, `async`) may stand.
+//!
+//! An alternation is spread into its choices, as the program's dialect
+//! writes them (`\|` in grep's basic expressions, `|` with `-E`, in
+//! ripgrep and ag, none in a fixed string), and so is each `-e` pattern.
+//! The pattern looks for definitions when every choice looks for one, of
+//! one name or of several: `export (function|const) total`,
+//! `class Cart\|interface Cart`, `fn a\|fn b`, each listed once. A choice
+//! that is no definition, more than `MOST_CHOICES` choices or groups
+//! nested past `MOST_NESTED` give `None`. The keyword also names the kinds
+//! the definition may be, so `fn total` is answered by a function or a
+//! method, not by a field of that name.
 
 use crate::outline::SymbolKind;
 
@@ -72,16 +77,59 @@ const AFTER_NAME: &[char] = &[' ', '(', '{', '<', ':', ';', '=', ',', '$', '"', 
 /// The most patterns an alternation is spread into: past it, the pattern
 /// is taken to name more than one thing.
 const MOST_CHOICES: usize = 16;
-/// What makes the group before it repeat or not be there: a group of
-/// choices so marked is not spread.
-const QUANTIFIERS: &[char] = &['?', '*', '+', '{'];
+/// The most groups open inside one another: past it the pattern is no
+/// definition looked for, and the parse goes no deeper.
+const MOST_NESTED: usize = 32;
 
-/// The definitions a pattern looks for, one for each name; `None` unless
-/// every choice of it looks for one.
-pub fn wanted(pattern: &str) -> Option<Vec<Wanted>> {
+/// How a program reads its pattern. In a basic regular expression (grep's
+/// own) `\|` is a choice and `\(` a group, `|` and `(` plain characters;
+/// in an extended one (`grep -E`, ripgrep, ag) the other way round; a
+/// fixed string (`-F`) is all plain characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    Basic,
+    Extended,
+    Fixed,
+}
+
+/// What a dialect writes as a choice, an opening and a closing of a
+/// group, and what makes the group before it repeat or not be there.
+struct Syntax {
+    bar: &'static str,
+    open: &'static str,
+    close: &'static str,
+    quantifiers: &'static [&'static str],
+}
+
+const BASIC: Syntax = Syntax {
+    bar: "\\|",
+    open: "\\(",
+    close: "\\)",
+    quantifiers: &["*", "\\?", "\\+", "\\{"],
+};
+const EXTENDED: Syntax = Syntax {
+    bar: "|",
+    open: "(",
+    close: ")",
+    quantifiers: &["?", "*", "+", "{"],
+};
+
+/// The definitions the patterns look for, one for each name; `None` unless
+/// every choice of each looks for one.
+pub fn wanted(patterns: &[String], dialect: Dialect) -> Option<Vec<Wanted>> {
     let mut found: Vec<Wanted> = Vec::new();
-    for choice in choices(pattern)? {
-        let one = wanted_one(&choice)?;
+    let mut all = Vec::new();
+    for pattern in patterns {
+        all.extend(choices(pattern, dialect)?);
+        if all.len() > MOST_CHOICES {
+            return None;
+        }
+    }
+    for choice in all {
+        let one = match dialect {
+            Dialect::Fixed => declared(&choice)?,
+            _ => wanted_one(&choice)?,
+        };
         match found.iter_mut().find(|all| all.name == one.name) {
             Some(all) => {
                 let new = one
@@ -96,57 +144,75 @@ pub fn wanted(pattern: &str) -> Option<Vec<Wanted>> {
     Some(found)
 }
 
-/// The patterns `pattern` stands for, its alternations spread (`|` and
-/// `\|`, at the top or in a group, `(...)` or `\(...\)`); a group with
-/// no choice in it is kept as it is written. `None` for a group of choices
-/// repeated or made optional, for a `)` that closes nothing, or for more
-/// than `MOST_CHOICES` patterns.
-fn choices(pattern: &str) -> Option<Vec<String>> {
+/// The patterns `pattern` stands for, its alternations spread (at the top
+/// or in a group); a group with no choice in it is kept as it is written.
+/// `None` for a group of choices repeated or made optional, for a close
+/// that opens nothing, for more than `MOST_CHOICES` patterns or groups
+/// nested past `MOST_NESTED`. A fixed string stands for itself.
+fn choices(pattern: &str, dialect: Dialect) -> Option<Vec<String>> {
+    let syntax = match dialect {
+        Dialect::Basic => &BASIC,
+        Dialect::Extended => &EXTENDED,
+        Dialect::Fixed => return Some(vec![pattern.to_owned()]),
+    };
     let chars: Vec<char> = pattern.chars().collect();
-    let (spread, end) = alternation(&chars, 0)?;
+    let (spread, end) = alternation(syntax, &chars, 0, 0)?;
     (end == chars.len()).then_some(spread)
+}
+
+/// Whether `token` is written at `at`.
+fn at_token(chars: &[char], at: usize, token: &str) -> bool {
+    token
+        .chars()
+        .enumerate()
+        .all(|(i, c)| chars.get(at + i) == Some(&c))
 }
 
 /// The choices of the alternation from `at` up to the end or the close of
 /// its group, and where it stopped.
-fn alternation(chars: &[char], mut at: usize) -> Option<(Vec<String>, usize)> {
+fn alternation(
+    syntax: &Syntax,
+    chars: &[char],
+    mut at: usize,
+    depth: usize,
+) -> Option<(Vec<String>, usize)> {
+    if depth > MOST_NESTED {
+        return None;
+    }
     let mut all = Vec::new();
     loop {
-        let (branch, next) = sequence(chars, at)?;
+        let (branch, next) = sequence(syntax, chars, at, depth)?;
         all.extend(branch);
         if all.len() > MOST_CHOICES {
             return None;
         }
-        match (chars.get(next), chars.get(next + 1)) {
-            (Some('|'), _) => at = next + 1,
-            (Some('\\'), Some('|')) => at = next + 2,
-            _ => return Some((all, next)),
+        match at_token(chars, next, syntax.bar) {
+            true => at = next + syntax.bar.len(),
+            false => return Some((all, next)),
         }
     }
 }
 
-/// The patterns of one choice from `at`, up to a `|`, the close of its
+/// The patterns of one choice from `at`, up to a choice, the close of its
 /// group or the end, and where it stopped.
-fn sequence(chars: &[char], mut at: usize) -> Option<(Vec<String>, usize)> {
+fn sequence(
+    syntax: &Syntax,
+    chars: &[char],
+    mut at: usize,
+    depth: usize,
+) -> Option<(Vec<String>, usize)> {
     let mut spread = vec![String::new()];
     let push = |spread: &mut Vec<String>, text: &str| {
         spread.iter_mut().for_each(|pattern| pattern.push_str(text));
     };
-    while let Some(&c) = chars.get(at) {
-        let escaped = chars.get(at + 1).copied().filter(|_| c == '\\');
-        let opens = match (c, escaped) {
-            ('|' | ')', _) | (_, Some('|' | ')')) => return Some((spread, at)),
-            ('(', _) => Some(at + 1),
-            (_, Some('(')) => Some(at + 2),
-            _ => None,
-        };
-        if let Some(inside) = opens {
-            let (inner, close) = alternation(chars, inside)?;
-            let after = match (chars.get(close), chars.get(close + 1)) {
-                (Some(')'), _) => Some(close + 1),
-                (Some('\\'), Some(')')) => Some(close + 2),
-                _ => None,
-            };
+    while at < chars.len() {
+        if at_token(chars, at, syntax.bar) || at_token(chars, at, syntax.close) {
+            return Some((spread, at));
+        }
+        if at_token(chars, at, syntax.open) {
+            let inside = at + syntax.open.len();
+            let (inner, close) = alternation(syntax, chars, inside, depth + 1)?;
+            let after = at_token(chars, close, syntax.close).then(|| close + syntax.close.len());
             match (inner.as_slice(), after) {
                 ([one], Some(after)) => {
                     push(&mut spread, &format!("({one})"));
@@ -156,7 +222,9 @@ fn sequence(chars: &[char], mut at: usize) -> Option<(Vec<String>, usize)> {
                     push(&mut spread, &format!("({one}"));
                     at = close;
                 }
-                (_, Some(after)) if !chars.get(after).is_some_and(|c| QUANTIFIERS.contains(c)) => {
+                (_, Some(after))
+                    if !syntax.quantifiers.iter().any(|q| at_token(chars, after, q)) =>
+                {
                     if spread.len() * inner.len() > MOST_CHOICES {
                         return None;
                     }
@@ -172,12 +240,12 @@ fn sequence(chars: &[char], mut at: usize) -> Option<(Vec<String>, usize)> {
             }
             continue;
         }
-        let end = match (c, escaped) {
-            ('[', _) => chars[at + 1..]
+        let end = match chars[at] {
+            '[' => chars[at + 1..]
                 .iter()
                 .position(|&inner| inner == ']')
                 .map_or(chars.len(), |close| at + 1 + close + 1),
-            (_, Some(_)) => at + 2,
+            '\\' if at + 1 < chars.len() => at + 2,
             _ => at + 1,
         };
         push(&mut spread, &chars[at..end].iter().collect::<String>());
@@ -188,8 +256,12 @@ fn sequence(chars: &[char], mut at: usize) -> Option<(Vec<String>, usize)> {
 
 /// The definition one pattern without alternations looks for.
 fn wanted_one(pattern: &str) -> Option<Wanted> {
-    let text = cleaned(pattern)?;
-    let words = identifiers(&text);
+    declared(&cleaned(pattern)?)
+}
+
+/// The definition `text`, read as plain characters, declares.
+fn declared(text: &str) -> Option<Wanted> {
+    let words = identifiers(text);
     words.windows(2).enumerate().find_map(|(at, pair)| {
         let ((_, keyword_end, keyword), (start, end, name)) = (pair[0], pair[1]);
         let kinds = keywords(keyword)?;
@@ -227,8 +299,8 @@ fn assigns(after: &str) -> bool {
 }
 
 /// The pattern with blank escapes as blanks, another escaped character as
-/// itself and a bracket expression as `.`, the one character it stands for; `None` for an alternation,
-/// which names more than one thing.
+/// itself and a bracket expression as `.`, the one character it stands
+/// for; `None` for a bar, which may name more than one thing.
 fn cleaned(pattern: &str) -> Option<String> {
     let mut text = String::new();
     let mut chars = pattern.chars();
@@ -276,16 +348,30 @@ fn identifiers(text: &str) -> Vec<(usize, usize, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Dialect::{Basic, Extended, Fixed};
 
-    fn name_of(pattern: &str) -> Option<String> {
-        match wanted(pattern)?.as_slice() {
-            [one] => Some(one.name.clone()),
-            _ => None,
-        }
+    fn wanted_in(pattern: &str, dialect: Dialect) -> Option<Vec<Wanted>> {
+        wanted(&[pattern.to_owned()], dialect)
     }
 
-    fn names_of(pattern: &str) -> Option<Vec<String>> {
-        wanted(pattern).map(|all| all.into_iter().map(|one| one.name).collect())
+    /// The one name `pattern` looks for, the same in both regular dialects.
+    fn name_of(pattern: &str) -> Option<String> {
+        let names: Vec<Option<String>> = [Basic, Extended]
+            .map(|dialect| match wanted_in(pattern, dialect)?.as_slice() {
+                [one] => Some(one.name.clone()),
+                _ => None,
+            })
+            .into();
+        assert_eq!(names[0], names[1], "{pattern}");
+        names[0].clone()
+    }
+
+    fn names_of(pattern: &str, dialect: Dialect) -> Option<Vec<String>> {
+        wanted_in(pattern, dialect).map(|all| all.into_iter().map(|one| one.name).collect())
+    }
+
+    fn strings(all: &[&str]) -> Vec<String> {
+        all.iter().map(|one| (*one).to_owned()).collect()
     }
 
     #[test]
@@ -356,31 +442,79 @@ mod tests {
             "see class Cart",
             "static override create(",
         ] {
-            assert_eq!(wanted(pattern), None, "{pattern}");
+            for dialect in [Basic, Extended, Fixed] {
+                assert_eq!(wanted_in(pattern, dialect), None, "{pattern} {dialect:?}");
+            }
         }
     }
 
     #[test]
     fn choices_that_look_for_different_names_look_for_each() {
-        let cases: [(&str, &[&str]); 7] = [
+        let cases: [(&str, Dialect, &[&str]); 8] = [
             (
                 r"fn tool_input\|fn input_text",
+                Basic,
                 &["tool_input", "input_text"],
             ),
-            ("fn (a|b)", &["a", "b"]),
-            ("fn a|fn b", &["a", "b"]),
-            ("fn a|fn b|fn a", &["a", "b"]),
-            ("class Cart|interface Basket", &["Cart", "Basket"]),
-            ("class Cart|fn total|class Cart", &["Cart", "total"]),
-            ("(class|interface) (Cart|Basket)", &["Cart", "Basket"]),
+            ("fn (a|b)", Extended, &["a", "b"]),
+            (r"fn \(a\|b\)", Basic, &["a", "b"]),
+            ("fn a|fn b", Extended, &["a", "b"]),
+            ("fn a|fn b|fn a", Extended, &["a", "b"]),
+            ("class Cart|interface Basket", Extended, &["Cart", "Basket"]),
+            (
+                "class Cart|fn total|class Cart",
+                Extended,
+                &["Cart", "total"],
+            ),
+            (
+                "(class|interface) (Cart|Basket)",
+                Extended,
+                &["Cart", "Basket"],
+            ),
         ];
-        for (pattern, names) in cases {
-            let names: Vec<String> = names.iter().map(|one| (*one).to_owned()).collect();
-            assert_eq!(names_of(pattern), Some(names), "{pattern}");
+        for (pattern, dialect, names) in cases {
+            assert_eq!(
+                names_of(pattern, dialect),
+                Some(strings(names)),
+                "{pattern}"
+            );
         }
-        let both = wanted("class Cart|interface Cart|fn total").expect("three choices");
+        let both = wanted_in("class Cart|interface Cart|fn total", Extended).expect("three");
         assert_eq!(both.len(), 2, "a name is listed once");
         assert_eq!(both[0].kinds, [SymbolKind::Class, SymbolKind::Interface]);
+    }
+
+    /// `|` in a basic expression and `\|` in an extended one are the
+    /// character itself, which no definition holds; a fixed string has no
+    /// choice, group or escape at all.
+    #[test]
+    fn each_dialect_reads_its_own_choices_and_nothing_else() {
+        for (pattern, dialect) in [
+            ("fn a|fn b", Basic),
+            ("(class|interface) Cart", Basic),
+            (r"fn a\|fn b", Extended),
+            (r"\(class\|interface\) Cart", Extended),
+            ("fn a|fn b", Fixed),
+            (r"fn a\|fn b", Fixed),
+            (r"fn\s+total", Fixed),
+            ("(class|interface) Cart", Fixed),
+        ] {
+            assert_eq!(wanted_in(pattern, dialect), None, "{pattern} {dialect:?}");
+        }
+        assert_eq!(names_of("class Inner", Fixed), Some(strings(&["Inner"])));
+        assert_eq!(
+            names_of("pub(crate) fn total(", Fixed),
+            Some(strings(&["total"]))
+        );
+        let each = |dialect| wanted(&strings(&["fn a", "fn b"]), dialect);
+        for dialect in [Basic, Extended, Fixed] {
+            let names: Vec<String> = each(dialect).unwrap().into_iter().map(|w| w.name).collect();
+            assert_eq!(names, ["a", "b"], "one for each -e: {dialect:?}");
+        }
+        assert_eq!(wanted(&strings(&["fn a", "text"]), Basic), None);
+        let many: Vec<String> = (0..=MOST_CHOICES).map(|n| format!("fn a{n}")).collect();
+        assert_eq!(wanted(&many, Fixed), None, "past MOST_CHOICES between them");
+        assert!(wanted(&many[..MOST_CHOICES], Fixed).is_some());
     }
 
     #[test]
@@ -400,49 +534,81 @@ mod tests {
             "fn a|(fn)?",
             "fn a|fn b.",
         ] {
-            assert_eq!(wanted(pattern), None, "{pattern}");
+            assert_eq!(wanted_in(pattern, Extended), None, "{pattern}");
+            let basic = pattern.replace('|', "\\|").replace("\\\\\\|", "\\\\|");
+            assert_eq!(wanted_in(&basic, Basic), None, "{basic}");
         }
     }
 
     #[test]
     fn an_alternation_spreads_into_the_patterns_it_stands_for() {
-        let cases: [(&str, &[&str]); 14] = [
-            ("a|b", &["a", "b"]),
-            (r"a\|b", &["a", "b"]),
-            ("x(a|b)y", &["xay", "xby"]),
-            (r"x\(a\|b\)y", &["xay", "xby"]),
-            ("(a|b)(c|d)", &["ac", "ad", "bc", "bd"]),
-            ("((a|b)|c)d", &["ad", "bd", "cd"]),
-            ("(a)b", &["(a)b"]),
-            ("(a)?b", &["(a)?b"]),
-            ("a(b", &["a(b"]),
-            ("a(b|c)", &["ab", "ac"]),
-            ("a[|]b|c", &["a[|]b", "c"]),
-            ("a[|", &["a[|"]),
-            (r"a\.b|c", &[r"a\.b", "c"]),
-            ("", &[""]),
+        let cases: [(&str, Dialect, &[&str]); 17] = [
+            ("a|b", Extended, &["a", "b"]),
+            (r"a\|b", Basic, &["a", "b"]),
+            ("x(a|b)y", Extended, &["xay", "xby"]),
+            (r"x\(a\|b\)y", Basic, &["xay", "xby"]),
+            ("(a|b)(c|d)", Extended, &["ac", "ad", "bc", "bd"]),
+            ("((a|b)|c)d", Extended, &["ad", "bd", "cd"]),
+            ("(a)b", Extended, &["(a)b"]),
+            ("(a)?b", Extended, &["(a)?b"]),
+            ("a(b", Extended, &["a(b"]),
+            ("a(b|c)", Extended, &["ab", "ac"]),
+            ("a[|]b|c", Extended, &["a[|]b", "c"]),
+            ("a[|", Extended, &["a[|"]),
+            (r"a\.b|c", Extended, &[r"a\.b", "c"]),
+            ("", Extended, &[""]),
+            (r"x\(a|b", Extended, &[r"x\(a", "b"]),
+            ("x(a|b)y", Basic, &["x(a|b)y"]),
+            (r"x\(a|b", Basic, &["x(a|b"]),
         ];
-        for (pattern, want) in cases {
-            let want: Vec<String> = want.iter().map(|one| (*one).to_owned()).collect();
-            assert_eq!(choices(pattern), Some(want), "{pattern}");
+        for (pattern, dialect, want) in cases {
+            assert_eq!(choices(pattern, dialect), Some(strings(want)), "{pattern}");
         }
-        for pattern in [
-            "(a|b)?c", "(a|b)*c", "(a|b)+c", "(a|b){2}", "a)", "(a|b", "x\\(a|b",
+        for (pattern, dialect) in [
+            ("(a|b)?c", Extended),
+            ("(a|b)*c", Extended),
+            ("(a|b)+c", Extended),
+            ("(a|b){2}", Extended),
+            ("a)", Extended),
+            ("(a|b", Extended),
+            (r"\(a\|b\)*c", Basic),
+            (r"\(a\|b\)\?c", Basic),
+            (r"\(a\|b\)\{2\}", Basic),
+            (r"a\)", Basic),
         ] {
-            assert_eq!(choices(pattern), None, "{pattern}");
+            assert_eq!(choices(pattern, dialect), None, "{pattern}");
         }
         let sixteen = "(a|b|c|d)(e|f|g|h)";
-        assert_eq!(choices(sixteen).map(|all| all.len()), Some(MOST_CHOICES));
         assert_eq!(
-            choices(&format!("{sixteen}(i|j)")),
-            None,
-            "past MOST_CHOICES"
+            choices(sixteen, Extended).map(|all| all.len()),
+            Some(MOST_CHOICES)
         );
-        assert_eq!(
-            choices(&format!("{sixteen}|z")),
-            None,
-            "past it at the top too"
-        );
+        let past = format!("{sixteen}(i|j)");
+        assert_eq!(choices(&past, Extended), None, "past MOST_CHOICES");
+        let top = format!("{sixteen}|z");
+        assert_eq!(choices(&top, Extended), None, "past it at the top too");
+    }
+
+    /// Groups opened inside one another past `MOST_NESTED` end the parse
+    /// before the stack does, in both regular dialects.
+    #[test]
+    fn groups_nested_past_the_limit_give_none() {
+        let nested = |depth: usize, open: &str, close: &str| {
+            format!("class {}A{}", open.repeat(depth), close.repeat(depth))
+        };
+        assert!(choices(&nested(MOST_NESTED, "(", ")"), Extended).is_some());
+        assert_eq!(choices(&nested(MOST_NESTED + 1, "(", ")"), Extended), None);
+        assert_eq!(choices(&nested(MOST_NESTED + 1, r"\(", r"\)"), Basic), None);
+        let deep = || {
+            assert_eq!(choices(&"(".repeat(50_000), Extended), None);
+            assert_eq!(choices(&r"\(".repeat(50_000), Basic), None);
+        };
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(deep)
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]
@@ -450,36 +616,47 @@ mod tests {
         let cases = [
             (
                 "export (function|const) total",
+                Extended,
                 &[SymbolKind::Function, SymbolKind::Const][..],
             ),
             (
                 r"class Cart\|interface Cart",
+                Basic,
                 &[SymbolKind::Class, SymbolKind::Interface],
             ),
             (
                 "(class|interface) Cart",
+                Extended,
                 &[SymbolKind::Class, SymbolKind::Interface],
             ),
             (
                 r"\(class\|interface\) Cart",
+                Basic,
                 &[SymbolKind::Class, SymbolKind::Interface],
             ),
             (
                 r"export function save\|export const save",
+                Basic,
                 &[SymbolKind::Function, SymbolKind::Const],
             ),
             (
                 "fn total|fn total",
+                Extended,
                 &[SymbolKind::Function, SymbolKind::Method],
             ),
-            ("^(export )?(async )?function save", &[SymbolKind::Function]),
+            (
+                "^(export )?(async )?function save",
+                Extended,
+                &[SymbolKind::Function],
+            ),
             (
                 "(fn|static) total",
+                Extended,
                 &[SymbolKind::Function, SymbolKind::Method, SymbolKind::Static],
             ),
         ];
-        for (pattern, kinds) in cases {
-            let all = wanted(pattern).expect(pattern);
+        for (pattern, dialect, kinds) in cases {
+            let all = wanted_in(pattern, dialect).expect(pattern);
             assert_eq!(all.len(), 1, "{pattern}");
             assert_eq!(all[0].kinds, kinds, "{pattern}");
         }
@@ -491,7 +668,7 @@ mod tests {
             "(class|subclass) Cart",
             "(class|interface|type|enum|struct|trait) (Cart|Cart|Cart)",
         ] {
-            assert_eq!(wanted(pattern), None, "{pattern}");
+            assert_eq!(wanted_in(pattern, Extended), None, "{pattern}");
         }
     }
 
@@ -507,11 +684,10 @@ mod tests {
             ("export const LIMIT", &[SymbolKind::Const]),
         ];
         for (pattern, kinds) in cases {
-            assert_eq!(
-                wanted(pattern).map(|w| w[0].kinds.clone()).as_deref(),
-                Some(kinds),
-                "{pattern}"
-            );
+            for dialect in [Basic, Extended, Fixed] {
+                let found = wanted_in(pattern, dialect).map(|w| w[0].kinds.clone());
+                assert_eq!(found.as_deref(), Some(kinds), "{pattern}");
+            }
         }
     }
 }

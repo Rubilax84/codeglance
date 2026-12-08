@@ -23,7 +23,7 @@ mod tests;
 
 use super::board_memory::Memory;
 use super::hatch::Hatch;
-use super::read_guard::{Outlined, git_ignores, only_file_reads, repository_of};
+use super::read_guard::{Outlined, ignored_by_git, only_file_reads, repository_of};
 use judge::covering;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -62,7 +62,11 @@ impl RereadGuard {
             .iter()
             .map(|read| covering(&kept, read))
             .collect::<Option<_>>()?;
-        if held.iter().any(|record| ignored(record)) {
+        let ignored = ignored_by_git(held.iter().map(|record| record.path.as_path()));
+        let untracked = |record: &&Record| {
+            repository_of(&record.path).is_none() || ignored.contains(&record.path)
+        };
+        if held.iter().any(untracked) {
             return None;
         }
         let hatch = Hatch::new(&memory, REFUSED_FILE);
@@ -108,13 +112,6 @@ impl RereadGuard {
             .is_absolute()
             .then(|| Memory::of(&self.sessions, event))?
     }
-}
-
-/// Whether git ignores the file of `record`, which map_file refuses too.
-fn ignored(record: &Record) -> bool {
-    repository_of(&record.path)
-        .and_then(|root| Some((root, record.path.strip_prefix(root).ok()?.to_str()?)))
-        .is_none_or(|(root, relative)| git_ignores(root, relative))
 }
 
 /// `Already read: src/a.rs lines 10-40, in the earlier read of the whole file, …`

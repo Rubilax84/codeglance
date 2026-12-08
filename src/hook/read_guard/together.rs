@@ -10,18 +10,13 @@ use super::source::SourceRead;
 /// it is refused as one long read: two long files' worth.
 pub const TOGETHER_LINES: usize = 2 * super::LONG_FILE_LINES;
 
-/// The files of `reads` that are read whole, when their lines together
-/// pass `TOGETHER_LINES`, the files git ignores left out. One file alone
-/// never does: past `LONG_FILE_LINES` it is judged as a long file.
-pub fn read_whole_together(reads: &[SourceRead]) -> Option<Vec<&SourceRead>> {
-    let mut whole: Vec<&SourceRead> = reads.iter().filter(|read| read.takes_most()).collect();
-    if !too_many_lines(&whole) {
-        return None;
-    }
-    whole.retain(|read| !read.ignored());
+/// `whole`, the files read whole that git does not ignore, when their lines
+/// together pass `TOGETHER_LINES`. One file alone never does: past
+/// `LONG_FILE_LINES` it is judged as a long file.
+pub fn read_whole_together(whole: Vec<&SourceRead>) -> Option<Vec<&SourceRead>> {
     too_many_lines(&whole).then_some(whole)
 }
 
-fn too_many_lines(reads: &[&SourceRead]) -> bool {
+pub fn too_many_lines(reads: &[&SourceRead]) -> bool {
     reads.iter().map(|read| read.taken).sum::<usize>() > TOGETHER_LINES
 }

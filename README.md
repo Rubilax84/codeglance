@@ -128,6 +128,17 @@ In Antigravity (`agy`), the same `codeglance hook` command guards `view_file`,
 {"codeglance":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"codeglance hook","timeout":10}]}]}}
 ```
 
+It answers agy the way it answers Claude Code, with agy's own
+`{"decision":"deny","reason":...}`, and prints nothing for a call it lets
+run, so agy's own permission prompt still decides. Agy's events name no
+transcript, so what a session keeps (the way past a refusal, the files it
+outlined) is kept per conversation: the hashed `conversationId` names its
+folder under `~/.cache/codeglance/sessions`, and a refused call made again
+in the same conversation runs once, as in Claude Code. An event without a
+`conversationId` keeps nothing and its refusals have no way past. A
+`run_command` is judged in its own `Cwd` when it names one, else in the
+event's `cwd`.
+
 ### Make subagents use it: the hook
 
 A tool in the prompt is still only offered. Subagents (a code review that
@@ -149,9 +160,12 @@ together: when one call reads several of them whole and their lines pass
 300 (two long files' worth), it is refused the same way, naming each file
 with its lines. A `cat` with no quote in it may use globs and braces
 (`cat src/*.ts`, `cat src/{a,b}.ts`): they stand for the files they match
-there, up to 256 of them. A `cat` or `sed` whose output a pipe filters,
-or with a redirect, another expansion or a glob in a folder's name, is not
-judged; quoted names are read as the shell reads them, and a heredoc's
+there, up to 256 of them. `cat` may number or show its lines (`-n`, `-b`,
+`-A` and the other options that still print every line), end its options
+with `--`, and `sed` take its script after `-e` or `-ne`, to the end
+(`'5,$p'`) or whole (`p`); errors sent away (`2>/dev/null`, `2>&1`) change
+nothing. A `cat` or `sed` whose output a pipe filters, or with another
+redirect, another expansion or a glob in a folder's name, is not judged; quoted names are read as the shell reads them, and a heredoc's
 body is text, not commands.
 The reason the agent reads names each long file and the way in: map_file, or
 `codeglance file <path>` in Bash where the server is not connected, then a
@@ -203,17 +217,25 @@ Read those lines, or the source in one call with read_symbol (`codeglance read O
 A pattern names a definition when a keyword (`class`, `interface`, `type`,
 `enum`, `function`, `fn`, `struct`, `trait`, `const`, `static`, `impl`,
 `mod`) is followed by a name and nothing that could lengthen it
-(`class Order.*Service`, `class (Cart|Basket)` and `function (\w+)` do
-not), nor a value (`const store = inject` looks for what is assigned),
-with only what a declaration starts with before the keyword (`export`,
+(`class Order.*Service` and `function (\w+)` do not), nor a value
+(`const store = inject` looks for what is assigned), with only what a declaration starts with before the keyword (`export`,
 `pub(crate)`, `async`; `the class Cart` is a phrase). The keyword also
 says what the name must be: `fn total` is answered by a function or a
-method, not by a field. An alternation is read choice by choice, and
-names a definition when every choice names the same one:
-`export (function|const) total` and `class Cart\|interface Cart` are
-answered with the definitions of either kind. It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and
-`git grep` anywhere in a chained command (`cd ~/shop && sed -n 1,40p a.ts;
-grep -n -A20 "export function total" b.ts; git status`), under the plain
+method, not by a field. An alternation is read choice by choice, as the
+program writes it: `\|` and `\(` in grep's basic expressions, `|` and
+`(` with `-E` or `-P`, in `egrep`, ripgrep and ag; a fixed string (`-F`,
+`fgrep`, ag's `-Q`) has none, and a `|` where the dialect has no choice is
+the character itself. Each `-e` is one more choice. The grep is answered
+when every choice names a definition, the same one or several:
+`export (function|const) total` and `class Cart\|interface Cart` with the
+definitions of either kind, `fn a\|fn b` and `rg 'class (Cart|Basket)'`
+with both names; one choice that is text, more than 16 choices or groups
+nested deeper than 32 let it run. The answer lists what the outlines
+hold, so a definition they miss (a class declared inside a function) is
+not in it: a refused grep made again right after runs, once.
+
+It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and `git grep` anywhere in
+a chained command (`cd ~/shop && sed -n 1,40p a.ts; grep -n -A20 "export function total" b.ts; git status`), under the plain
 `cd`s before it, `~` included, piped only to `head`, `tail`, `sort` or
 `cat`, with `2>/dev/null` or `2>&1`; when the grep is not the whole
 command, the answer asks for the command again with `codeglance read

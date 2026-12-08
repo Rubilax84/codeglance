@@ -14,12 +14,17 @@
 //! narrows the answer to them. A grep for the bare name, every use, is
 //! never judged. A grep of named files for a name more files define than
 //! read_symbol shows (`mod tests`) runs; one for another name is answered
-//! with the read of that file (`--in`).
+//! with the read of that file (`--in`). The answer lists what the outlines
+//! hold, so a definition they miss (a class inside a function) is not in
+//! it: a refused grep made again right after runs, once.
 
 mod command;
 mod files;
 mod pattern;
+mod program;
 
+use super::board_memory::Memory;
+use super::hatch::Hatch;
 use super::{BASH_TOOL, home};
 use crate::body::READ_MAX;
 use crate::repo::Root;
@@ -35,9 +40,22 @@ use std::path::{Path, PathBuf};
 /// about a hundred tokens that costs more than the grep's lines would.
 pub const RESEND_LIMIT: usize = 400;
 
-pub struct GrepGuard;
+/// The guard's name for the refused calls it keeps.
+const REFUSED_FILE: &str = "grep-refused";
+/// Said at the end of a refusal that can be made again.
+const WAY_PAST: &str = "If the grep must run as written, make this same call again and it runs.";
+
+pub struct GrepGuard {
+    /// The folder sessions keep their own files in; without an absolute
+    /// one a refusal has no way past it.
+    sessions: PathBuf,
+}
 
 impl GrepGuard {
+    pub fn new(sessions: PathBuf) -> Self {
+        GrepGuard { sessions }
+    }
+
     /// Why the Bash call of this `PreToolUse` event should not run, with
     /// what it was after; `None` to let it run.
     pub fn refusal(&self, event: &Value) -> Option<String> {
@@ -47,17 +65,31 @@ impl GrepGuard {
         let command = event["tool_input"]["command"].as_str()?;
         let cwd = Path::new(event["cwd"].as_str()?);
         let resendable = command.chars().count() <= RESEND_LIMIT;
-        command::searches(command, home().as_deref())
+        let answer = command::searches(command, home().as_deref())
             .iter()
             .filter(|search| search.alone || resendable)
-            .find_map(|search| answer(search, cwd))
+            .find_map(|search| answer(search, cwd))?;
+        let memory = self
+            .sessions
+            .is_absolute()
+            .then(|| Memory::of(&self.sessions, event))
+            .flatten();
+        let Some(memory) = memory else {
+            return Some(answer);
+        };
+        let hatch = Hatch::new(&memory, REFUSED_FILE);
+        if hatch.take(event) {
+            return None;
+        }
+        hatch.open(event);
+        Some(format!("{answer} {WAY_PAST}"))
     }
 }
 
 /// The refusal for one search of the command: the definitions it looks
 /// for, when the tools know every name it looks for at some path it names.
 fn answer(search: &Search, cwd: &Path) -> Option<String> {
-    let all = pattern::wanted(&search.pattern)?;
+    let all = pattern::wanted(&search.patterns, search.dialect)?;
     let here = std::fs::canonicalize(cwd).ok()?;
     let mut places: Vec<String> = Vec::new();
     let mut found = Vec::new();

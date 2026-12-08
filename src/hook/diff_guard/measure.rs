@@ -4,16 +4,16 @@
 //! silent.
 
 use super::command::{Diff, GitDiff, PrDiff, Subcommand};
-use super::process;
+use crate::process;
+use crate::repo::neutral_git::{self, DIFF_OPTIONS};
 use serde_json::Value;
 use std::ffi::OsString;
+use std::process::Command;
 use std::time::Duration;
 
 /// How long `gh pr view` may take: past it the call runs as asked.
 const GH_TIMEOUT: Duration = Duration::from_secs(3);
 const GIT_TIMEOUT: Duration = Duration::from_secs(4);
-/// Added to every measuring call: no external program, however configured.
-const MEASURING: &[&str] = &["--no-ext-diff", "--no-textconv"];
 /// Room for long names in `--stat`, so a name is not cut short.
 const STAT_WIDTH: &str = "--stat=200,160";
 
@@ -98,27 +98,28 @@ impl Measurer {
     /// The call's own revisions with `output` asked of it instead of a patch.
     fn git(&self, diff: &GitDiff, output: &str) -> Option<String> {
         // Ours first: git refuses an option after a path.
-        let mut args = vec![diff.subcommand.name().to_owned(), output.to_owned()];
-        args.extend(MEASURING.iter().map(|option| (*option).to_owned()));
+        let mut git = neutral_git::command(&self.git, &diff.dir);
+        git.args([diff.subcommand.name(), output])
+            .args(DIFF_OPTIONS);
         if diff.subcommand == Subcommand::Show {
-            args.push("--format=".to_owned());
+            git.arg("--format=");
         }
-        args.extend(diff.args.iter().cloned());
-        process::output(&self.git, &args, &diff.dir, GIT_TIMEOUT)
+        git.args(diff.measured_args());
+        process::output(git, GIT_TIMEOUT)
     }
 
     fn pr_overview(&self, diff: &PrDiff, limit: usize) -> Option<Overview> {
-        let mut args: Vec<String> = [
-            "pr",
-            "view",
-            &diff.number,
-            "--json",
-            "additions,deletions,files",
-        ]
-        .map(String::from)
-        .into();
-        args.extend(diff.repo.iter().cloned());
-        let answer = process::output(&self.gh, &args, &diff.dir, self.gh_timeout)?;
+        let mut gh = Command::new(&self.gh);
+        gh.current_dir(&diff.dir)
+            .args([
+                "pr",
+                "view",
+                &diff.number,
+                "--json",
+                "additions,deletions,files",
+            ])
+            .args(&diff.repo);
+        let answer = process::output(gh, self.gh_timeout)?;
         pr_overview(&serde_json::from_str(&answer).ok()?, limit)
     }
 }

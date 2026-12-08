@@ -125,7 +125,7 @@ fn guard_refusal(event: &Value) -> Option<String> {
     ReadGuard::standard()
         .with_sessions(sessions_dir().unwrap_or_default())
         .refusal(event)
-        .or_else(|| GrepGuard.refusal(event))
+        .or_else(|| GrepGuard::new(sessions_dir().unwrap_or_default()).refusal(event))
         .or_else(|| DiffGuard::standard(sessions_dir()?).refusal(event))
         .or_else(|| RereadGuard::new(sessions_dir()?).refusal(event))
         .or_else(|| {

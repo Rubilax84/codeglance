@@ -10,6 +10,8 @@
 //! after a `cd` that cannot be followed - none is read.
 
 use super::files::Files;
+use super::pattern::Dialect;
+use super::program::Program;
 use crate::shell::{self, GREPS, Segment};
 use std::path::{Path, PathBuf};
 
@@ -18,9 +20,6 @@ const SHOWING_PIPES: &[&str] = &["head", "tail", "sort", "cat"];
 const GIT: &str = "git";
 const GIT_GREP: &str = "grep";
 const END_OF_OPTIONS: &str = "--";
-/// What joins the patterns of several `-e`: a line matching any of them is
-/// matched, which is what an alternation says.
-const ALTERNATION: &str = "|";
 
 /// The options that give the pattern, and the ones that take it from a file.
 const PATTERN_OPTIONS: &[&str] = &["-e", "--regexp"];
@@ -71,79 +70,16 @@ const LONG_WITH_VALUE: &[&str] = &[
 /// given, that directory.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Search {
-    pub pattern: String,
+    /// One for each `-e`: a line matching any of them is matched.
+    pub patterns: Vec<String>,
+    /// How the program reads them.
+    pub dialect: Dialect,
     pub paths: Vec<PathBuf>,
     /// The files of those paths it searches.
     pub files: Files,
     /// Whether the command is this search and its `cd`s only: anything else
     /// in it has to run again when the search is refused.
     pub alone: bool,
-}
-
-/// The program, for its short options that take a value, the ones whose
-/// output an answer of definitions is not and the filters it takes: the
-/// same letter means another thing in grep and in ripgrep (`-r`, `-E`);
-/// `git grep` takes grep's.
-#[derive(Clone, Copy)]
-enum Program {
-    Grep,
-    Ripgrep,
-    Ag,
-}
-
-impl Program {
-    fn of(program: &str) -> Program {
-        match program {
-            "rg" => Program::Ripgrep,
-            "ag" => Program::Ag,
-            _ => Program::Grep,
-        }
-    }
-
-    fn letters_with_value(self) -> &'static str {
-        match self {
-            Program::Grep => "efABCmdD",
-            Program::Ripgrep => "efABCmMjrEgt",
-            Program::Ag => "ABCm",
-        }
-    }
-
-    /// A filter on the files it does not keep (`-T`, ag's `-G`) or another
-    /// output than the lines matched (`-L`, `-c`, `-q`).
-    fn letters_not_answered(self) -> &'static str {
-        match self {
-            Program::Grep => "Lcq",
-            Program::Ripgrep => "Tcq",
-            Program::Ag => "GgLc",
-        }
-    }
-
-    /// The filter `option` names the files by, when this program takes it.
-    fn filter(self, option: &str) -> Option<Filter> {
-        match (self, option) {
-            (Program::Grep, "--include") => Some(Filter::Glob),
-            (Program::Ripgrep, "--glob" | "-g") => Some(Filter::Glob),
-            (Program::Ripgrep, "--type" | "-t") => Some(Filter::Type),
-            _ => None,
-        }
-    }
-}
-
-/// How a filter names the files a search keeps.
-#[derive(Clone, Copy)]
-enum Filter {
-    Glob,
-    Type,
-}
-
-impl Filter {
-    /// Keep the files `value` names; `None` for a value it cannot read.
-    fn keep(self, files: &mut Files, value: &str) -> Option<()> {
-        match self {
-            Filter::Glob => files.include(value),
-            Filter::Type => files.include_type(value),
-        }
-    }
 }
 
 /// Every search of `command` the guard can read, in order: each pipeline
@@ -161,7 +97,7 @@ pub fn searches(command: &str, home: Option<&Path>) -> Vec<Search> {
             if !segments[at + 1..pipeline.end].iter().all(shows_lines) {
                 return None;
             }
-            let (pattern, paths, files) = grep(&segments[*at])?;
+            let (patterns, dialect, paths, files) = grep(&segments[*at])?;
             let paths = match paths.is_empty() {
                 true => vec![dir.clone()],
                 false => paths.iter().map(|path| dir.join(path)).collect(),
@@ -170,7 +106,8 @@ pub fn searches(command: &str, home: Option<&Path>) -> Vec<Search> {
                 pipeline.contains(other) || segments[*other].text.trim().is_empty()
             });
             Some(Search {
-                pattern,
+                patterns,
+                dialect,
                 paths,
                 files,
                 alone,
@@ -187,16 +124,16 @@ fn pipeline_end(segments: &[Segment], at: usize) -> usize {
         .map_or(segments.len(), |after| at + 1 + after)
 }
 
-/// The pattern, the paths and the files kept of a segment that is a plain
-/// grep.
-fn grep(segment: &Segment) -> Option<(String, Vec<String>, Files)> {
+/// The patterns, their dialect, the paths and the files kept of a segment
+/// that is a plain grep.
+fn grep(segment: &Segment) -> Option<Arguments> {
     if !shell::is_plain(&segment.text) {
         return None;
     }
     let words = shell::words(&segment.text);
     let (kind, args) = match shell::command(&words) {
         [git, sub, args @ ..] if shell::program(git) == GIT && sub == GIT_GREP => {
-            (Program::Grep, args)
+            (Program::of(GIT_GREP), args)
         }
         [program, args @ ..] if GREPS.contains(&shell::program(program)) => {
             (Program::of(shell::program(program)), args)
@@ -214,10 +151,13 @@ fn shows_lines(segment: &Segment) -> bool {
             .is_some_and(|program| SHOWING_PIPES.contains(&shell::program(program)))
 }
 
-/// The pattern (the `-e`s joined), the paths and the files kept of a
-/// grep's arguments; `None` for a pattern file, an inverted match, a filter
-/// on the files it cannot keep or another output than the lines matched.
-fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>, Files)> {
+/// The patterns of a grep, their dialect, its paths and the files it keeps.
+type Arguments = (Vec<String>, Dialect, Vec<String>, Files);
+
+/// The arguments of a grep; `None` for a pattern file, an inverted match, a
+/// filter on the files it cannot keep or another output than the lines
+/// matched.
+fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option<Arguments> {
     let mut patterns = Vec::new();
     let mut positional = Vec::new();
     let mut files = Files::default();
@@ -245,6 +185,7 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>, Fil
                 (None, true) => Some(words.next()?.clone()),
                 (None, false) => None,
             };
+            dialect = kind.dialect(&name).unwrap_or(dialect);
             if PATTERN_OPTIONS.contains(&name.as_str()) {
                 patterns.push(value?);
             } else if let Some(filter) = kind.filter(&name) {
@@ -260,6 +201,7 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>, Fil
             if letter == INVERT_LETTER || kind.letters_not_answered().contains(letter) {
                 return None;
             }
+            dialect = kind.dialect(&format!("-{letter}")).unwrap_or(dialect);
             if !kind.letters_with_value().contains(letter) {
                 continue;
             }
@@ -280,12 +222,10 @@ fn arguments(kind: Program, args: &[String]) -> Option<(String, Vec<String>, Fil
             break;
         }
     }
-    let pattern = match patterns.len() {
-        0 if !positional.is_empty() => positional.remove(0),
-        0 => return None,
-        _ => patterns.join(ALTERNATION),
-    };
-    Some((pattern, positional, files))
+    if patterns.is_empty() && !positional.is_empty() {
+        patterns.push(positional.remove(0));
+    }
+    (!patterns.is_empty()).then_some((patterns, dialect, positional, files))
 }
 
 #[cfg(test)]
@@ -305,7 +245,7 @@ mod tests {
                     .iter()
                     .map(|p| p.to_string_lossy().into_owned())
                     .collect();
-                (s.pattern, paths.join(" "))
+                (s.patterns.join("|"), paths.join(" "))
             })
     }
 
@@ -565,9 +505,45 @@ mod tests {
             None,
         )
         .into_iter()
-        .map(|search| search.pattern)
+        .map(|search| search.patterns.join("|"))
         .collect();
         assert_eq!(all, ["class Cart"], "a grep piped on to wc is not read");
+    }
+
+    #[test]
+    fn each_program_reads_its_pattern_in_the_dialect_its_options_say() {
+        let dialect = |command: &str| searches(command, None).first().map(|s| s.dialect);
+        let cases = [
+            ("grep -rn 'fn a' src", Dialect::Basic),
+            ("grep -rnE 'fn a' src", Dialect::Extended),
+            ("grep --extended-regexp 'fn a' src", Dialect::Extended),
+            ("grep -P 'fn a' src", Dialect::Extended),
+            ("grep -rF 'fn a' src", Dialect::Fixed),
+            ("grep --fixed-strings 'fn a' src", Dialect::Fixed),
+            ("grep -E -G 'fn a' src", Dialect::Basic),
+            ("grep -F --basic-regexp 'fn a' src", Dialect::Basic),
+            ("egrep 'fn a' src", Dialect::Extended),
+            ("fgrep 'fn a' src", Dialect::Fixed),
+            ("git grep -E 'fn a'", Dialect::Extended),
+            ("git grep 'fn a'", Dialect::Basic),
+            ("rg 'fn a' src", Dialect::Extended),
+            ("rg -E utf8 'fn a' src", Dialect::Extended),
+            ("rg -F 'fn a' src", Dialect::Fixed),
+            ("rg --fixed-strings 'fn a' src", Dialect::Fixed),
+            ("rg -P 'fn a' src", Dialect::Extended),
+            ("ag 'fn a' src", Dialect::Extended),
+            ("ag -Q 'fn a' src", Dialect::Fixed),
+            ("ag --literal 'fn a' src", Dialect::Fixed),
+        ];
+        for (command, want) in cases {
+            assert_eq!(dialect(command), Some(want), "{command}");
+        }
+        let patterns = |command: &str| searches(command, None).remove(0).patterns;
+        assert_eq!(patterns("grep -e 'fn a' -e 'fn b' src"), ["fn a", "fn b"]);
+        assert_eq!(
+            patterns("rg --regexp='fn a' -e'fn b' src"),
+            ["fn a", "fn b"]
+        );
     }
 
     #[test]
@@ -600,7 +576,7 @@ mod tests {
         ] {
             let patterns: Vec<String> = searches(command, Some(Path::new(HOME)))
                 .into_iter()
-                .map(|search| search.pattern)
+                .map(|search| search.patterns.join("|"))
                 .filter(|pattern| pattern.contains("class"))
                 .collect();
             assert!(patterns.is_empty(), "{command}: {patterns:?}");

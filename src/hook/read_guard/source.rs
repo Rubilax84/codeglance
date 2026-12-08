@@ -6,15 +6,20 @@ use super::MOST_OF_A_FILE_PERCENT;
 use super::reads::FileRead;
 use crate::outline::Outliners;
 use crate::outlines::{MAX_PARSE_BYTES, count_lines};
+use crate::process;
 use crate::regular_file::read_regular;
+use crate::repo::git::records;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::time::Duration;
+
+/// How long git may take to say which files it ignores: past it, none.
+const GIT_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub struct SourceRead {
     /// From its repository's top level.
     pub relative: String,
     pub file: PathBuf,
-    root: PathBuf,
     pub lines: usize,
     /// The lines the read takes.
     pub taken: usize,
@@ -33,7 +38,6 @@ impl SourceRead {
         let lines = count_lines(&bytes);
         Some(SourceRead {
             relative: file.strip_prefix(root).ok()?.to_str()?.to_owned(),
-            root: root.to_path_buf(),
             taken: read.taken(lines),
             range: read.is_ranged().then(|| (read.first, read.last(lines))),
             file,
@@ -52,13 +56,6 @@ impl SourceRead {
     pub fn takes_most(&self) -> bool {
         self.taken * 100 >= self.lines * MOST_OF_A_FILE_PERCENT
     }
-
-    /// Whether git ignores the file: map_file refuses it, so the outline
-    /// is no way in. Asked only of a read about to be refused, since it
-    /// starts git.
-    pub fn ignored(&self) -> bool {
-        git_ignores(&self.root, &self.relative)
-    }
 }
 
 fn bytes_of(file: &Path) -> Option<Vec<u8>> {
@@ -71,14 +68,42 @@ pub fn repository_of(file: &Path) -> Option<&Path> {
     file.ancestors().find(|dir| dir.join(".git").exists())
 }
 
-/// Whether git ignores `relative`, a path from the top level `root`.
-pub fn git_ignores(root: &Path, relative: &str) -> bool {
-    crate::repo::git::command(root)
-        .args(["check-ignore", "-q", "--", relative])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+/// The files of `files` git ignores, which map_file refuses, so the
+/// outline is no way in. One `git check-ignore` for each repository among
+/// them, the paths given on its input; a file outside any repository, or a
+/// git that fails, is none ignored.
+pub fn ignored_by_git<'a>(files: impl IntoIterator<Item = &'a Path>) -> BTreeSet<PathBuf> {
+    let mut by_root: BTreeMap<&Path, BTreeSet<&str>> = BTreeMap::new();
+    for file in files {
+        let Some(root) = repository_of(file) else {
+            continue;
+        };
+        if let Some(relative) = file.strip_prefix(root).ok().and_then(Path::to_str) {
+            by_root.entry(root).or_default().insert(relative);
+        }
+    }
+    by_root
+        .iter()
+        .flat_map(|(root, relatives)| {
+            check_ignore(root, relatives)
+                .into_iter()
+                .map(|relative| root.join(relative))
+        })
+        .collect()
+}
+
+/// Of `relatives`, paths from the top level `root`, those git ignores.
+fn check_ignore(root: &Path, relatives: &BTreeSet<&str>) -> Vec<String> {
+    let mut git = crate::repo::git::command(root);
+    git.args(["check-ignore", "--stdin", "-z"]);
+    let input: Vec<u8> = relatives
+        .iter()
+        .flat_map(|relative| relative.bytes().chain([0]))
+        .collect();
+    // Exit status 1 is none ignored, which is also what no answer is.
+    process::output_fed(git, input, GIT_TIMEOUT)
+        .map(|out| records(out.as_bytes()).map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -1,12 +1,13 @@
-//! The git commands codeglance runs, with argument arrays and with nothing
-//! a repository's own configuration names run on the way: these commands
-//! run on any folder an agent reads or greps, a downloaded one included.
+//! The git commands codeglance runs, with argument arrays and through
+//! `neutral_git`, so nothing a repository's own configuration names runs
+//! on the way.
 
 use anyhow::{Context, Result, bail};
-use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
+pub(crate) const GIT: &str = "git";
 const MODE_REGULAR: &str = "100644";
 const MODE_EXECUTABLE: &str = "100755";
 
@@ -72,7 +73,7 @@ fn is_unwatched(tag: &str) -> bool {
 /// How the working tree differs from the index: `Y` of porcelain v1 is the
 /// index-to-worktree column, the one that says the index blob id is stale.
 pub fn worktree_changes(root: &Path) -> Result<Vec<Change>> {
-    let out = run_hashing(
+    let out = run(
         root,
         &[
             "--no-optional-locks",
@@ -108,70 +109,13 @@ pub(crate) fn records(out: &[u8]) -> impl Iterator<Item = &str> {
         .filter_map(|record| std::str::from_utf8(record).ok())
 }
 
-/// A git command in `dir`. A repository's `.git/config` can name a program
-/// for git to run whenever it reads the index (`core.fsmonitor`), so that
-/// is switched off for every command.
+/// Git in `dir`, run neutral (`neutral_git`).
 pub(crate) fn command(dir: &Path) -> Command {
-    let mut git = Command::new("git");
-    git.arg("-C")
-        .arg(dir)
-        .args(["-c", "core.fsmonitor=false"])
-        .stdin(Stdio::null());
-    git
+    super::neutral_git::command(OsStr::new(GIT), dir)
 }
 
 pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
     output(command(dir), args)
-}
-
-/// For a command that hashes files on disk (`status`, `diff` against the
-/// working tree): those pass through the clean or process filter the
-/// repository configures for them, a program of its choosing, so every
-/// filter it names is emptied first, which git takes as no filter, and
-/// made optional, since git refuses to go on without a required one.
-pub(crate) fn run_hashing(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let mut git = command(dir);
-    let from = std::env::var("GIT_CONFIG_COUNT")
-        .ok()
-        .and_then(|count| count.parse::<usize>().ok())
-        .unwrap_or(0);
-    let neutral: Vec<(String, &str)> = filters(dir)
-        .iter()
-        .flat_map(|filter| {
-            FILTER_PROGRAMS
-                .iter()
-                .map(move |program| (format!("{filter}.{program}"), ""))
-                .chain([(format!("{filter}.required"), "false")])
-        })
-        .collect();
-    for (i, (key, value)) in neutral.iter().enumerate() {
-        git.env(format!("GIT_CONFIG_KEY_{}", from + i), key)
-            .env(format!("GIT_CONFIG_VALUE_{}", from + i), value);
-    }
-    git.env("GIT_CONFIG_COUNT", (from + neutral.len()).to_string());
-    output(git, args)
-}
-
-/// The keys of a filter driver that name a program.
-const FILTER_PROGRAMS: [&str; 3] = ["clean", "smudge", "process"];
-
-/// The filter drivers configured at any level, as `filter.<name>`.
-fn filters(dir: &Path) -> BTreeSet<String> {
-    let keys = run(
-        dir,
-        &[
-            "config",
-            "--name-only",
-            "-z",
-            "--get-regexp",
-            r"^filter\..+\.(clean|smudge|process|required)$",
-        ],
-    )
-    .unwrap_or_default();
-    records(&keys)
-        .filter_map(|key| key.rsplit_once('.'))
-        .map(|(filter, _)| filter.to_owned())
-        .collect()
 }
 
 fn output(mut git: Command, args: &[&str]) -> Result<Vec<u8>> {
