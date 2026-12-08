@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A file outlined once is read whole without a second call.** The read
+  guard still refuses a long file read whole and shows its outline, but once
+  the context was shown that outline (by the refusal, `codeglance file` in
+  Bash or the MCP `map_file`), a later whole or most-of-file read of the same
+  unchanged file runs. A changed file, another session or subagent, and files
+  read together are judged as before; a compaction forgets the outlines.
 - **Java, Vue, Svelte and Astro files are outlined.** Java (tree-sitter,
   +0.5 MB): classes, interfaces, enums, records (as classes), annotation
   types (as interfaces), constructors, methods and `static final` constants,

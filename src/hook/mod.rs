@@ -95,6 +95,7 @@ pub fn answer(event: &Value) -> Option<Value> {
                 .flatten();
             if name == POST_TOOL_USE {
                 RereadGuard::new(sessions.clone()).record(event);
+                read_guard::record_outlines(&sessions, event);
             }
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
             joined(name, [board, context_size, same_file])
