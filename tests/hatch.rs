@@ -82,8 +82,8 @@ fn rereads_refused_in_one_batch_each_run_when_the_batch_is_made_again() {
         let event = |name| bash(repo.path(), &transcript, name, &cat, &text);
         assert_eq!(hook_at_home(&event("PreToolUse"), home.path()), "");
         hook_at_home(&event("PostToolUse"), home.path());
-        let sed = format!("sed -n 1,1p {file}");
-        rereads.push(bash(repo.path(), &transcript, "PreToolUse", &sed, &text));
+        let again = format!("cat -n {file}");
+        rereads.push(bash(repo.path(), &transcript, "PreToolUse", &again, &text));
     }
     assert!(batch(&rereads, home.path()).iter().all(|out| denied(out)));
     assert_eq!(

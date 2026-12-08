@@ -160,8 +160,12 @@ map_file outlines: the whole file, or a range of 80% of its lines or more.
 A range is the way an agent refused once reads the file anyway, so it is
 refused the same way, by its lines. Files that are not long are judged
 together: when one call reads several of them whole and their lines pass
-300 (two long files' worth), it is refused the same way, naming each file
-with its lines. A `cat` with no quote in it may use globs and braces
+600 (four long files' worth), it is refused the same way, naming each file
+with its lines. Each short file is cheaper to read than to outline, and so
+are the few an agent names to change them together, so no call of up to
+four short files is refused; the rule is for a folder's worth printed at
+once, where one outline of the folder pays. A file whose outline the
+context saw, or that it works on (below), does not count in those lines. A `cat` with no quote in it may use globs and braces
 (`cat src/*.ts`, `cat src/{a,b}.ts`): they stand for the files they match
 there, up to 256 of them. `cat` may number or show its lines (`-n`, `-b`,
 `-A` and the other options that still print every line), end its options
@@ -185,8 +189,7 @@ call, while the file is unchanged (same size and modification time; an edit
 may have moved the outline, so it is shown again). An outline is shown by a
 refusal that carried it, or by a successful `codeglance file <path>` in Bash or
 the MCP `map_file`, which the `PostToolUse` hook records; a refusal without one
-(binary, no symbols, several files together) records nothing, and files read
-together are judged as before. Only the path, size and time are kept, in
+(binary, no symbols, several files together) records nothing. Only the path, size and time are kept, in
 `outlined-files` of the session's (or subagent's) folder, the last 256; a
 compaction or `/clear` forgets them with the reads.
 
@@ -204,7 +207,7 @@ in `edited-files` of the session's (or subagent's) folder. This is looked
 up only for a long file about to be refused: the new part of the
 transcript and one read of each board, a few milliseconds even on a
 200 MB transcript. Codex's transcript is not read. Files read together
-are judged as before.
+are looked up the same way, only when their lines pass 600.
 
 A context that ignores the refusals stops being refused. Each refused call
 made again is counted (`retried-read-refused` in its folder, never cleared
@@ -229,7 +232,17 @@ compaction or `/clear` forgets them, and only the last 200 are kept. An
 output too long to show (persisted to a file), failed (anything on stderr)
 or interrupted is not kept, nor are the lines past where a Read stopped
 short. A call that does anything else, a file outside git or ignored by
-it, and a range only partly read before run as asked.
+it, a range only partly read before and a range of at most 20 lines (an
+agent aiming at the lines it is about to edit; the refusal and the call
+made again would cost more) run as asked. A Read is refused only after a
+read Claude Code counts as the one an Edit needs: a Read shown whole (not
+cut short with no `limit`), or a Bash view of one file in one command with
+no pipe, redirection or expansion
+([tools reference](https://code.claude.com/docs/en/tools-reference), Edit
+tool behavior). After any other (`cat a.rs b.rs`, `cd src && cat a.rs`,
+`cat a.rs 2>/dev/null`) the agent needs the Read to edit the file, so it
+runs; a Bash call printing the same lines again is still refused. Kept
+reads written by an older version are dropped.
 
 It also answers a grep in Bash that looks for where a name is defined:
 `grep -rn "class OrdersService" apps libs`, `rg 'fn\s+total(' src`,

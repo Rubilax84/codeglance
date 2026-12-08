@@ -2,14 +2,27 @@
 
 ## Unreleased
 
+- **The reread guard never stands between an agent and its Edit.** A Read
+  is refused only after a read Claude Code counts as the one an Edit needs:
+  a Read shown whole, or a Bash view of one file in one command with no
+  pipe, redirection or expansion. After `cat a.rs b.rs`, a `cd` before the
+  `cat`, `2>/dev/null` or a Read cut short with no `limit`, the Read runs;
+  a Bash call printing the lines again is still refused. A range of at most
+  20 lines is never refused. `reread-records` keep whether a read counts
+  for an Edit; lines written by an older version are dropped.
+- **Files read together are refused past 600 lines, not 300.** No call of
+  up to four short files is refused: each is cheaper to read than to
+  outline, and an agent naming a few to change them needs them all. A file
+  whose outline the context saw, or that it edited or claimed, does not
+  count in those lines.
 - **A file the context works on reads whole.** The read guard no longer
   refuses a long file the session's (or subagent's own) transcript shows
   an `Edit`, `MultiEdit`, `Write` or `NotebookEdit` of, nor one an open
   board claim of the session's holds (by `session_id` or by its board
   name). The transcript is read from where the last look stopped, at most
   its last 4 MiB at once, and the files found are kept in `edited-files`;
-  it is looked at only for a long file about to be refused. Files read
-  together are judged as before; Codex's transcript is not read.
+  it is looked at only for a long file about to be refused. Codex's
+  transcript is not read.
 - **A context that makes every refused call again stops being refused.**
   Each refused call made again is counted in `retried-read-refused`; after
   two, the context's whole reads of long files run, with the outline added

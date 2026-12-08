@@ -78,5 +78,6 @@ fn record_of(file: &Path) -> Option<Record> {
         first: 1,
         last: None,
         stamp: Stamp::of(file)?,
+        opens_edit: false,
     })
 }
