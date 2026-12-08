@@ -5,6 +5,7 @@
 
 use crate::repo::git;
 use crate::repo::neutral_git::DIFF_OPTIONS;
+use crate::repo::quoted::unquoted;
 use crate::shown::is_plain;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -131,10 +132,16 @@ fn read(diff: &str, side: fn(&str) -> Option<Lines>, deleted_whole: bool) -> Hun
     hunks
 }
 
-/// The path of a `---` or `+++` line, after `prefix`; `None` for
-/// `/dev/null` and for a name no answer could show as it is.
+/// The path of a `---` or `+++` line, after `prefix`, unquoted when git
+/// quoted it (a `"` or `\` in the name); `None` for `/dev/null` and for a
+/// name no answer could show as it is.
 fn header_path(raw: &str, prefix: &str) -> Option<String> {
-    let path = raw.trim_end_matches('\t').strip_prefix(prefix)?;
+    let raw = raw.trim_end_matches('\t');
+    let raw = match raw.starts_with('"') {
+        true => unquoted(raw)?,
+        false => raw.to_owned(),
+    };
+    let path = raw.strip_prefix(prefix)?;
     is_plain(path).then(|| path.to_owned())
 }
 

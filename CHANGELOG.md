@@ -13,6 +13,10 @@
   stopped. An outline read back from the cache is taken only when its
   symbols' lines lie inside the file and in order and its names hold no
   control character.
+- **A file whose name git quotes is in the diff.** A changed file named
+  with a `"` or a `\` came out of `git diff` between quotes and was left
+  out of `review --diff`, `similar --diff`, the pull request review and
+  the commit guard; its header is now unquoted first.
 - **A refused grep is answered with what the grep would find, or runs.**
   A pattern that ends at the name (`class Order`) is answered with every
   definition whose name starts with it (`OrderService` too), since the

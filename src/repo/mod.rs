@@ -6,6 +6,7 @@ mod guard;
 mod lone;
 pub(crate) mod neutral_git;
 mod on_disk;
+pub(crate) mod quoted;
 mod real_dirs;
 mod source;
 mod toplevel;
