@@ -1,8 +1,11 @@
 //! What a change touched since a git ref: the lines each file gained, as
-//! `git diff -U0` reports them, and the untracked files, whole.
+//! `git diff -U0` reports them, and the untracked files, whole. A path whose
+//! name no answer could show as it is (a newline in it) is left out, as the
+//! scan of the repository leaves it out.
 
 use crate::repo::git;
 use crate::repo::neutral_git::DIFF_OPTIONS;
+use crate::shown::is_plain;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -48,10 +51,16 @@ pub fn since(root: &Path, reference: &str) -> Result<Hunks> {
     let out = git::run(root, &args)?;
     let mut hunks = parse(&String::from_utf8_lossy(&out));
     let untracked = git::run(root, &["ls-files", "-z", "--others", "--exclude-standard"])?;
-    for path in git::records(&untracked) {
-        hunks.insert(path.to_owned(), vec![Lines::WHOLE]);
-    }
+    hunks.extend(untracked_whole(&untracked));
     Ok(hunks)
+}
+
+/// The files `git ls-files -z --others` listed, each new whole.
+pub fn untracked_whole(listed: &[u8]) -> Hunks {
+    git::records(listed)
+        .filter(|path| is_plain(path))
+        .map(|path| (path.to_owned(), vec![Lines::WHOLE]))
+        .collect()
 }
 
 /// A ref starting with `-` would be read as an option, so it is refused
@@ -103,13 +112,9 @@ fn read(diff: &str, side: fn(&str) -> Option<Lines>, deleted_whole: bool) -> Hun
             continue;
         }
         if let Some(source) = line.strip_prefix("--- ") {
-            old = source
-                .trim_end_matches('\t')
-                .strip_prefix("a/")
-                .map(str::to_owned);
+            old = header_path(source, "a/");
         } else if let Some(target) = line.strip_prefix("+++ ") {
-            let target = target.trim_end_matches('\t');
-            current = target.strip_prefix("b/").map(str::to_owned);
+            current = header_path(target, "b/");
             if deleted_whole
                 && current.is_none()
                 && let Some(old) = old.take()
@@ -124,6 +129,13 @@ fn read(diff: &str, side: fn(&str) -> Option<Lines>, deleted_whole: bool) -> Hun
         }
     }
     hunks
+}
+
+/// The path of a `---` or `+++` line, after `prefix`; `None` for
+/// `/dev/null` and for a name no answer could show as it is.
+fn header_path(raw: &str, prefix: &str) -> Option<String> {
+    let path = raw.trim_end_matches('\t').strip_prefix(prefix)?;
+    is_plain(path).then(|| path.to_owned())
 }
 
 /// The old and new lines a hunk has still to show, from its header's

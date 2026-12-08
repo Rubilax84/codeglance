@@ -1,4 +1,6 @@
-//! The tools' answers as compact plain text: fewer tokens than JSON.
+//! The tools' answers as compact plain text: fewer tokens than JSON. Every
+//! path and name in them is `shown`: a name a repository chose could start
+//! a line of the answer that reads as the tool's own.
 
 use crate::body::Body;
 use crate::chunk::Span;
@@ -7,6 +9,7 @@ use crate::nx::Project;
 use crate::outline::{BINARY, LARGE, Outline, Symbol};
 use crate::scope::Scope;
 use crate::search::Hit;
+use crate::shown::{echoed, shown};
 use crate::similar::{FLOOR, Report};
 
 /// The languages whose code is outlined, named when there is none to answer about.
@@ -26,14 +29,14 @@ pub fn projects(projects: &[Project]) -> String {
         .iter()
         .map(|p| {
             let mut line = [
-                p.name.as_str(),
+                shown(&p.name),
                 shown_dir(&p.root),
-                &format!("[{}]", p.tags.join(", ")),
+                format!("[{}]", shown(&p.tags.join(", "))),
             ]
             .join(COLUMN_GAP);
             if let Some(alias) = &p.alias {
                 line.push_str(COLUMN_GAP);
-                line.push_str(alias);
+                line.push_str(&shown(alias));
             }
             line
         })
@@ -45,14 +48,18 @@ pub fn projects(projects: &[Project]) -> String {
 pub fn project_map(scope: &Scope, rows: &[(String, Outline)], unseen: usize) -> String {
     let files = rows.len() + unseen;
     let header = match scope {
-        Scope::Project(p) => format!("project {}  {}  {files} files", p.name, shown_dir(&p.root)),
+        Scope::Project(p) => format!(
+            "project {}  {}  {files} files",
+            shown(&p.name),
+            shown_dir(&p.root)
+        ),
         Scope::Dir(dir) => format!("dir {}  {files} files", shown_dir(dir)),
-        Scope::File(path) => format!("file {path}"),
+        Scope::File(path) => format!("file {}", shown(path)),
     };
     let lines = rows
         .iter()
         .map(|(path, outline)| {
-            let relative = relative_to(scope, path);
+            let relative = shown(relative_to(scope, path));
             let exported: Vec<String> = outline
                 .symbols
                 .iter()
@@ -90,11 +97,11 @@ pub fn file_outline(outline: &Outline) -> String {
 
 pub fn definitions(name: &str, found: &[Definition], total: usize) -> String {
     if found.is_empty() {
-        return format!("no definition of `{name}`");
+        return format!("no definition of `{}`", echoed(name));
     }
     let lines = found
         .iter()
-        .map(|d| format!("{}:{}{COLUMN_GAP}{}", d.path, d.line, described(d)))
+        .map(|d| format!("{}:{}{COLUMN_GAP}{}", shown(&d.path), d.line, described(d)))
         .collect();
     capped(None, lines, total - found.len())
 }
@@ -102,11 +109,13 @@ pub fn definitions(name: &str, found: &[Definition], total: usize) -> String {
 /// No definition is named exactly `asked`: those whose name starts with
 /// `name`, as find_symbol lists them.
 pub fn no_exact(asked: &str, name: &str, found: &[Definition], total: usize) -> String {
+    let asked = echoed(asked);
     if found.is_empty() {
         return format!("no definition of `{asked}`");
     }
     format!(
-        "no definition named exactly `{asked}`; these start with `{name}`:\n{}",
+        "no definition named exactly `{asked}`; these start with `{}`:\n{}",
+        echoed(name),
         definitions(name, found, total)
     )
 }
@@ -132,7 +141,7 @@ fn body(body: &Body) -> String {
     let d = &body.definition;
     let header = format!(
         "{}:{}-{}{COLUMN_GAP}{}",
-        d.path,
+        shown(&d.path),
         d.line,
         d.end_line,
         described(d)
@@ -155,9 +164,9 @@ fn body(body: &Body) -> String {
 
 /// `kind  name  (in Parent)  (declared at L4)`.
 fn described(d: &Definition) -> String {
-    let mut text = format!("{}{COLUMN_GAP}{}", d.kind.label(), d.name);
+    let mut text = format!("{}{COLUMN_GAP}{}", d.kind.label(), shown(&d.name));
     if let Some(parent) = &d.parent {
-        text.push_str(&format!("{COLUMN_GAP}(in {parent})"));
+        text.push_str(&format!("{COLUMN_GAP}(in {})", shown(parent)));
     }
     text.push_str(&declared(d.name_line));
     text
@@ -171,7 +180,12 @@ pub fn search_hits(hits: &[Hit], unindexed: usize) -> String {
             let span = &hit.span;
             format!(
                 "{}:{}-{}{COLUMN_GAP}{}{COLUMN_GAP}{}{COLUMN_GAP}{:.3}",
-                hit.path, span.start_line, span.end_line, span.kind, span.name, hit.score
+                shown(&hit.path),
+                span.start_line,
+                span.end_line,
+                shown(&span.kind),
+                shown(&span.name),
+                hit.score
             )
         })
         .collect();
@@ -198,12 +212,12 @@ pub fn similar(report: &Report) -> String {
     let mut file = None;
     for finding in findings.iter().filter(|f| !f.neighbours.is_empty()) {
         if file != Some(finding.path.as_str()) {
-            lines.push(finding.path.clone());
+            lines.push(shown(&finding.path));
             file = Some(finding.path.as_str());
         }
         lines.push(format!("{INDENT}{}", lines_and_name(&finding.span)));
         for hit in &finding.neighbours {
-            let path = beside(&finding.path, &hit.path);
+            let path = shown(&beside(&finding.path, &hit.path));
             let at = lines_and_name(&hit.span);
             lines.push(format!("{INDENT}{INDENT}{:.2} {path}:{at}", hit.score));
         }
@@ -225,7 +239,12 @@ pub fn similar(report: &Report) -> String {
 }
 
 fn lines_and_name(span: &Span) -> String {
-    format!("{}-{} {}", span.start_line, span.end_line, span.name)
+    format!(
+        "{}-{} {}",
+        span.start_line,
+        span.end_line,
+        shown(&span.name)
+    )
 }
 
 /// `other` as `./name` when it is in `path`'s directory, whole otherwise.
@@ -259,12 +278,12 @@ fn symbol_label(symbol: &Symbol) -> String {
     let decorator = symbol
         .decorator
         .as_ref()
-        .map(|d| format!("{d} "))
+        .map(|d| format!("{} ", shown(d)))
         .unwrap_or_default();
     let kind = symbol.kind.label();
     let what = match symbol.name == kind {
         true => kind.to_owned(),
-        false => format!("{kind} {}", symbol.name),
+        false => format!("{kind} {}", shown(&symbol.name)),
     };
     format!(
         "{decorator}{what} L{}-{}{}",
@@ -300,8 +319,12 @@ fn relative_to<'a>(scope: &Scope, path: &'a str) -> &'a str {
     }
 }
 
-fn shown_dir(dir: &str) -> &str {
-    if dir.is_empty() { "." } else { dir }
+fn shown_dir(dir: &str) -> String {
+    if dir.is_empty() {
+        ".".to_owned()
+    } else {
+        shown(dir)
+    }
 }
 
 /// Cuts `lines` at `MAX_LINES` and says how many were left out.

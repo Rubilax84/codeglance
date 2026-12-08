@@ -16,6 +16,7 @@ pub use lone::LoneFile;
 pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 
 use crate::hash::blob_sha1;
+use crate::shown::is_plain;
 use anyhow::{Context, Result, bail};
 use real_dirs::RealDirs;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -44,7 +45,9 @@ pub struct Repo {
     /// and readable, but listed once, under the other's path.
     copies: BTreeSet<String>,
     /// What git tracks that is not a regular file - a symlink, a
-    /// submodule: known, so a folder holding one is not empty, never read.
+    /// submodule - and every path whose name no answer could show as it is
+    /// (a newline in it would start a line of the answer): known, so a
+    /// folder holding one is not empty, never listed and never read.
     unread: BTreeSet<String>,
     /// What the disk knows the top-level folders holding tracked paths by,
     /// looked at on the first question (`tracks_on_disk`).
@@ -78,7 +81,7 @@ impl Repo {
         // inside the root.
         let mut real = RealDirs::new(&root);
         for entry in entries? {
-            if !entry.regular {
+            if !entry.regular || !is_plain(&entry.path) {
                 unread.insert(entry.path);
                 continue;
             }
@@ -98,6 +101,9 @@ impl Repo {
                     if let Some(blob) = files.get_mut(&path) {
                         *blob = Blob::Changed;
                     }
+                }
+                git::Change::Untracked(path) if !is_plain(&path) => {
+                    unread.insert(path);
                 }
                 git::Change::Untracked(path) => {
                     if real.holds_file(&path) {
@@ -122,6 +128,10 @@ impl Repo {
         let mut unread = BTreeSet::new();
         for (dir, repo) in parts {
             let prefixed = |path: String| format!("{dir}/{path}");
+            if !is_plain(&dir) {
+                unread.extend(repo.files.into_keys().chain(repo.unread).map(prefixed));
+                continue;
+            }
             files.extend(
                 repo.files
                     .into_iter()
@@ -178,6 +188,12 @@ impl Repo {
                 .range(prefix.clone()..)
                 .next()
                 .is_some_and(|path| path.starts_with(&prefix))
+    }
+
+    /// Whether git knows a path left out of every list for its name: a
+    /// search that says it saw everything would not have seen that file.
+    pub fn hides_any(&self) -> bool {
+        self.unread.iter().any(|path| !is_plain(path))
     }
 
     pub fn blob(&self, path: &str) -> Option<&Blob> {

@@ -13,6 +13,17 @@
   stopped. An outline read back from the cache is taken only when its
   symbols' lines lie inside the file and in order and its names hold no
   control character.
+- **No name a repository chose starts a line of an answer.** A file or
+  folder whose name holds a newline, another control character, a line
+  or paragraph separator or a mark that turns the text around is known
+  (a folder holding it is not empty) but never listed, read, diffed or
+  named, and a grep for a definition in a repository holding one runs. A
+  name inside a file, a project's name, tags and alias, and the
+  repository's own folder reach every answer (CLI, MCP and the hooks)
+  with each such character replaced by U+FFFD; a name sent to look for is
+  repeated cut at 200 characters. The orientation a subagent is given
+  carries the version that wrote it, so one an older version listed is
+  listed again.
 - **The reread guard never stands between an agent and its Edit.** A Read
   is refused only after a read Claude Code counts as the one an Edit needs:
   a Read shown whole, or a Bash view of one file in one command with no

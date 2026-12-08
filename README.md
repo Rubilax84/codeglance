@@ -1054,6 +1054,14 @@ so every path goes through one guard:
 - A file git was told not to watch (assume-unchanged, skip-worktree) is
   read only when every folder on its way from the root is a real
   directory, not a symlink.
+- A name the repository chose never starts a line of an answer. A file or
+  folder whose name holds a control character (a newline among them), a
+  line or paragraph separator or a mark that turns the text around is
+  known but never listed, read, diffed or named; a grep for a definition
+  in a repository holding one runs. Every other name an answer prints
+  (paths, symbols, projects, tags, the repository's folder) has each such
+  character replaced by U+FFFD, and a name sent to look for is repeated
+  cut at 200 characters.
 - An outline goes 32 symbols deep, and a syntax tree is read 1024 nodes
   deep: a file nested deeper is read down to there, never past the stack.
 - It writes only inside `.agent-cache/codeglance` (and the one

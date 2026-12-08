@@ -7,7 +7,7 @@
 
 use super::commit::Take;
 use crate::board::Source;
-use crate::diff::{Hunks, Lines, touched};
+use crate::diff::{Hunks, touched, untracked_whole};
 use crate::outlines::MAX_PARSE_BYTES;
 use crate::process;
 use crate::repo::neutral_git::{self, DIFF_OPTIONS};
@@ -85,11 +85,7 @@ impl Git {
         let mut git = self.command(dir);
         git.args(UNTRACKED).arg(END_OF_OPTIONS).args(paths);
         let listed = process::output(git, GIT_TIMEOUT)?;
-        Some(
-            crate::repo::git::records(listed.as_bytes())
-                .map(|path| (path.to_owned(), vec![Lines::WHOLE]))
-                .collect(),
-        )
+        Some(untracked_whole(listed.as_bytes()))
     }
 
     /// The files of the index of the repository at `root`.

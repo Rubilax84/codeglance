@@ -9,6 +9,7 @@ use super::files::Files;
 use super::pattern::{self, Wanted};
 use crate::body::READ_MAX;
 use crate::repo::Root;
+use crate::shown::shown;
 use crate::tools::{Exact, Tools};
 use std::path::Path;
 
@@ -46,7 +47,10 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
             places.extend(target);
             found.push(match place.root.dir() == here {
                 true => lines,
-                false => format!("paths from {}:\n{lines}", place.root.dir().display()),
+                false => format!(
+                    "paths from {}:\n{lines}",
+                    shown(&place.root.dir().to_string_lossy())
+                ),
             });
         }
         reads.push(read_command(&wanted.name, &files));

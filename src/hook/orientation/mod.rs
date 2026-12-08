@@ -27,6 +27,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// How long words listed are kept even with nothing changed, in seconds.
 const KEPT_FOR: u64 = 24 * 60 * 60;
 const GIT_INDEX: &str = ".git/index";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub struct Orientation {
     /// Where the words of each repository are kept.
@@ -68,11 +69,16 @@ fn listed(root: &Root) -> Option<String> {
         || root.dir().to_string_lossy(),
         |name| name.to_string_lossy(),
     );
-    Some(text::orientation(&name, &paths, nx::discover(&repo).len()))
+    Some(text::orientation(
+        &crate::shown::shown(&name),
+        &paths,
+        nx::discover(&repo).len(),
+    ))
 }
 
 /// What changes when the repository's files may have: its git index, or
-/// the folder of repositories itself, and the day.
+/// the folder of repositories itself, and the day; and the version that
+/// wrote the words, so words an older one listed are listed again.
 fn stamp_of(root: &Path, now: SystemTime) -> Option<String> {
     let index = root.join(GIT_INDEX);
     let watched = match index.is_file() {
@@ -83,7 +89,7 @@ fn stamp_of(root: &Path, now: SystemTime) -> Option<String> {
     let changed = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     let day = now.duration_since(UNIX_EPOCH).ok()?.as_secs() / KEPT_FOR;
     Some(format!(
-        "{}.{} {} {day}",
+        "{VERSION} {}.{} {} {day}",
         changed.as_secs(),
         changed.subsec_nanos(),
         meta.len()

@@ -27,7 +27,8 @@ pub enum Exact {
     Found { lines: String, total: usize },
     /// None is there.
     Nowhere,
-    /// Source the tools do not outline may hold one: only a grep can say.
+    /// Source the tools do not outline, or a file no answer could name,
+    /// may hold one: only a grep can say.
     Unknown,
 }
 
@@ -113,7 +114,7 @@ impl Tools {
         let repo = self.scan()?;
         let mut paths = scope::paths(&repo, target)?;
         paths.retain(|path| keeps(path));
-        if self.other_code_may_define(&repo, &paths, name, kinds) {
+        if repo.hides_any() || self.other_code_may_define(&repo, &paths, name, kinds) {
             return Ok(Exact::Unknown);
         }
         let exact: Vec<Definition> = self
