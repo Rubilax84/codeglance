@@ -13,6 +13,9 @@
   stopped. An outline read back from the cache is taken only when its
   symbols' lines lie inside the file and in order and its names hold no
   control character.
+- **A method called `method` keeps its name.** Only a constructor named
+  after its kind is shown once (`constructor L2-2`); any other member
+  whose name is its kind is shown with both.
 - **TypeScript namespaces and nested Python classes are outlined.** A
   `namespace`, `declare namespace`, `module 'x'`, `declare module 'x'` and
   `declare global` are modules holding what they declare, 32 deep at

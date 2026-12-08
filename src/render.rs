@@ -6,7 +6,7 @@ use crate::body::Body;
 use crate::chunk::Span;
 use crate::find::Definition;
 use crate::nx::Project;
-use crate::outline::{BINARY, LARGE, Outline, Symbol};
+use crate::outline::{BINARY, LARGE, Outline, Symbol, SymbolKind};
 use crate::scope::Scope;
 use crate::search::Hit;
 use crate::shown::{echoed, shown};
@@ -281,7 +281,7 @@ fn symbol_label(symbol: &Symbol) -> String {
         .map(|d| format!("{} ", shown(d)))
         .unwrap_or_default();
     let kind = symbol.kind.label();
-    let what = match symbol.name == kind {
+    let what = match symbol.kind == SymbolKind::Constructor && symbol.name == kind {
         true => kind.to_owned(),
         false => format!("{kind} {}", shown(&symbol.name)),
     };

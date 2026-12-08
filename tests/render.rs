@@ -245,3 +245,30 @@ fn a_name_sent_is_echoed_cut_short() {
     assert!(text.len() < 300, "{}", text.len());
     assert!(text.ends_with("…`"), "{text}");
 }
+
+#[test]
+fn a_constructor_is_named_once_and_a_member_named_like_its_kind_keeps_its_name() {
+    let member = |kind: SymbolKind, name: &str| Symbol {
+        kind,
+        ..function(name, 2)
+    };
+    let mut class = function("Cart", 1);
+    class.kind = SymbolKind::Class;
+    class.end_line = 5;
+    class.children = vec![
+        member(SymbolKind::Constructor, "constructor"),
+        member(SymbolKind::Method, "method"),
+        member(SymbolKind::Getter, "get"),
+        member(SymbolKind::Constructor, "Cart"),
+    ];
+    let outline = Outline {
+        parsed_as: "typescript".into(),
+        lines: 5,
+        symbols: vec![class],
+    };
+    let text = render::file_outline(&outline);
+    assert!(text.contains("  export constructor L2-2\n"), "{text}");
+    assert!(text.contains("  export method method L2-2\n"), "{text}");
+    assert!(text.contains("  export get get L2-2\n"), "{text}");
+    assert!(text.contains("  export constructor Cart L2-2\n"), "{text}");
+}
