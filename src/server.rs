@@ -6,7 +6,9 @@ mod board;
 mod review;
 
 use crate::board::{Board, Callers, Seat, Seats};
+use crate::embed::Embedder;
 use crate::review::Review;
+use crate::roots::Roots;
 use crate::search::Search;
 use crate::tools::Tools;
 use anyhow::{Result, anyhow};
@@ -33,7 +35,9 @@ class, type or constant is defined, call find_symbol instead of grep. To see \
 the code of a function, method, class or type you can name, call read_symbol: one call instead \
 of find_symbol and then Read (Read the lines before you edit them). To see what a directory or \
 project holds, call map_project instead of listing and opening files; list_projects names the \
-projects of a monorepo. Use grep in Bash for text and for every place something is used.";
+projects of a monorepo. Use grep in Bash for text and for every place something is used. Every \
+tool but the board's and review_diff takes an optional `repo`, the absolute path of another local \
+repository, to answer about it instead of this one.";
 const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
 the code does before guessing names with grep.";
 const SEARCH_TOOL: &str = "search_code";
@@ -41,16 +45,33 @@ const SEARCH_TOOL: &str = "search_code";
 /// behind tool search: an agent skips the search step, so a deferred tool is a tool never called.
 pub const ALWAYS_LOAD_META: &str = "anthropic/alwaysLoad";
 
+/// The repository a call is about, in every tool that can be asked about another.
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+pub struct Elsewhere {
+    /// Optional: the absolute path of another local repository, or of a folder of them, to answer about instead of this one.
+    pub repo: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+pub struct ListProjectsArgs {
+    #[serde(flatten)]
+    pub at: Elsewhere,
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapProjectArgs {
     /// A project name or import alias from list_projects, or a directory or file path relative to the repository root.
     pub target: String,
+    #[serde(flatten)]
+    pub at: Elsewhere,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapFileArgs {
     /// A file path relative to the repository root.
     pub path: String,
+    #[serde(flatten)]
+    pub at: Elsewhere,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -59,6 +80,8 @@ pub struct FindSymbolArgs {
     pub name: String,
     /// Optional: a project name, alias or directory to search in instead of the whole repository.
     pub target: Option<String>,
+    #[serde(flatten)]
+    pub at: Elsewhere,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -67,6 +90,8 @@ pub struct ReadSymbolArgs {
     pub name: String,
     /// Optional: a project name, alias or directory to search in instead of the whole repository.
     pub target: Option<String>,
+    #[serde(flatten)]
+    pub at: Elsewhere,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -75,12 +100,16 @@ pub struct SearchCodeArgs {
     pub query: String,
     /// Optional: a project name, alias, directory or file to search in instead of the whole repository.
     pub target: Option<String>,
+    #[serde(flatten)]
+    pub at: Elsewhere,
 }
 
 #[derive(Clone)]
 pub struct Server {
-    tools: Arc<Tools>,
-    search: Option<Arc<Search>>,
+    /// The repository served and the others asked about by path.
+    roots: Arc<Roots>,
+    /// Whether the served repository can be searched.
+    searches: bool,
     /// The seats at the repository's board of the session and of its
     /// subagents; none without a home.
     seats: Option<Arc<Seats>>,
@@ -95,14 +124,10 @@ impl Server {
     /// Without `search` the search_code tool is not listed at all, nor
     /// the board's tools without `seats`. review_diff is always listed,
     /// and refuses without `review`.
-    pub fn new(
-        tools: Tools,
-        search: Option<Search>,
-        seats: Option<Seats>,
-        review: Option<Review>,
-    ) -> Self {
+    pub fn new(roots: Roots, seats: Option<Seats>, review: Option<Review>) -> Self {
         let mut tool_router = Self::tool_router();
-        if search.is_none() {
+        let searches = roots.searches();
+        if !searches {
             tool_router.remove_route(SEARCH_TOOL);
         }
         if seats.is_some() {
@@ -113,8 +138,8 @@ impl Server {
         }
         tool_router.merge(Self::review_router());
         Server {
-            tools: Arc::new(tools),
-            search: search.map(Arc::new),
+            roots: Arc::new(roots),
+            searches,
             seats: seats.map(Arc::new),
             review: review.map(Arc::new),
             tool_router,
@@ -130,8 +155,8 @@ impl Server {
             open_world_hint = false
         )
     )]
-    fn list_projects(&self) -> CallToolResult {
-        reply(self.tools.list_projects())
+    fn list_projects(&self, Parameters(args): Parameters<ListProjectsArgs>) -> CallToolResult {
+        self.about(&args.at, |tools| tools.list_projects())
     }
 
     #[tool(
@@ -144,7 +169,7 @@ impl Server {
         )
     )]
     fn map_project(&self, Parameters(args): Parameters<MapProjectArgs>) -> CallToolResult {
-        reply(self.tools.map_project(&args.target))
+        self.about(&args.at, |tools| tools.map_project(&args.target))
     }
 
     #[tool(
@@ -157,7 +182,7 @@ impl Server {
         )
     )]
     fn map_file(&self, Parameters(args): Parameters<MapFileArgs>) -> CallToolResult {
-        reply(self.tools.map_file(&args.path))
+        self.about(&args.at, |tools| tools.map_file(&args.path))
     }
 
     #[tool(
@@ -170,7 +195,9 @@ impl Server {
         )
     )]
     fn find_symbol(&self, Parameters(args): Parameters<FindSymbolArgs>) -> CallToolResult {
-        reply(self.tools.find_symbol(&args.name, args.target.as_deref()))
+        self.about(&args.at, |tools| {
+            tools.find_symbol(&args.name, args.target.as_deref())
+        })
     }
 
     #[tool(
@@ -183,7 +210,9 @@ impl Server {
         )
     )]
     fn read_symbol(&self, Parameters(args): Parameters<ReadSymbolArgs>) -> CallToolResult {
-        reply(self.tools.read_symbol(&args.name, args.target.as_deref()))
+        self.about(&args.at, |tools| {
+            tools.read_symbol(&args.name, args.target.as_deref())
+        })
     }
 
     #[tool(
@@ -196,13 +225,29 @@ impl Server {
         )
     )]
     async fn search_code(&self, Parameters(args): Parameters<SearchCodeArgs>) -> CallToolResult {
-        let Some(search) = self.search.clone() else {
+        let chosen = match self.roots.choose(args.at.repo.as_deref()) {
+            Ok(chosen) => chosen,
+            Err(error) => return reply(Err(error)),
+        };
+        let Some(search) = chosen.search.clone() else {
             return reply(Err(anyhow!(crate::embed::SETUP)));
         };
         let answer =
             tokio::task::spawn_blocking(move || search.search(&args.query, args.target.as_deref()))
                 .await;
-        reply(answer.unwrap_or_else(|_| Err(anyhow!("the search stopped unexpectedly"))))
+        reply(
+            chosen
+                .named(answer.unwrap_or_else(|_| Err(anyhow!("the search stopped unexpectedly")))),
+        )
+    }
+
+    /// `ask` of the tools of the repository the call is about.
+    fn about(&self, at: &Elsewhere, ask: impl FnOnce(&Tools) -> Result<String>) -> CallToolResult {
+        reply(
+            self.roots
+                .choose(at.repo.as_deref())
+                .and_then(|chosen| chosen.named(ask(&chosen.tools))),
+        )
     }
 }
 
@@ -213,9 +258,9 @@ impl ServerHandler for Server {
             .with_server_info(Implementation::new(SERVER_NAME, env!("CARGO_PKG_VERSION")))
             .with_instructions(format!(
                 "{INSTRUCTIONS}{}{}",
-                match self.search {
-                    Some(_) => SEARCH_INSTRUCTIONS,
-                    None => "",
+                match self.searches {
+                    true => SEARCH_INSTRUCTIONS,
+                    false => "",
                 },
                 match self.seats {
                     Some(_) => board::BOARD_INSTRUCTIONS,
@@ -268,6 +313,7 @@ fn reply(answer: Result<String>) -> CallToolResult {
 pub async fn serve(
     tools: Tools,
     search: Option<Search>,
+    embedder: Option<Arc<dyn Embedder>>,
     root: Option<&Path>,
     review: Option<Review>,
 ) -> Result<()> {
@@ -279,7 +325,7 @@ pub async fn serve(
             callers,
         )
     });
-    let server = Server::new(tools, search, seats, review);
+    let server = Server::new(Roots::new(root, tools, search, embedder), seats, review);
     let seats = server.seats.clone();
     let service = server.serve(stdio()).await?;
     // A client that said who it is in `initialize` sits now; one on a later

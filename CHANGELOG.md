@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **One server answers about any local repository.** `list_projects`,
+  `map_project`, `map_file`, `find_symbol`, `read_symbol` and `search_code`
+  take an optional absolute `repo` (a repository or a folder of them; a
+  relative path, `..` or a non-repository is refused). The answer starts
+  with `repo: <path>`; up to four other roots are kept, least recently used
+  dropped first, and `search_code` reuses the loaded model. Without `repo`
+  nothing changes.
 - **`review` lists only uses in code, confirmed ones first.** A name in a
   comment, string, import, object key or local binding, in a file with its
   own symbol of the name, or a method without its type (`Arc::new`) is no
