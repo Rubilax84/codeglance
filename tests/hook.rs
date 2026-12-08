@@ -1828,3 +1828,30 @@ fn without_envai_hook_or_with_malformed_settings_after_compaction_runs_with_move
         assert!(!kept_summary(home.path()).exists());
     }
 }
+
+#[test]
+fn a_file_read_again_unchanged_is_refused_until_a_compaction_or_a_clear() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    std::fs::create_dir(repo.path().join(".git")).unwrap();
+    std::fs::write(repo.path().join("a.rs"), "fn a() {}\n").unwrap();
+    let transcript = home.path().join(".claude/projects/-repo/5e551on.jsonl");
+    let event = |name: &str, command: &str| {
+        json!({"hook_event_name": name, "tool_name": "Bash", "cwd": repo.path(),
+               "tool_input": {"command": command}, "transcript_path": transcript,
+               "tool_response": {"stdout": "fn a() {}\n", "stderr": "", "interrupted": false}})
+    };
+    let (cat, sed) = ("cat a.rs", "sed -n 1,1p a.rs");
+    assert_eq!(hook_at_home(&event("PreToolUse", cat), home.path()), "");
+    hook_at_home(&event("PostToolUse", cat), home.path());
+    let refused = hook_at_home(&event("PreToolUse", sed), home.path());
+    assert!(refused.contains("\"deny\"") && refused.contains("Already read"));
+    hook_at_home(&event("PostCompact", cat), home.path());
+    // Another call than the one refused, which would run again anyway.
+    assert_eq!(hook_at_home(&event("PreToolUse", cat), home.path()), "");
+    hook_at_home(&event("PostToolUse", cat), home.path());
+    let mut start = event("SessionStart", cat);
+    start["source"] = json!("clear");
+    hook_at_home(&start, home.path());
+    assert_eq!(hook_at_home(&event("PreToolUse", sed), home.path()), "");
+}

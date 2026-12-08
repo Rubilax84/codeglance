@@ -17,6 +17,8 @@ mod reads;
 mod source;
 mod together;
 
+pub(super) use reads::{FileRead, READ_TOOL, only_file_reads};
+pub(super) use source::{git_ignores, repository_of};
 pub use together::TOGETHER_LINES;
 
 use super::BASH_TOOL;

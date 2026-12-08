@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **A file read again unchanged is refused.** The hook refuses a Read, or a
+  Bash call of nothing but plain `cat` and `sed -n A,Bp` reads (and `cd`s),
+  of lines the same context already read whole from a file of the
+  repository whose size and modification time have not changed since. The
+  refusal names the earlier read; the same call made again runs, so a lost
+  output never blocks. A compaction or `/clear` forgets the reads; each
+  subagent keeps its own. An output cut short, failed or interrupted is not
+  kept.
+
 ## 0.3.11 - 2026-12-07
 
 - **Every tool says how it acts.** The MCP listing now carries each tool's

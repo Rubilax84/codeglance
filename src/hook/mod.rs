@@ -8,9 +8,10 @@
 //! compaction dropped from the context. `roster` tells a session that
 //! starts which other sessions of the project work now or worked last, and
 //! `same_file` tells one that edited a file that another working now
-//! changed it a moment ago. `context_size` nudges a long session on
-//! `UserPromptSubmit` to compact or hand off once its context crosses a
-//! threshold. `board_news` brings the board to a session
+//! changed it a moment ago. `reread_guard` refuses reading again a file
+//! the context read already and that has not changed. `context_size`
+//! nudges a long session on `UserPromptSubmit` to compact or hand off once
+//! its context crosses a threshold. `board_news` brings the board to a session
 //! without its asking, and `board_caller` tells the server which subagent
 //! makes a board call.
 
@@ -28,6 +29,7 @@ mod grep_guard;
 mod keep_summary;
 mod put_back;
 mod read_guard;
+mod reread_guard;
 mod roster;
 mod same_file;
 
@@ -42,6 +44,7 @@ pub use read_guard::{
     LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, ReadGuard, TOGETHER_LINES,
     refusal_output,
 };
+pub use reread_guard::RereadGuard;
 pub use roster::Roster;
 pub use same_file::SameFile;
 
@@ -78,6 +81,9 @@ pub fn answer(event: &Value) -> Option<Value> {
             guard_refusal(event).map(|reason| refusal_output(&reason))
         }
         POST_COMPACT => {
+            if let Some(sessions) = sessions_dir() {
+                RereadGuard::new(sessions).forget(event);
+            }
             if !envai_recall::is_registered(event) {
                 KeepSummary::new(sessions_dir().unwrap_or_default()).keep(event);
             }
@@ -85,6 +91,7 @@ pub fn answer(event: &Value) -> Option<Value> {
         }
         SESSION_START => {
             let sessions = sessions_dir().unwrap_or_default();
+            RereadGuard::new(sessions.clone()).forget_at_start(event);
             let roster = Roster.context(event, SystemTime::now());
             let board = board_news(&sessions).and_then(|news| news.at_start(event, board::now()));
             let after_compact = (!envai_recall::is_registered(event))
@@ -102,6 +109,9 @@ pub fn answer(event: &Value) -> Option<Value> {
             let context_size = (name == USER_PROMPT_SUBMIT)
                 .then(|| ContextSize::new(sessions.clone()).notice(event))
                 .flatten();
+            if name == POST_TOOL_USE {
+                RereadGuard::new(sessions.clone()).record(event);
+            }
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
             joined(name, [put_back, board, context_size, same_file])
         }
@@ -109,11 +119,12 @@ pub fn answer(event: &Value) -> Option<Value> {
     }
 }
 
-/// Why the `PreToolUse` event should not run, from either guard.
+/// Why the `PreToolUse` event should not run, from any guard.
 fn guard_refusal(event: &Value) -> Option<String> {
     ReadGuard::standard()
         .refusal(event)
         .or_else(|| GrepGuard.refusal(event))
+        .or_else(|| RereadGuard::new(sessions_dir()?).refusal(event))
 }
 
 /// The board's news for the sessions in `sessions`, without a home none.

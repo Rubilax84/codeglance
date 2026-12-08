@@ -8,8 +8,9 @@ use crate::shell;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-const READ_TOOL: &str = "Read";
+pub const READ_TOOL: &str = "Read";
 const CAT: &str = "cat";
+const CD: &str = "cd";
 const SED: &str = "sed";
 const SED_QUIET: &str = "-n";
 const SED_PRINT: char = 'p';
@@ -72,15 +73,48 @@ pub fn file_reads(event: &Value) -> Vec<FileRead> {
                 .map_or(1, |offset| offset.max(1) as usize),
             count: input["limit"].as_u64().map(|limit| limit as usize),
         }],
-        (Some(BASH_TOOL), _, Some(command)) => command_reads(command, home().as_deref(), cwd)
-            .into_iter()
-            .map(|read| FileRead {
-                path: cwd.join(read.path),
-                ..read
-            })
-            .collect(),
+        (Some(BASH_TOOL), _, Some(command)) => {
+            resolved(command_reads(command, home().as_deref(), cwd), cwd)
+        }
         _ => Vec::new(),
     }
+}
+
+/// The reads of a call that does nothing but read: a Read call, or a Bash
+/// call whose every simple command is a `cd` or a read `file_reads` finds.
+/// `None` for any other call, whose other commands may change what it
+/// reads, and for one that reads nothing.
+pub fn only_file_reads(event: &Value) -> Option<Vec<FileRead>> {
+    let reads = match event["tool_name"].as_str()? {
+        READ_TOOL => file_reads(event),
+        BASH_TOOL => {
+            let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
+            let segments = shell::segments(event["tool_input"]["command"].as_str()?);
+            let found = segment_reads(&segments, home().as_deref(), cwd);
+            let reading = |at: usize| found.iter().any(|(read_at, _)| *read_at == at);
+            let only = segments.iter().enumerate().all(|(at, segment)| {
+                reading(at) || shell::words(&segment.text).first().map(String::as_str) == Some(CD)
+            });
+            only.then_some(())?;
+            resolved(
+                found.into_iter().flat_map(|(_, reads)| reads).collect(),
+                cwd,
+            )
+        }
+        _ => return None,
+    };
+    (!reads.is_empty()).then_some(reads)
+}
+
+/// `reads` from the directory the command started in.
+fn resolved(reads: Vec<FileRead>, cwd: &Path) -> Vec<FileRead> {
+    reads
+        .into_iter()
+        .map(|read| FileRead {
+            path: cwd.join(read.path),
+            ..read
+        })
+        .collect()
 }
 
 /// The reads one simple command's words make, or `None` when the words are
@@ -98,9 +132,21 @@ const READERS: &[Reader] = &[cat, sed_range];
 /// not judged, nor is anything after a `cd` it cannot follow; a pipe into
 /// it is nothing, since these read files.
 fn command_reads(command: &str, home: Option<&Path>, cwd: &Path) -> Vec<FileRead> {
-    let segments = shell::segments(command);
+    segment_reads(&shell::segments(command), home, cwd)
+        .into_iter()
+        .flat_map(|(_, reads)| reads)
+        .collect()
+}
+
+/// The reads of `command_reads`, by the place in `segments` of the command
+/// that makes them.
+fn segment_reads(
+    segments: &[shell::Segment],
+    home: Option<&Path>,
+    cwd: &Path,
+) -> Vec<(usize, Vec<FileRead>)> {
     let mut reads = Vec::new();
-    for (at, dir) in shell::located(&segments, home) {
+    for (at, dir) in shell::located(segments, home) {
         let segment = &segments[at];
         let piped_on = segments.get(at + 1).is_some_and(|next| next.piped);
         let expands = segment.text.contains(EXPANDED) && shell::is_plain_with_globs(&segment.text);
@@ -114,10 +160,11 @@ fn command_reads(command: &str, home: Option<&Path>, cwd: &Path) -> Vec<FileRead
             (false, false, false) => continue,
         };
         if let Some(found) = READERS.iter().find_map(|reader| reader(&words)) {
-            reads.extend(found.into_iter().map(|read| FileRead {
+            let found = found.into_iter().map(|read| FileRead {
                 path: dir.join(read.path),
                 ..read
-            }));
+            });
+            reads.push((at, found.collect()));
         }
     }
     reads
