@@ -17,7 +17,7 @@
 # Needs: claude (signed in), python3, cargo. Costs a few haiku sessions.
 # Codex and Antigravity, where installed and signed in, cost one run each;
 # a missing one is skipped and said so. Antigravity starts the codeglance its
-# own MCP list names: unless that is this tree's build, it is skipped too.
+# own MCP list names: unless that reports this tree's version, it is skipped too.
 # Usage: scripts/live-check.sh [--keep]
 set -euo pipefail
 
@@ -140,8 +140,8 @@ fi
 agy_server=$(agy mcp list 2>/dev/null | awk '$1 == "codeglance" { print $4 }' || true)
 if [ -z "$agy_server" ]; then
   echo "skipped: Antigravity (agy) is not installed or lists no codeglance server"
-elif ! cmp -s "$agy_server" "$bin/codeglance"; then
-  echo "skipped: Antigravity starts $agy_server, not this tree's build"
+elif [ "$("$agy_server" --version 2>/dev/null || true)" != "$("$bin/codeglance" --version)" ]; then
+  echo "skipped: Antigravity starts $agy_server, which is not this tree's version"
 else
   # Settings for this run only: the board's tools and the sandbox trusted.
   printf '{"permissions":{"allow":["mcp(codeglance/board)","mcp(codeglance/note)"]},"trustedWorkspaces":["%s","%s"]}\n' \
