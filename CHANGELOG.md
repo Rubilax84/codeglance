@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-09
 
 - **`codeglance recall` forwards to `envai recall`.** It had gone, and the
   instructions and habits of 0.3 failed on "unrecognized subcommand". A
