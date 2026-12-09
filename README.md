@@ -67,7 +67,12 @@ way a pull request is often reviewed (`api` and `api-pr-12`), holds the
 same files: a search over the folder lists each file the worktree has
 unchanged once, under the main checkout's path, and only the files the two
 differ in twice, the old and the new. Named as a target, the worktree shows
-all of its files. `similar` and `review` still need one repository: they
+all of its files. Started inside a worktree, also one under the main
+checkout (`.worktrees/x`), the server works on that worktree: its own
+files, its index and its edits not yet committed, never the main
+checkout's or a sibling worktree's, even with every cache under one home
+(`tests/worktrees.rs` holds find_symbol, map_file and search_code to it).
+`similar` and `review` still need one repository: they
 compare that repository's changes. Started anywhere else, such as the home
 folder, the server still starts, and each tool answers that it is in no
 repository and that the agent should be started in one or in a folder of

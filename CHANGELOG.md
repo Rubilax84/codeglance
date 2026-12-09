@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A worktree's tools answer from the worktree, now pinned by a test.**
+  A server started in `.worktrees/x` under the main checkout already took
+  the worktree's `.git` file for its top level; `tests/worktrees.rs` holds
+  find_symbol, map_file and search_code there to the worktree's own files
+  (a file it deleted, one it added, an edit not committed) against the
+  main checkout's and a sibling worktree's, all cached under one home, and
+  from a folder inside the worktree too. No code changed.
 - **The server's instructions carry a cheat sheet.** In Antigravity the
   MCP tools load lazily and the client's own instructions say to search
   with `rg`/`grep`, so an agent reached for the shell before it ever
