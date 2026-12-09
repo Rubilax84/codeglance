@@ -1,5 +1,6 @@
 //! What a change touched since a git ref: the lines each file gained, as
-//! `git diff -U0` reports them, and the untracked files, whole. A path whose
+//! `git diff -U0` reports them (a file moved against its old path), and the
+//! untracked files, whole. A path whose
 //! name no answer could show as it is (a newline in it) is left out, as the
 //! scan of the repository leaves it out.
 
@@ -53,7 +54,9 @@ pub fn since(repo: &Repo, reference: &str) -> Result<Hunks> {
     args.extend([
         "-U0",
         "--no-color",
-        "--no-renames",
+        // A file moved is compared with its old path: what was only moved
+        // is no change, whatever `diff.renames` says.
+        "--find-renames",
         "--src-prefix=a/",
         "--dst-prefix=b/",
         &commit,

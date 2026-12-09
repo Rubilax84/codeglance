@@ -120,7 +120,10 @@ mod tests {
         let folder = claim("codex 9", &["src/"], "");
         assert!(in_file(&folder, "src/deep/a.ts"));
         assert!(!in_file(&folder, "lib/a.ts"));
-        assert_eq!(hits(&[folder], "src/a.ts", &[Lines::WHOLE], &Total).len(), 1);
+        assert_eq!(
+            hits(&[folder], "src/a.ts", &[Lines::WHOLE], &Total).len(),
+            1
+        );
     }
 
     #[test]
