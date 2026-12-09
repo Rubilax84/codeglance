@@ -2,7 +2,7 @@
 //! What an agent typed is cut to one short line, and what it claims is
 //! named relative to the repository, never a path outside it.
 
-use super::item::{SYMBOL_MARK, split};
+use super::item::{SYMBOL_MARK, is_task, split};
 use super::session::{plain_or_none, session_id};
 use super::view::shown;
 use crate::neighbours::short;
@@ -129,9 +129,9 @@ fn one_line(text: &str) -> String {
 }
 
 /// The files or tasks as the board names them: a path under `root`
-/// relative to it, with its `#Symbol` when it names one, anything else as
-/// given; refused when a path leaves the repository, a name is too long, a
-/// symbol is not one a claim may name, or there are too many.
+/// relative to it, with its `#Symbol` when it names one, a task's name
+/// (`is_task`) as given; refused when a path leaves the repository, a name
+/// is too long, a symbol is not one a claim may name, or there are too many.
 pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
     let mut names: Vec<String> = Vec::new();
     for raw in given {
@@ -142,25 +142,9 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         if name.chars().count() > CLAIMED_CHARS {
             bail!("a claimed name is at most {CLAIMED_CHARS} characters");
         }
-        let (name, symbol) = split(name)?;
-        let path = Path::new(name);
-        let relative = match path.is_absolute() {
-            true => match inside(root, path) {
-                Some(inside) => inside,
-                None => bail!("{} is outside the repository", echoed(name)),
-            },
-            false => path.to_path_buf(),
-        };
-        if relative
-            .components()
-            .any(|part| part == Component::ParentDir)
-            || leads_out(root, &relative)
-        {
-            bail!("{} leaves the repository", echoed(name));
-        }
-        let name = match (spelled_once(&relative), symbol) {
-            (file, Some(symbol)) if !file.is_empty() => format!("{file}{SYMBOL_MARK}{symbol}"),
-            (file, _) => file,
+        let name = match is_task(root, name) {
+            true => name.to_owned(),
+            false => path_named(root, name)?,
         };
         if !name.is_empty() && !names.contains(&name) {
             names.push(name);
@@ -170,6 +154,31 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         bail!("one claim names at most {CLAIMED_MAX} files or tasks");
     }
     Ok(names)
+}
+
+/// The path `name` as the board names it: from `root`, spelled once, with
+/// its `#Symbol`; refused when it leaves the repository.
+fn path_named(root: &Path, name: &str) -> Result<String> {
+    let (name, symbol) = split(name)?;
+    let path = Path::new(name);
+    let relative = match path.is_absolute() {
+        true => match inside(root, path) {
+            Some(inside) => inside,
+            None => bail!("{} is outside the repository", echoed(name)),
+        },
+        false => path.to_path_buf(),
+    };
+    if relative
+        .components()
+        .any(|part| part == Component::ParentDir)
+        || leads_out(root, &relative)
+    {
+        bail!("{} leaves the repository", echoed(name));
+    }
+    Ok(match (spelled_once(&relative), symbol) {
+        (file, Some(symbol)) if !file.is_empty() => format!("{file}{SYMBOL_MARK}{symbol}"),
+        (file, _) => file,
+    })
 }
 
 /// `path` from `root`, also when one of them is reached through a link
@@ -393,6 +402,40 @@ mod tests {
         assert_eq!(names("in/a.rs").unwrap(), ["in/a.rs"]);
         assert_eq!(names("src/new.rs").unwrap(), ["src/new.rs"]);
         assert_eq!(names("deploy docs").unwrap(), ["deploy docs"]);
+    }
+
+    /// A task's name may mention a path, `..` and all, and is kept as
+    /// given; a path with a blank in it is still a path, and checked.
+    #[test]
+    fn a_task_naming_a_path_is_claimed_and_a_path_with_a_blank_is_still_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(root.join("My Docs")).unwrap();
+        let names = |given: &str| claimed(&root, &[given.to_owned()]);
+        for task in [
+            "fix #12 in ../../victim",
+            "review ./a.rs and /etc",
+            "move x/../y",
+        ] {
+            assert_eq!(names(task).unwrap(), [task], "{task}");
+        }
+        for path in [
+            "../My File.md",
+            "./../x y.rs",
+            "/etc/pass wd",
+            "My Docs/../../x.rs",
+            "~/../a b.rs",
+        ] {
+            assert!(names(path).is_err(), "{path}");
+        }
+        assert_eq!(names("My Docs/./a b.md").unwrap(), ["My Docs/a b.md"]);
+        assert!(names("../../victim").is_err(), "no blank, a path");
+        assert!(names("a/../../x").is_err(), "no blank, a path");
+        assert_eq!(
+            names("~/a b.rs").unwrap(),
+            ["~/a b.rs"],
+            "a path, as before"
+        );
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! Two agents in different functions of one file then claim apart.
 
 use anyhow::{Result, bail};
+use std::path::Path;
 
 /// What stands between a file and its symbol.
 pub const SYMBOL_MARK: char = '#';
@@ -83,13 +84,34 @@ pub fn split(name: &str) -> Result<(&str, Option<&str>)> {
     }
 }
 
+/// How a path from the home directory starts (`~/`, `~user/`).
+const HOME_MARK: char = '~';
+
+/// Whether `name` is a task's name rather than a path from `root`: it has a
+/// blank, as no file a claim names does (`file_and_symbol`), it is no
+/// file's `#Symbol`, and it does not start as a path does: from `~`, or in
+/// something there under `root` (`/`, `.` and `..` always are, as an empty,
+/// `.` or `..` first part). `fix #12 in ../../victim` is a task;
+/// `../My File.md` and `My Dir/../../a.rs` are paths.
+pub fn is_task(root: &Path, name: &str) -> bool {
+    let first = name.split('/').next().unwrap_or(name);
+    has_blank(name)
+        && file_and_symbol(name).is_none()
+        && !first.starts_with(HOME_MARK)
+        && root.join(first).symlink_metadata().is_err()
+}
+
+fn has_blank(text: &str) -> bool {
+    text.chars().any(char::is_whitespace)
+}
+
 /// `name` cut at its last `#`, when the text before it names a file: no
 /// blank in it, and its last part has an extension.
 fn file_and_symbol(name: &str) -> Option<(&str, &str)> {
     let (path, symbol) = name.rsplit_once(SYMBOL_MARK)?;
     let file = path.rsplit('/').next().unwrap_or(path);
     let extension = file.rsplit_once('.').map(|(_, extension)| extension);
-    let is_file = !path.chars().any(char::is_whitespace)
+    let is_file = !has_blank(path)
         && extension
             .is_some_and(|ext| !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric()));
     is_file.then_some((path, symbol))
