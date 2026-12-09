@@ -175,6 +175,7 @@ impl<'a> Walker<'a> {
             .filter(|n| n.kind() == "variable_declarator")
             .collect();
         let single = declarators.len() == 1;
+        let kind = declared_kind(node);
         for declarator in declarators {
             let Some(name) = declarator.child_by_field_name("name") else {
                 continue;
@@ -184,13 +185,13 @@ impl<'a> Walker<'a> {
             }
             let name = self.text(name).to_owned();
             let symbol = match single {
-                true => self.symbol(SymbolKind::Const, name, node, context),
+                true => self.symbol(kind, name, node, context),
                 false => {
                     let inner = Enclosing {
                         start_row: None,
                         ..context.clone()
                     };
-                    self.symbol(SymbolKind::Const, name, declarator, &inner)
+                    self.symbol(kind, name, declarator, &inner)
                 }
             };
             self.symbols.push(symbol);
@@ -284,5 +285,15 @@ fn method_kind(member: Node, name: &str) -> SymbolKind {
         (Some("set"), _) => SymbolKind::Setter,
         (_, CONSTRUCTOR) => SymbolKind::Constructor,
         _ => SymbolKind::Method,
+    }
+}
+
+/// The kind a variable declaration's keyword gives: `let` and `var` as
+/// written, `const` (and anything else) as a constant.
+fn declared_kind(declaration: Node) -> SymbolKind {
+    match declaration.child(0).map(|keyword| keyword.kind()) {
+        Some("let") => SymbolKind::Let,
+        Some("var") => SymbolKind::Var,
+        _ => SymbolKind::Const,
     }
 }

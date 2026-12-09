@@ -22,6 +22,8 @@ const SELF_TYPE: &str = "Self";
 const VALUE_KINDS: &[SymbolKind] = &[
     SymbolKind::Function,
     SymbolKind::Const,
+    SymbolKind::Let,
+    SymbolKind::Var,
     SymbolKind::Static,
     SymbolKind::Method,
     SymbolKind::Constructor,

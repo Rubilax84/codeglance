@@ -47,6 +47,10 @@ pub enum SymbolKind {
     Enum,
     Function,
     Const,
+    /// A JavaScript or TypeScript variable declared with `let`.
+    Let,
+    /// One declared with `var`.
+    Var,
     Method,
     Constructor,
     Getter,
@@ -74,6 +78,8 @@ impl SymbolKind {
             SymbolKind::Enum => "enum",
             SymbolKind::Function => "function",
             SymbolKind::Const => "const",
+            SymbolKind::Let => "let",
+            SymbolKind::Var => "var",
             SymbolKind::Method => "method",
             SymbolKind::Constructor => "constructor",
             SymbolKind::Getter => "get",
