@@ -6,11 +6,9 @@
 use super::agents::Agent;
 use super::json_file::{Format, Read, read};
 use super::mcp::SERVER;
-use super::runs::runs;
-use super::shown_path::shown_path;
+use super::runs::Lookup;
 use super::{Check, Probe};
 use serde_json::Value;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const COMMAND: &str = "command";
@@ -20,24 +18,21 @@ pub struct HookProbe {
     name: String,
     files: Vec<PathBuf>,
     add: &'static str,
-    path: Option<OsString>,
-    home: Option<PathBuf>,
+    lookup: Lookup,
 }
 
 impl HookProbe {
-    /// `path` is the `PATH` a bare command is looked up in.
-    pub fn new(agent: &Agent, path: Option<OsString>, home: Option<PathBuf>) -> HookProbe {
+    pub fn new(agent: &Agent, lookup: Lookup) -> HookProbe {
         HookProbe {
             name: format!("{} hooks", agent.name),
             files: agent.hooks.clone(),
             add: agent.add_hooks,
-            path,
-            home,
+            lookup,
         }
     }
 
     fn shown(&self, path: &Path) -> String {
-        shown_path(path, self.home.as_deref())
+        self.lookup.shown(path)
     }
 }
 
@@ -80,14 +75,8 @@ impl Probe for HookProbe {
             .collect::<Vec<_>>()
             .join(", ");
         let program = command.split_whitespace().next().unwrap_or_default();
-        match runs(program, self.path.as_ref(), self.home.as_ref()) {
-            Ok(program) => Check::ok(name, format!("installed, {at}: runs {program}")),
-            Err(broken) => Check::fail(
-                name,
-                format!("installed, {at}, but {}", broken.detail),
-                broken.hint,
-            ),
-        }
+        self.lookup
+            .check(name, &format!("installed, {at}"), program)
     }
 }
 
@@ -121,6 +110,7 @@ mod tests {
     use crate::doctor::State;
     use crate::doctor::agents::Places;
     use serde_json::json;
+    use std::ffi::OsString;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
@@ -153,8 +143,12 @@ mod tests {
             ..Places::default()
         };
         let agent = &places.agents(root)[n];
-        let path = Some(OsString::from(home.join("bin")));
-        HookProbe::new(agent, path, Some(home.to_path_buf())).check()
+        let lookup = Lookup {
+            path: Some(OsString::from(home.join("bin"))),
+            home: Some(home.to_path_buf()),
+            this: Some(home.join("bin").join(SERVER)),
+        };
+        HookProbe::new(agent, lookup).check()
     }
 
     #[test]
@@ -171,6 +165,24 @@ mod tests {
             "installed, 2 in ~/.claude/settings.json: runs ~/bin/codeglance"
         );
         assert!(!check.detail.contains("secret"));
+    }
+
+    #[test]
+    fn a_hook_of_another_codeglance_is_a_warning() {
+        let home = tempfile::tempdir().unwrap();
+        let other = home.path().join("dev/codeglance");
+        runnable(&other, 0o755);
+        let hook = format!("{} hook", other.display());
+        write(&home.path().join(".claude/settings.json"), &settings(&hook));
+        let check = check(home.path(), 0, None);
+        assert_eq!(check.state, State::Warn, "{check:?}");
+        assert!(
+            check
+                .detail
+                .ends_with("runs another codeglance than this one (~/dev/codeglance)"),
+            "{}",
+            check.detail
+        );
     }
 
     #[test]
@@ -267,7 +279,7 @@ mod tests {
     #[test]
     fn without_a_home_the_hooks_are_unknown() {
         let agent = &Places::default().agents(None)[0];
-        let check = HookProbe::new(agent, None, None).check();
+        let check = HookProbe::new(agent, Lookup::default()).check();
         assert_eq!(check.state, State::Warn);
         assert!(check.detail.starts_with("unknown"));
     }

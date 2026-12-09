@@ -34,14 +34,13 @@ fn doctor(dir: &Path, home: &Path, args: &[&str]) -> Output {
     command.output().unwrap()
 }
 
-/// A home with a runnable `codeglance` on its PATH, codeglance registered
+/// A home with this `codeglance` on its PATH (a link to it), registered
 /// in Claude Code and its hook installed.
 fn set_up_home() -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
     let program = home.path().join("bin/codeglance");
     fs::create_dir_all(program.parent().unwrap()).unwrap();
-    fs::write(&program, "").unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_codeglance"), &program).unwrap();
     let servers =
         json!({"mcpServers": {"codeglance": {"command": "codeglance", "args": ["serve"]}}});
     fs::write(home.path().join(".claude.json"), servers.to_string()).unwrap();
@@ -124,6 +123,27 @@ fn a_broken_configuration_exits_one_and_names_it() {
         (&json!("Claude Code server"), &json!("fail"))
     );
     assert_eq!(server["hint"], "fix ~/.claude.json");
+}
+
+#[test]
+fn a_registration_of_another_codeglance_is_a_warning_and_exits_zero() {
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let home = set_up_home();
+    let other = home.path().join("dev/codeglance");
+    fs::create_dir_all(other.parent().unwrap()).unwrap();
+    fs::write(&other, "").unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o755)).unwrap();
+    let servers = json!({"mcpServers": {"codeglance": {"command": other.to_str().unwrap()}}});
+    fs::write(home.path().join(".claude.json"), servers.to_string()).unwrap();
+    let out = doctor(repo.root(), home.path(), &["--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let server = &report(&out)["checks"][3];
+    assert_eq!(server["state"], "warn", "{server}");
+    assert_eq!(
+        server["detail"],
+        "registered (user scope) in ~/.claude.json: runs another codeglance than this one (~/dev/codeglance)"
+    );
 }
 
 #[test]

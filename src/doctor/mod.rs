@@ -24,6 +24,7 @@ pub use hooks::HookProbe;
 pub use mcp::McpProbe;
 pub use model::ModelProbe;
 pub use repository::RepositoryProbe;
+pub use runs::Lookup;
 pub use version::VersionProbe;
 
 use crate::repo::Root;
@@ -89,6 +90,8 @@ pub struct Started {
     pub tokenizer: Option<PathBuf>,
     pub model_env: Option<OsString>,
     pub path: Option<OsString>,
+    /// This binary, which a registered command is compared with.
+    pub this: Option<PathBuf>,
 }
 
 /// Every probe, in the order the report lists them, for a process
@@ -109,17 +112,14 @@ pub fn probes(started: &Started, start: &Path) -> Vec<Box<dyn Probe>> {
         }),
     ];
     let dir = root.as_ref().map(|root| root.dir().to_path_buf());
+    let lookup = Lookup {
+        path: started.path.clone(),
+        home: home.clone(),
+        this: started.this.clone(),
+    };
     for agent in started.places.agents(dir.as_deref()) {
-        probes.push(Box::new(McpProbe::new(
-            &agent,
-            started.path.clone(),
-            home.clone(),
-        )));
-        probes.push(Box::new(HookProbe::new(
-            &agent,
-            started.path.clone(),
-            home.clone(),
-        )));
+        probes.push(Box::new(McpProbe::new(&agent, lookup.clone())));
+        probes.push(Box::new(HookProbe::new(&agent, lookup.clone())));
     }
     probes.push(Box::new(VersionProbe));
     probes

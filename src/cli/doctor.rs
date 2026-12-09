@@ -25,6 +25,7 @@ pub fn run(cli: &Cli, json: bool) -> Result<()> {
         tokenizer: cli.tokenizer.clone(),
         model_env: std::env::var_os(MODEL_ENV),
         path: std::env::var_os(PATH_ENV),
+        this: std::env::current_exe().ok(),
     };
     let checks = doctor::checks(&doctor::probes(&started, &start));
     let report = match json {

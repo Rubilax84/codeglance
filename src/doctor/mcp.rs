@@ -5,12 +5,9 @@
 
 use super::agents::{Agent, ServersFile};
 use super::json_file::{Read, read};
-use super::runs::runs;
-use super::shown_path::shown_path;
+use super::runs::Lookup;
 use super::{Check, Probe};
 use serde_json::Value;
-use std::ffi::OsString;
-use std::path::PathBuf;
 
 /// The server's name in every agent's configuration.
 pub const SERVER: &str = "codeglance";
@@ -20,24 +17,21 @@ pub struct McpProbe {
     name: String,
     file: Option<ServersFile>,
     add: &'static str,
-    path: Option<OsString>,
-    home: Option<PathBuf>,
+    lookup: Lookup,
 }
 
 impl McpProbe {
-    /// `path` is the `PATH` a bare command is looked up in.
-    pub fn new(agent: &Agent, path: Option<OsString>, home: Option<PathBuf>) -> McpProbe {
+    pub fn new(agent: &Agent, lookup: Lookup) -> McpProbe {
         McpProbe {
             name: format!("{} server", agent.name),
             file: agent.servers.clone(),
             add: agent.add_server,
-            path,
-            home,
+            lookup,
         }
     }
 
     fn shown(&self, path: &std::path::Path) -> String {
-        shown_path(path, self.home.as_deref())
+        self.lookup.shown(path)
     }
 
     /// The check of codeglance's `entry`, found under `scope` of `file`.
@@ -50,17 +44,8 @@ impl McpProbe {
                 format!("remove it, then: {}", self.add),
             );
         };
-        match runs(command, self.path.as_ref(), self.home.as_ref()) {
-            Ok(program) => Check::ok(
-                name,
-                format!("registered ({scope}) in {file}: runs {program}"),
-            ),
-            Err(broken) => Check::fail(
-                name,
-                format!("registered ({scope}) in {file}, but {}", broken.detail),
-                broken.hint,
-            ),
-        }
+        let context = format!("registered ({scope}) in {file}");
+        self.lookup.check(name, &context, command)
     }
 }
 
@@ -108,9 +93,10 @@ mod tests {
     use crate::doctor::State;
     use crate::doctor::agents::Places;
     use serde_json::json;
+    use std::ffi::OsString;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     const OTHER_SECRET: &str = "other-server-token";
 
@@ -147,8 +133,16 @@ mod tests {
                 ..Places::default()
             };
             let agent = &places.agents(root)[n];
-            let path = Some(OsString::from(self.path().join("bin")));
-            McpProbe::new(agent, path, Some(self.path().to_path_buf())).check()
+            McpProbe::new(agent, self.lookup()).check()
+        }
+
+        /// The home's `bin` the PATH, its `codeglance` this binary.
+        fn lookup(&self) -> Lookup {
+            Lookup {
+                path: Some(OsString::from(self.path().join("bin"))),
+                home: Some(self.path().to_path_buf()),
+                this: Some(self.path().join("bin").join(SERVER)),
+            }
         }
     }
 
@@ -171,6 +165,25 @@ mod tests {
             "registered (user scope) in ~/.claude.json: runs ~/bin/codeglance"
         );
         assert!(!format!("{check:?}").contains(OTHER_SECRET));
+    }
+
+    #[test]
+    fn a_registration_of_another_codeglance_is_a_warning() {
+        let home = Home::new();
+        let other = home.path().join("dev/codeglance");
+        fs::create_dir_all(other.parent().unwrap()).unwrap();
+        fs::copy(home.path().join("bin/codeglance"), &other).unwrap();
+        let text = claude(json!({SERVER: {"command": other.to_str().unwrap()}}));
+        home.write(".claude.json", &text);
+        let check = home.check(0, None);
+        assert_eq!(check.state, State::Warn, "{check:?}");
+        assert!(
+            check
+                .detail
+                .ends_with("runs another codeglance than this one (~/dev/codeglance)"),
+            "{}",
+            check.detail
+        );
     }
 
     #[test]
@@ -311,7 +324,7 @@ mod tests {
     #[test]
     fn without_a_home_the_registration_is_unknown() {
         let agent = &Places::default().agents(None)[2];
-        let check = McpProbe::new(agent, None, None).check();
+        let check = McpProbe::new(agent, Lookup::default()).check();
         assert_eq!(check.state, State::Warn);
         assert!(check.detail.starts_with("unknown"), "{}", check.detail);
     }
