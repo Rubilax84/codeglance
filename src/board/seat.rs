@@ -331,6 +331,37 @@ mod tests {
         );
     }
 
+    /// A folder's claim and the claim of a file in it meet either way
+    /// round, and on a disk that ignores case two spellings of one file
+    /// are one claim.
+    #[test]
+    fn a_folder_s_claim_and_another_spelling_of_a_file_meet_the_claims_in_them() {
+        let repo = Repo::new();
+        std::fs::create_dir_all(repo.root.join("src")).unwrap();
+        std::fs::write(repo.root.join("src/long.ts"), "").unwrap();
+        let (me, them) = (repo.named("me"), repo.named("them"));
+        let now = 100 * MIN;
+        let claim =
+            |seat: &Seat, name: &str| seat.claim(&[name.to_owned()], "", None, now).unwrap();
+        let folder = claim(&them, "src");
+        assert!(folder.contains("Claimed src/ for"), "{folder}");
+        let file = claim(&me, "src/long.ts");
+        assert!(
+            file.contains("src/long.ts is claimed by them too"),
+            "{file}"
+        );
+        let back = claim(&them, "./src/../src");
+        assert!(back.contains("src/ is claimed by me too"), "{back}");
+        if repo.root.join("SRC/LONG.TS").exists() {
+            let other = claim(&them, "SRC/LONG.TS");
+            assert!(other.contains("Claimed src/long.ts for"), "{other}");
+            assert!(
+                other.contains("src/long.ts is claimed by me too"),
+                "{other}"
+            );
+        }
+    }
+
     #[test]
     fn a_claim_holds_for_its_minutes_and_says_who_else_holds_the_same() {
         let repo = Repo::new();

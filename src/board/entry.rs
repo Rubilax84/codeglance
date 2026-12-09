@@ -2,14 +2,14 @@
 //! What an agent typed is cut to one short line, and what it claims is
 //! named relative to the repository, never a path outside it.
 
-use super::item::{SYMBOL_MARK, is_task, split};
+use super::claim_path::path_named;
+use super::item::is_task;
 use super::session::{plain_or_none, session_id};
 use super::view::shown;
 use crate::neighbours::short;
-use crate::shown::echoed;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 /// The longest note or reason kept: enough for a decision and its why,
 /// little enough for every other agent to read.
@@ -154,76 +154,6 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         bail!("one claim names at most {CLAIMED_MAX} files or tasks");
     }
     Ok(names)
-}
-
-/// The path `name` as the board names it: from `root`, spelled once, with
-/// its `#Symbol`; refused when it leaves the repository.
-fn path_named(root: &Path, name: &str) -> Result<String> {
-    let (name, symbol) = split(name)?;
-    let path = Path::new(name);
-    let relative = match path.is_absolute() {
-        true => match inside(root, path) {
-            Some(inside) => inside,
-            None => bail!("{} is outside the repository", echoed(name)),
-        },
-        false => path.to_path_buf(),
-    };
-    if relative
-        .components()
-        .any(|part| part == Component::ParentDir)
-        || leads_out(root, &relative)
-    {
-        bail!("{} leaves the repository", echoed(name));
-    }
-    Ok(match (spelled_once(&relative), symbol) {
-        (file, Some(symbol)) if !file.is_empty() => format!("{file}{SYMBOL_MARK}{symbol}"),
-        (file, _) => file,
-    })
-}
-
-/// `path` from `root`, also when one of them is reached through a link
-/// (`/tmp` is `/private/tmp` on macOS); a file not made yet is placed by
-/// its folder.
-fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
-    if let Ok(inside) = path.strip_prefix(root) {
-        return Some(inside.to_path_buf());
-    }
-    let real = std::fs::canonicalize(path).ok().or_else(|| {
-        let folder = std::fs::canonicalize(path.parent()?).ok()?;
-        Some(folder.join(path.file_name()?))
-    })?;
-    let root = std::fs::canonicalize(root).ok()?;
-    real.strip_prefix(root).ok().map(Path::to_path_buf)
-}
-
-/// Whether `relative` under `root` is reached through a link that leads
-/// out of it: judged by where the deepest part that is there really is,
-/// as a lexical check cannot. A link that leads nowhere is out too; a task's
-/// name, which is no file, is the root's.
-fn leads_out(root: &Path, relative: &Path) -> bool {
-    let Ok(real_root) = std::fs::canonicalize(root) else {
-        return false;
-    };
-    let mut there = root.join(relative);
-    while there.symlink_metadata().is_err() {
-        if !there.pop() {
-            return false;
-        }
-    }
-    std::fs::canonicalize(&there).map_or(true, |real| !real.starts_with(&real_root))
-}
-
-/// One spelling of a path: `./src/a.rs`, `src/./a.rs` and `src/a.rs/` are
-/// all `src/a.rs`, so two claims of it meet.
-fn spelled_once(path: &Path) -> String {
-    let parts: Vec<String> = path
-        .components()
-        .filter_map(|part| match part {
-            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
-            _ => None,
-        })
-        .collect();
-    parts.join("/")
 }
 
 #[cfg(test)]
@@ -399,7 +329,11 @@ mod tests {
         assert!(names("out").is_err());
         assert!(names(&root.join("out/a.rs").display().to_string()).is_err());
         assert!(names("gone/a.rs").is_err(), "a link that leads nowhere");
-        assert_eq!(names("in/a.rs").unwrap(), ["in/a.rs"]);
+        assert_eq!(
+            names("in/a.rs").unwrap(),
+            ["src/a.rs"],
+            "named by where the link leads"
+        );
         assert_eq!(names("src/new.rs").unwrap(), ["src/new.rs"]);
         assert_eq!(names("deploy docs").unwrap(), ["deploy docs"]);
     }

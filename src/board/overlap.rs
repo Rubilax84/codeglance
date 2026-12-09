@@ -1,5 +1,5 @@
 //! Whether a claim meets a change: a claim of a whole file meets any change
-//! of it; a claim of a symbol meets a change whose lines cross the lines
+//! of it, and a folder's any change under it; a claim of a symbol meets a change whose lines cross the lines
 //! the symbol stands at now, asked of the outline when the change is
 //! judged, not when it was claimed (the symbol may have moved since). A
 //! symbol that is found no more meets the whole file: better a word too
@@ -32,7 +32,7 @@ impl Overlap {
 /// Whether the claim of `claimed` meets the `changed` lines of `path`.
 pub fn overlap(claimed: &str, path: &str, changed: &[Lines], symbols: &dyn Symbols) -> Overlap {
     let item = Item::of(claimed);
-    if item.path != path || changed.is_empty() {
+    if !item.covers(path) || changed.is_empty() {
         return Overlap::Apart;
     }
     let Some(symbol) = item.symbol else {
@@ -93,6 +93,15 @@ mod tests {
             Overlap::Apart,
             "a task is no file"
         );
+        assert_eq!(
+            overlap("src/", "src/a.ts", &change, &symbols),
+            Overlap::Meets
+        );
+        assert_eq!(
+            overlap("src/", "lib/a.ts", &change, &symbols),
+            Overlap::Apart
+        );
+        assert_eq!(overlap("src/", "src/a.ts", &[], &symbols), Overlap::Apart);
     }
 
     #[test]

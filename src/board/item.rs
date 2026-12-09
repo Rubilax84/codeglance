@@ -1,7 +1,9 @@
-//! One thing a claim names: a file, a task, or a symbol of a file as the
-//! outline names it (`src/cart.ts#Cart.total`, `src/lib.rs#Parser.parse`).
-//! Two agents in different functions of one file then claim apart.
+//! One thing a claim names: a file, a folder (`src/`), a task, or a
+//! symbol of a file as the outline names it (`src/cart.ts#Cart.total`,
+//! `src/lib.rs#Parser.parse`). Two agents in different functions of one
+//! file then claim apart; a folder's claim meets everything under it.
 
+use super::claim_path::FOLDER_MARK;
 use anyhow::{Result, bail};
 use std::path::Path;
 
@@ -36,21 +38,30 @@ impl<'a> Item<'a> {
         }
     }
 
+    /// Whether a claim of `self` takes in `path`: it names that path, or
+    /// is a folder's (`src/`) and `path` is under it.
+    pub fn covers(&self, path: &str) -> bool {
+        self.path == path || (self.path.ends_with(FOLDER_MARK) && path.starts_with(self.path))
+    }
+
     /// Whether two claims meet, by their names alone: in one file, and one
     /// of them names it whole, or both the same symbol, or one holds the
-    /// other (`Cart` holds `Cart.total`).
+    /// other (`Cart` holds `Cart.total`); or one is a folder's, holding
+    /// the other.
     pub fn meets(&self, other: &Item) -> bool {
-        self.path == other.path
-            && match (self.symbol, other.symbol) {
+        match self.path == other.path {
+            true => match (self.symbol, other.symbol) {
                 (Some(one), Some(two)) => holds(one, two) || holds(two, one),
                 _ => true,
-            }
+            },
+            false => self.covers(other.path) || other.covers(self.path),
+        }
     }
 
     /// Whether a release naming `self` ends the claim of `claimed`: the
-    /// same name, or the whole file of a symbol.
+    /// same name, the whole file of a symbol, or a folder holding it.
     pub fn releases(&self, claimed: &Item) -> bool {
-        self.path == claimed.path && (self.symbol.is_none() || self.symbol == claimed.symbol)
+        self.covers(claimed.path) && (self.symbol.is_none() || self.symbol == claimed.symbol)
     }
 }
 
@@ -85,7 +96,7 @@ pub fn split(name: &str) -> Result<(&str, Option<&str>)> {
 }
 
 /// How a path from the home directory starts (`~/`, `~user/`).
-const HOME_MARK: char = '~';
+pub(super) const HOME_MARK: char = '~';
 
 /// Whether `name` is a task's name rather than a path from `root`: it has a
 /// blank, as no file a claim names does (`file_and_symbol`), it is no
@@ -216,6 +227,25 @@ mod tests {
         assert!(!meets("a.ts#Cart.total", "a.ts#Cart.add"));
         assert!(!meets("a.ts#Cart", "a.ts#Carts"));
         assert!(!meets("a.ts", "b.ts"));
+    }
+
+    #[test]
+    fn a_folder_s_claim_meets_and_releases_everything_under_it() {
+        let meets = |a, b| Item::of(a).meets(&Item::of(b));
+        assert!(meets("src/", "src/a.ts"));
+        assert!(meets("src/a.ts#Cart.total", "src/"));
+        assert!(meets("src/", "src/deep/b.ts"));
+        assert!(meets("src/", "src/deep/"));
+        assert!(meets("src/", "src/"));
+        assert!(!meets("src/", "srcs/a.ts"), "another folder");
+        assert!(!meets("src", "src/a.ts"), "no folder: a file or a task");
+        assert!(!meets("src/a.ts", "src/b.ts"));
+        assert!(Item::of("src/").covers("src/a.ts"));
+        assert!(!Item::of("src/a.ts").covers("src/a.ts.bak"));
+        let releases = |a, b| Item::of(a).releases(&Item::of(b));
+        assert!(releases("src/", "src/a.ts"));
+        assert!(releases("src/", "src/a.ts#Cart"));
+        assert!(!releases("src/a.ts", "src/"), "a file ends no folder");
     }
 
     #[test]

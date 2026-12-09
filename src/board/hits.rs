@@ -39,10 +39,10 @@ impl Hit<'_> {
     }
 }
 
-/// Whether `claim` names `path` or a symbol of it: only then is a change
-/// of the file worth placing.
+/// Whether `claim` names `path`, a symbol of it or a folder holding it:
+/// only then is a change of the file worth placing.
 pub fn in_file(claim: &Entry, path: &str) -> bool {
-    claim.files.iter().any(|item| Item::of(item).path == path)
+    claim.files.iter().any(|item| Item::of(item).covers(path))
 }
 
 /// The `claims` the `changed` lines of `path` meet, each item once.
@@ -117,6 +117,10 @@ mod tests {
         assert!(hits(&claims, "d.ts", &[Lines::WHOLE], &Total).is_empty());
         assert!(in_file(&claims[0], "b.ts") && in_file(&claims[0], "a.ts"));
         assert!(!in_file(&claims[2], "b.ts"));
+        let folder = claim("codex 9", &["src/"], "");
+        assert!(in_file(&folder, "src/deep/a.ts"));
+        assert!(!in_file(&folder, "lib/a.ts"));
+        assert_eq!(hits(&[folder], "src/a.ts", &[Lines::WHOLE], &Total).len(), 1);
     }
 
     #[test]
