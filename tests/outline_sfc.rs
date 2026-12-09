@@ -111,7 +111,11 @@ const { title } = Astro.props;
 ";
     assert_eq!(
         flat_outline(&Sfc::astro(), source),
-        ["interface Props 3-3", "function track 11-11"]
+        [
+            "interface Props 3-3",
+            "const title 4-4",
+            "function track 11-11"
+        ]
     );
 }
 
