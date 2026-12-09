@@ -156,6 +156,12 @@ mod tests {
             State::Ok,
             "an empty variable names nothing"
         );
+        let bare = tempfile::tempdir().unwrap();
+        let nothing = ModelProbe {
+            env: Some(OsString::new()),
+            ..probe(bare.path())
+        };
+        assert_eq!(nothing.check().state, State::Warn, "nor is it a model gone");
     }
 
     #[test]

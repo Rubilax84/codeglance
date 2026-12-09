@@ -143,8 +143,14 @@ mod tests {
     #[test]
     fn a_file_where_the_cache_folder_goes_is_a_failure() {
         let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        fs::write(home.path().join(".cache"), "").unwrap();
-        assert_eq!(probe(repo.path(), home.path()).state, State::Fail);
+        let file = home.path().join(".cache");
+        fs::write(&file, "").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            probe(repo.path(), home.path()).state,
+            State::Fail,
+            "even runnable"
+        );
     }
 
     #[test]

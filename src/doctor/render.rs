@@ -1,4 +1,4 @@
-//! The report: one line a check, its hint under it unless it is fine; or
+//! The report: one line a check, its hint (a fine one has none) under it; or
 //! one JSON object for scripts.
 
 use super::{Check, State, healthy};
@@ -29,7 +29,7 @@ pub fn text(checks: &[Check]) -> String {
             check.name,
             check.detail
         ));
-        if let Some(hint) = check.hint.as_ref().filter(|_| check.state != State::Ok) {
+        if let Some(hint) = &check.hint {
             out.push_str(&format!("{HINT_MARK}{hint}\n"));
         }
     }
