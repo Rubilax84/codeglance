@@ -568,6 +568,8 @@ an install may ship them read-only in `<bin>/../share/codeglance/grammars`.
 Hooks and the MCP server never download anything. The security model:
 
 - The binary pins each library's SHA-256 per platform (`grammars.json`, compiled in); an unknown library is never loaded.
+- `add` downloads with the system's `curl` over HTTPS only (redirects too), reading no `.curlrc`, at most 64 MiB and 5 minutes; the model's download is held to 512 MiB and an hour the same way.
+- Only `aarch64-apple-darwin` has a pinned sum in `grammars.json` so far; on any other platform `grammar list` says the grammar is not available there, and `add` refuses it.
 - `add` checks the sum (downloaded or `--from`) before it writes the file, whole, 0644.
 - Before loading, the file must be a regular file (no link), it and its folder owned by you or root and writable by nobody else, and hash to the pinned sum.
 - The grammar's ABI must be one this tree-sitter reads; a refusal is shown in place of the outline.

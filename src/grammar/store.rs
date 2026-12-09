@@ -6,7 +6,7 @@
 use super::manifest::Entry;
 use super::trust;
 use crate::atomic;
-use crate::download::download;
+use crate::download::{Bounds, download};
 use anyhow::{Context, Result, anyhow, bail};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,11 @@ const DOWNLOADING: &str = "download";
 /// Everyone reads the folder, only its owner writes it.
 #[cfg(unix)]
 const DIR_MODE: u32 = 0o755;
+/// A grammar's library is a few MB; past these the download is no grammar.
+const GRAMMAR_BOUNDS: Bounds = Bounds {
+    bytes: 64 * 1024 * 1024,
+    seconds: 5 * 60,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct Dirs {
@@ -103,6 +108,7 @@ impl Dirs {
             url,
             &staged,
             &format!("download the {} grammar", entry.name),
+            GRAMMAR_BOUNDS,
         )
         .and_then(|()| self.install_from(entry, sum, &staged));
         let _ = fs::remove_file(&staged);

@@ -44,6 +44,10 @@
   repositories, or one nested in the served repository), judged on the
   real path of the repository that holds what it names, and refuses any
   other with a message naming the served folder.
+- **Downloads are bounded and ignore `.curlrc`.** `curl` is run with
+  `-q`, so a `.curlrc` cannot add options to the model's or a grammar's
+  download, and with `--max-filesize` and `--max-time`: a grammar at most
+  64 MiB in 5 minutes, the model 512 MiB in an hour.
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.
