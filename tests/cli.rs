@@ -345,3 +345,51 @@ fn find_and_file_read_java_and_single_file_components() {
     let vue = run(&["file", "src/Cart.vue"]);
     assert!(vue.contains("export function addLine L3-5"), "{vue}");
 }
+
+/// A path typed on the command line is relative to where it is typed, and
+/// still refused past the root; `--repo` from elsewhere keeps it
+/// relative to the root.
+#[test]
+fn a_command_s_paths_are_relative_to_the_current_directory() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function atRoot() {}\n")
+        .write("sub/a.ts", "export function inSub() {}\n")
+        .write("sub/only.ts", "export function only() {}\n")
+        .commit();
+    let home = tempfile::tempdir().unwrap();
+    let run = |dir: &std::path::Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(args)
+            .env("HOME", home.path())
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    };
+    let sub = repo.root().join("sub");
+    let said = |args: &[&str]| stdout(&run(&sub, args));
+    assert!(said(&["file", "a.ts"]).contains("function inSub"));
+    assert!(said(&["file", "only.ts"]).contains("function only"));
+    assert!(said(&["file", "../a.ts"]).contains("function atRoot"));
+    let out = run(&sub, &["file", "../../a.ts"]);
+    assert!(!out.status.success(), "past the root is refused");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("outside the repository"));
+    let map = said(&["map", "."]);
+    assert!(
+        map.starts_with("dir sub  2 files\n") && !map.contains("atRoot"),
+        "{map}"
+    );
+    assert_eq!(
+        said(&["find", "atRoot", "--in", "."]),
+        "no definition of `atRoot`\n"
+    );
+    assert!(said(&["find", "inSub", "--in", "."]).contains("sub/a.ts"));
+    assert!(said(&["claim", "only.ts#only", "--as", "codex"]).contains("sub/only.ts#only"));
+    assert!(stdout(&run(repo.root(), &["file", "a.ts"])).contains("function atRoot"));
+    let elsewhere = tempfile::tempdir().unwrap();
+    let root = repo.root().to_str().unwrap();
+    let from_elsewhere = stdout(&run(elsewhere.path(), &["--repo", root, "file", "a.ts"]));
+    assert!(
+        from_elsewhere.contains("function atRoot"),
+        "{from_elsewhere}"
+    );
+}

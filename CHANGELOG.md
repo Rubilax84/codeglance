@@ -33,6 +33,11 @@
   every answer, over MCP and on the command line, is cut at 400
   characters with `… N more`, and the whole answer at 64 KiB on a line's
   end: 400 lines of a minified file were megabytes.
+- **A command's paths are relative to where it runs.** `codeglance file
+  a.ts` in `sub/` read the root's `a.ts`; a path on the command line is
+  now relative to the current directory, still refused past the root. A
+  target or a claim that names nothing there is taken as given (a
+  project's name), and the MCP tools keep paths relative to the root.
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.

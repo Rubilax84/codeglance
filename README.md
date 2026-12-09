@@ -407,7 +407,14 @@ Every tool is also a CLI command that prints the same text:
 [Usage stats](#usage-stats); `codeglance board`, `note`, `claim` and
 `release`, see [A board for every agent](#a-board-for-every-agent);
 `codeglance model`, see [Semantic search](#semantic-search)), with
-`--repo <dir>` to look at another repository.
+`--repo <dir>` to look at another repository. A path a command is given is
+relative to the current directory, as in a shell (`codeglance file a.ts`
+in `sub/` reads `sub/a.ts`), and still goes through the guard: one that
+leaves the repository is refused. A `--in` target, a `map` target or a
+claim that names nothing in the current directory is taken as given (a
+project's name, an alias, a path from the root). Run from outside the
+repository (with `--repo`), paths are relative to its root. The MCP
+tools take paths relative to the root.
 
 Over MCP, `list_projects`, `map_project`, `map_file`, `find_symbol`,
 `read_symbol` and `search_code` also take an optional `repo`: the absolute
@@ -1060,7 +1067,8 @@ so every path goes through one guard:
 
 - Only files git tracks, or untracked files git does not ignore, are ever
   read. `.env`, build output and anything else in `.gitignore` are refused.
-- A path is resolved against the repository root and refused if it leaves
+- A path is resolved against the repository root (on the command line,
+  against the current directory inside it) and refused if it leaves
   it (`../`, an absolute path elsewhere, `~/.ssh/...`). Symlinks are never
   followed. In a folder of repositories only the directories right under
   it with a `.git` of their own are read; hidden ones, symlinks and loose

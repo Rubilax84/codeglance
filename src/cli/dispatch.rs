@@ -3,6 +3,7 @@
 //! or the board.
 
 use super::args::{Cli, Command};
+use super::here::Here;
 use super::model::embedder;
 use anyhow::{Context, Result};
 use codeglance::board::{self, Board, Seat};
@@ -32,10 +33,8 @@ fn block_on(serving: impl std::future::Future<Output = Result<()>>) -> Result<()
 }
 
 pub fn run(cli: Cli) -> Result<()> {
-    let start = match cli.repo {
-        Some(dir) => dir,
-        None => std::env::current_dir()?,
-    };
+    let cwd = std::env::current_dir()?;
+    let start = cli.repo.unwrap_or_else(|| cwd.clone());
     // A server lives as long as its session, and a session that never
     // compacts would otherwise never tidy the sessions' folders.
     if let (Command::Serve, Some(sessions)) = (&cli.command, sessions::sessions_dir()) {
@@ -57,6 +56,8 @@ pub fn run(cli: Cli) -> Result<()> {
         }
         (Err(error), _) => return Err(error),
     };
+    let here = Here::new(&cwd, root.dir());
+    let target = |given: Option<String>| given.map(|given| here.target(&given));
     let (model, tokenizer) = (cli.model, cli.tokenizer);
     let embedder = || embedder(&model, &tokenizer);
     let search = || embedder().map(|embedder| Search::standard(&root, embedder));
@@ -89,18 +90,25 @@ pub fn run(cli: Cli) -> Result<()> {
             unreachable!("main runs these before looking for a repository")
         }
         Command::Projects => Tools::standard(&root).list_projects()?,
-        Command::Map { target } => Tools::standard(&root).map_project(&target)?,
-        Command::File { path } => Tools::standard(&root).map_file(&path)?,
-        Command::Find { name, target } => {
-            Tools::standard(&root).find_symbol(&name, target.as_deref())?
+        Command::Map { target } => Tools::standard(&root).map_project(&here.target(&target))?,
+        Command::File { path } => Tools::standard(&root).map_file(&here.path(&path))?,
+        Command::Find {
+            name,
+            target: given,
+        } => Tools::standard(&root).find_symbol(&name, target(given).as_deref())?,
+        Command::Read {
+            name,
+            target: given,
+        } => Tools::standard(&root).read_symbol(&name, target(given).as_deref())?,
+        Command::Index { target: given } => {
+            index_on_stderr(&search().context(SETUP)?, target(given).as_deref())?
         }
-        Command::Read { name, target } => {
-            Tools::standard(&root).read_symbol(&name, target.as_deref())?
-        }
-        Command::Index { target } => index_on_stderr(&search().context(SETUP)?, target.as_deref())?,
-        Command::Search { query, target } => {
-            search().context(SETUP)?.search(&query, target.as_deref())?
-        }
+        Command::Search {
+            query,
+            target: given,
+        } => search()
+            .context(SETUP)?
+            .search(&query, target(given).as_deref())?,
         Command::Review { diff, pr, strict } => return review(&root, diff, pr, strict),
         Command::Board { name } => seat(&root, &name)?.look(board::now()),
         Command::Note { text, name } => seat(&root, &name)?.note(&text, board::now())?,
@@ -109,12 +117,14 @@ pub fn run(cli: Cli) -> Result<()> {
             why,
             minutes,
             name,
-        } => seat(&root, &name)?.claim(&files, &why, minutes, board::now())?,
-        Command::Release { files, name } => seat(&root, &name)?.release(&files, board::now())?,
+        } => seat(&root, &name)?.claim(&here.claims(&files), &why, minutes, board::now())?,
+        Command::Release { files, name } => {
+            seat(&root, &name)?.release(&here.claims(&files), board::now())?
+        }
         Command::Similar { diff, paths } => {
             let changes = match diff {
                 Some(reference) => Changes::Since(reference),
-                None => Changes::Files(paths),
+                None => Changes::Files(paths.iter().map(|path| here.path(path)).collect()),
             };
             let repository = root.repository().context(ONE_REPOSITORY)?;
             let embedder = embedder().context(SETUP)?;
