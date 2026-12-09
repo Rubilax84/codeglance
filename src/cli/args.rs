@@ -3,6 +3,7 @@
 
 use clap::{ArgGroup, Parser, Subcommand};
 use codeglance::{grammar, sessions};
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// The shape of a repository for an AI coding agent: projects, file maps,
@@ -172,6 +173,13 @@ pub enum Command {
     /// comes to the session, with word of others' claims on a file it
     /// changed.
     Hook,
+    /// Moved to envai: forwards to `envai recall`, for the habits and
+    /// instructions of the 0.3 releases that had it.
+    #[command(hide = true, disable_help_flag = true)]
+    Recall {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<OsString>,
+    },
 }
 
 /// How many latest days `stats --config-dir` counts when not told.

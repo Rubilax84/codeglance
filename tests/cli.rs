@@ -21,20 +21,6 @@ fn without_a_model_index_and_search_say_how_to_set_one_up() {
     }
 }
 
-#[test]
-fn recall_is_no_command_any_more() {
-    let help = Command::new(env!("CARGO_BIN_EXE_codeglance"))
-        .arg("--help")
-        .output()
-        .unwrap();
-    assert!(!String::from_utf8_lossy(&help.stdout).contains("recall"));
-    let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
-        .args(["recall", "key"])
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(2));
-}
-
 fn stdout(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }

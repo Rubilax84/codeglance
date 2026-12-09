@@ -14,6 +14,7 @@ fn main() {
             Ok(())
         }
         Command::Model => cli::model::install(),
+        Command::Recall { args } => cli::recall::forward(args),
         Command::Grammar { action } => grammar::run(action),
         Command::Stats {
             sessions,
