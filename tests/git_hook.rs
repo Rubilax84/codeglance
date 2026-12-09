@@ -84,7 +84,15 @@ fn another_agent_s_claim_of_a_staged_file_refuses_the_commit_naming_who_why_and_
     assert!(why.contains(" · until "), "{why}");
     assert!(why.contains(" UTC (40 min left)"), "{why}");
     assert!(!why.contains("worktree"), "its own checkout's board: {why}");
-    assert!(why.contains("--no-verify"), "{why}");
+    assert!(!why.contains("--no-verify"), "never offered: {why}");
+    for option in [
+        "git restore --staged",
+        "codeglance board",
+        "wait for the claim to end",
+        "If the claim is yours, set CODEGLANCE_AS",
+    ] {
+        assert!(why.contains(option), "{option}: {why}");
+    }
     let inside = repo.root().join("src");
     assert!(matches!(
         gate(&boards, nobody()).verdict(&inside, NOW),
@@ -289,6 +297,75 @@ fn the_installed_hook_refuses_in_git_itself_and_takes_the_committer_s_name() {
     assert!(
         without.status.success(),
         "no codeglance on the path: it goes"
+    );
+}
+
+/// `codeglance` on the command line in `repo` with `home` and `envs`.
+fn board_command(repo: &TempRepo, home: &Path, args: &[&str], envs: &[(&str, &str)]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(args)
+        .current_dir(repo.root())
+        .env("HOME", home)
+        .env_remove("CODEGLANCE_AS")
+        .envs(envs.iter().copied())
+        .output()
+        .unwrap()
+}
+
+/// The command line's claim, note and release take their name from
+/// CODEGLANCE_AS as the hook does, so one agent is one name for both;
+/// `--as` still wins.
+#[test]
+fn the_command_line_writes_under_the_name_the_hook_reads() {
+    let repo = staged();
+    let home = tempfile::tempdir().unwrap();
+    assert!(install(&repo, false).status.success());
+    let codex = [("CODEGLANCE_AS", "codex 7")];
+    let claimed = board_command(&repo, home.path(), &["claim", "src/a.ts"], &codex);
+    assert!(
+        claimed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&claimed.stderr)
+    );
+    let noted = board_command(&repo, home.path(), &["note", "moving it"], &codex);
+    assert!(noted.status.success());
+    let board = board_command(&repo, home.path(), &["board", "--as", "lead"], &[]);
+    let seen = String::from_utf8_lossy(&board.stdout).into_owned();
+    assert!(seen.contains("codex 7") && !seen.contains("cli"), "{seen}");
+    let stopped = commit(&repo, home.path(), &[]);
+    let stderr = String::from_utf8_lossy(&stopped.stderr).into_owned();
+    assert!(!stopped.status.success(), "{stderr}");
+    assert!(stderr.contains("codex 7 claimed src/a.ts"), "{stderr}");
+    let own = commit(&repo, home.path(), &codex);
+    assert!(
+        own.status.success(),
+        "{}",
+        String::from_utf8_lossy(&own.stderr)
+    );
+
+    repo.write("src/a.ts", "export function again() {}\n");
+    repo.git(&["add", "src/a.ts"]);
+    let flag = board_command(
+        &repo,
+        home.path(),
+        &["claim", "src/a.ts", "--as", "aider"],
+        &codex,
+    );
+    assert!(flag.status.success());
+    let as_codex = commit(&repo, home.path(), &codex);
+    assert!(
+        !as_codex.status.success(),
+        "--as wins over CODEGLANCE_AS: aider holds it"
+    );
+    let released = board_command(&repo, home.path(), &["release", "--as", "aider"], &codex);
+    assert!(released.status.success());
+    let mine = board_command(&repo, home.path(), &["release"], &codex);
+    assert!(mine.status.success());
+    let anyone = commit(&repo, home.path(), &[]);
+    assert!(
+        anyone.status.success(),
+        "codex 7 released under its name: {}",
+        String::from_utf8_lossy(&anyone.stderr)
     );
 }
 

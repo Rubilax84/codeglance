@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The pre-commit hook's refusal no longer offers `--no-verify`**: agents
+  took it for leave to go past the hook. It offers unstaging, the board and
+  waiting, and `CODEGLANCE_AS` for a claim that is the committer's own.
+- **`codeglance board`, `note`, `claim` and `release` take their name from
+  `CODEGLANCE_AS`** when `--as` is not given, as the hook does: a claim
+  made with it set no longer lands as `cli` and stops its own commit.
 - **`codeglance dead [target]` and the `dead_code` tool.** The top-level
   definitions no other file names and their own file only declares, of a
   project, a directory or the whole repository. Tests, entry files,
