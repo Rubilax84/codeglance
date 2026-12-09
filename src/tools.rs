@@ -9,12 +9,14 @@ use crate::nx;
 use crate::outline::{self, Outliners, SymbolKind};
 use crate::outlines::Outlines;
 use crate::render::{self, MAX_LINES};
+use crate::repo::git::CALL_LIMIT;
 use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
 use crate::shown::echoed;
 use crate::unsearched::Unsearched;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The most files in a language the tools do not outline that are read to
 /// see whether they name a definition asked for, and the most bytes of
@@ -49,11 +51,17 @@ impl Tools {
         Tools { source, outlines }
     }
 
-    /// The tools for `root` with the cache on disk and every language.
+    /// The tools for `root` with the cache on disk and every language,
+    /// for a command or tool call.
     pub fn standard(root: &Root) -> Tools {
+        Tools::standard_within(root, CALL_LIMIT)
+    }
+
+    /// `standard`, each git command of a scan stopped past `limit`.
+    pub fn standard_within(root: &Root, limit: Duration) -> Tools {
         let cache = Remembered::new(Box::new(FileCache::new(&root.cache())));
         let outlines = Outlines::new(Box::new(cache), Outliners::standard());
-        Tools::new(root.source(), outlines)
+        Tools::new(root.source_within(limit), outlines)
     }
 
     /// The tools of a server started outside every repository: each answer

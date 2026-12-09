@@ -13,12 +13,15 @@ use super::{Blob, Repo, RepoSource, git};
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const GIT_DIR: &str = ".git";
 
 #[derive(Clone)]
 pub struct Folder {
     dir: PathBuf,
+    /// How long each git command of a scan may take.
+    limit: Duration,
 }
 
 impl Folder {
@@ -26,7 +29,13 @@ impl Folder {
     pub fn at(dir: &Path) -> Option<Folder> {
         (!repositories(dir).is_empty()).then(|| Folder {
             dir: dir.to_path_buf(),
+            limit: git::CALL_LIMIT,
         })
+    }
+
+    /// The same folder, each git command of a scan stopped past `limit`.
+    pub fn within(self, limit: Duration) -> Folder {
+        Folder { limit, ..self }
     }
 
     pub fn dir(&self) -> &Path {
@@ -46,7 +55,7 @@ impl RepoSource for Folder {
                 .iter()
                 .map(|name| {
                     let dir = self.dir.join(name);
-                    scope.spawn(move || Scanned::of(&dir))
+                    scope.spawn(move || Scanned::of(&dir, self.limit))
                 })
                 .collect();
             running
@@ -79,11 +88,11 @@ struct Scanned {
 impl Scanned {
     /// One git cannot read is `None`; one whose shared directory git cannot
     /// say is a repository of its own.
-    fn of(dir: &Path) -> Option<Scanned> {
-        let repo = Repo::scan(dir.to_path_buf()).ok()?;
+    fn of(dir: &Path, limit: Duration) -> Option<Scanned> {
+        let repo = Repo::scan_within(dir.to_path_buf(), limit).ok()?;
         Some(Scanned {
             repo,
-            common: git::common_dir(dir).ok(),
+            common: git::common_dir(dir, limit).ok(),
             main: dir.join(GIT_DIR).is_dir(),
         })
     }

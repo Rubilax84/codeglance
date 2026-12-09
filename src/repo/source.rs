@@ -3,11 +3,12 @@
 //! outline cache are the same for both, since the cache is keyed by a
 //! blob's content, not its path.
 
-use super::{Folder, Repo};
+use super::{Folder, Repo, git};
 use crate::cache_dir::CacheDir;
 use crate::shown::echoed;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Why a command or tool that reads one repository's changes refuses a
 /// folder of them.
@@ -22,17 +23,25 @@ pub trait RepoSource: Send + Sync {
 /// The one repository whose top level is `root`.
 pub struct SingleRoot {
     root: PathBuf,
+    /// How long each git command of a scan may take.
+    limit: Duration,
 }
 
 impl SingleRoot {
+    /// For a command or tool call.
     pub fn new(root: PathBuf) -> SingleRoot {
-        SingleRoot { root }
+        SingleRoot::within(root, git::CALL_LIMIT)
+    }
+
+    /// Each git command of a scan stopped past `limit`.
+    pub fn within(root: PathBuf, limit: Duration) -> SingleRoot {
+        SingleRoot { root, limit }
     }
 }
 
 impl RepoSource for SingleRoot {
     fn scan(&self) -> Result<Repo> {
-        Repo::scan(self.root.clone())
+        Repo::scan_within(self.root.clone(), self.limit)
     }
 }
 
@@ -77,10 +86,16 @@ impl Root {
         }
     }
 
+    /// Its files, for a command or tool call.
     pub fn source(&self) -> Box<dyn RepoSource> {
+        self.source_within(git::CALL_LIMIT)
+    }
+
+    /// Its files, each git command of a scan stopped past `limit`.
+    pub fn source_within(&self, limit: Duration) -> Box<dyn RepoSource> {
         match self {
-            Root::Repository(root) => Box::new(SingleRoot::new(root.clone())),
-            Root::Folder(folder) => Box::new(folder.clone()),
+            Root::Repository(root) => Box::new(SingleRoot::within(root.clone(), limit)),
+            Root::Folder(folder) => Box::new(folder.clone().within(limit)),
         }
     }
 }

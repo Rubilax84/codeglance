@@ -8,13 +8,10 @@ use crate::outline::Outliners;
 use crate::outlines::{MAX_PARSE_BYTES, count_lines};
 use crate::process;
 use crate::regular_file::read_regular;
+use crate::repo::git::HOOK_LIMIT;
 use crate::repo::git::records;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-/// How long git may take to say which files it ignores: past it, none.
-const GIT_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub struct SourceRead {
     /// From its repository's top level.
@@ -103,7 +100,7 @@ fn check_ignore(root: &Path, relatives: &BTreeSet<&str>) -> Vec<String> {
         .flat_map(|relative| relative.bytes().chain([0]))
         .collect();
     // Exit status 1 is none ignored, which is also what no answer is.
-    process::output_fed(git, input, GIT_TIMEOUT)
+    process::output_fed(git, input, HOOK_LIMIT)
         .map(|out| records(out.as_bytes()).map(str::to_owned).collect())
         .unwrap_or_default()
 }
