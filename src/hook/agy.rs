@@ -8,10 +8,13 @@
 //! the files outlined) in a folder named after Claude Code's transcript.
 //! Agy's conversation stands for it: its id, hashed, names the folder, so
 //! a refused call made again runs once here too. A command runs in its own
-//! `Cwd` when it names one.
+//! `Cwd` when it names one, and is judged only when that `Cwd` is within
+//! the reach of the conversation's own `cwd`.
 
 use super::{BASH_TOOL, PRE_TOOL_USE, guard_refusal};
+use crate::roots::Reach;
 use serde_json::{Map, Value, json};
+use std::path::Path;
 
 const READ_TOOL: &str = "Read";
 const VIEW_FILE: &str = "view_file";
@@ -58,6 +61,14 @@ fn to_claude(event: &Value) -> Option<Value> {
         VIEW_FILE | READ_FILE => (READ_TOOL, read_input(args)?, event_cwd),
         RUN_COMMAND => {
             let cwd = args.get(COMMAND_CWD).filter(|cwd| cwd.is_string());
+            if let Some(cwd) = cwd.and_then(Value::as_str) {
+                // The guards judge from where the command runs; the reach
+                // is the conversation's, which the model does not choose.
+                let reach = Reach::of_cwd(Path::new(event_cwd.as_str()?))?;
+                if !reach.holds(Path::new(cwd)) {
+                    return None;
+                }
+            }
             (
                 BASH_TOOL,
                 bash_input(args)?,

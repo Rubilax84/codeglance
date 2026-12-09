@@ -46,8 +46,47 @@ impl Chosen {
     }
 }
 
+/// The folder a session answers about, found from where it stands: the
+/// repository that holds it, or the folder of repositories it is. A
+/// repository is within reach at or under it, never beside or above it.
+/// The server refuses `repo` past it; the hooks stay silent past it, since
+/// a hook answers before the agent's harness asks the user anything.
+#[derive(Clone, Debug)]
+pub struct Reach {
+    dir: PathBuf,
+}
+
+impl Reach {
+    /// The reach of `dir`, the top level found where the server started.
+    fn at(dir: &Path) -> Reach {
+        Reach {
+            dir: canonical(dir),
+        }
+    }
+
+    /// The reach of a hook event's `cwd`; `None` when it is relative, or
+    /// stands in no repository and is no folder of them.
+    pub fn of_cwd(cwd: &Path) -> Option<Reach> {
+        if !cwd.is_absolute() {
+            return None;
+        }
+        Some(Reach::at(Root::find(cwd).ok()?.dir()))
+    }
+
+    /// Whether `dir`, a repository's top level, is at or under the reach,
+    /// compared by real paths: a link inside that leads out is outside.
+    pub fn holds(&self, dir: &Path) -> bool {
+        dir.canonicalize()
+            .is_ok_and(|real| real.starts_with(&self.dir))
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+}
+
 pub struct Roots {
-    served_dir: Option<PathBuf>,
+    reach: Option<Reach>,
     served: Chosen,
     embedder: Option<Arc<dyn Embedder>>,
     /// Least recently used first.
@@ -65,7 +104,7 @@ impl Roots {
         embedder: Option<Arc<dyn Embedder>>,
     ) -> Roots {
         Roots {
-            served_dir: served_dir.map(canonical),
+            reach: served_dir.map(Reach::at),
             served: Chosen {
                 tools: Arc::new(tools),
                 search: search.map(Arc::new),
@@ -91,7 +130,7 @@ impl Roots {
         let root = Root::find(&canonical_absolute(repo)?)?;
         let dir = canonical(root.dir());
         self.inside(&dir, repo)?;
-        if self.served_dir.as_deref() == Some(dir.as_path()) {
+        if self.reach.as_ref().map(Reach::dir) == Some(dir.as_path()) {
             return Ok(self.served.clone());
         }
         if let Some(kept) = self.touch(&dir) {
@@ -112,15 +151,15 @@ impl Roots {
     /// folder asked about, not only that folder), unless it is at or under
     /// the served folder.
     fn inside(&self, dir: &Path, repo: &str) -> Result<()> {
-        let Some(served) = &self.served_dir else {
+        let Some(served) = &self.reach else {
             bail!(NOWHERE);
         };
-        if !dir.starts_with(served) {
+        if !served.holds(dir) {
             bail!(
                 "`repo` `{}` is outside {}, the folder this server serves: `repo` names only a \
                  repository at or under it",
                 echoed(repo),
-                served.display()
+                served.dir().display()
             );
         }
         Ok(())
@@ -178,4 +217,36 @@ fn canonical_absolute(repo: &str) -> Result<PathBuf> {
 
 fn canonical(dir: &Path) -> PathBuf {
     dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hook::tests::mark_repository;
+
+    #[test]
+    fn a_cwd_reaches_its_repository_or_the_folder_of_them_it_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let (one, two) = (folder.path().join("one"), folder.path().join("two"));
+        mark_repository(&one);
+        mark_repository(&two);
+        std::fs::create_dir(one.join("src")).unwrap();
+        let reach = Reach::of_cwd(&one.join("src")).unwrap();
+        assert!(reach.holds(&one));
+        assert!(!reach.holds(&two), "a repository beside it");
+        assert!(!reach.holds(folder.path()), "the folder above it");
+        assert!(!reach.holds(&one.join("missing")), "nothing there");
+        std::os::unix::fs::symlink(&two, one.join("link")).unwrap();
+        assert!(!reach.holds(&one.join("link")), "a link that leads out");
+        let folder_reach = Reach::of_cwd(folder.path()).unwrap();
+        assert!(folder_reach.holds(&one) && folder_reach.holds(&two));
+    }
+
+    #[test]
+    fn a_relative_cwd_or_one_outside_every_repository_reaches_nothing() {
+        let empty = tempfile::tempdir().unwrap();
+        assert!(Reach::of_cwd(empty.path()).is_none());
+        // `src` is a folder of this repository, from where the tests run.
+        assert!(Reach::of_cwd(Path::new("src")).is_none());
+    }
 }

@@ -10,6 +10,7 @@ use crate::process;
 use crate::regular_file::read_regular;
 use crate::repo::git::HOOK_LIMIT;
 use crate::repo::git::records;
+use crate::roots::Reach;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -40,6 +41,12 @@ impl SourceRead {
             file,
             lines,
         })
+    }
+
+    /// Whether its repository is within `reach`: one beyond it is never
+    /// answered about, since a refusal is given before the user is asked.
+    pub fn within(&self, reach: &Reach) -> bool {
+        repository_of(&self.file).is_some_and(|root| reach.holds(root))
     }
 
     /// The file's bytes as they are now; `None` when it is no longer a

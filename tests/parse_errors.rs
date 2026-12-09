@@ -160,6 +160,7 @@ fn a_whole_read_of_a_long_file_with_parse_errors_runs() {
         let event = json!({
             "hook_event_name": "PreToolUse",
             "tool_name": "Read",
+            "cwd": repo.root(),
             "tool_input": {"file_path": repo.root().join(name)},
         });
         refused(&hook_at_home(&event, home.path()))

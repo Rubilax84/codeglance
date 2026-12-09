@@ -20,18 +20,19 @@ impl Outliner for FailingOutliner {
 
 fn temp_repo_with(name: &str, bytes: &[u8]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    crate::hook::tests::mark_repository(dir.path());
     let file = dir.path().join(name);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, bytes).unwrap();
     (dir, file)
 }
 
+/// A read of `file` by a session standing at its repository's top level.
 fn read_event(file: &Path) -> Value {
     json!({
         "hook_event_name": "PreToolUse",
         "tool_name": "Read",
-        "cwd": "/",
+        "cwd": repository_of(file).unwrap(),
         "tool_input": {"file_path": file},
     })
 }

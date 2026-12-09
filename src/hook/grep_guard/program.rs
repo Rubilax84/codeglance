@@ -83,6 +83,28 @@ impl Program {
         }
     }
 
+    /// Whether it searches the files git ignores before any option says:
+    /// grep knows nothing of git; ripgrep and ag skip them, and so does
+    /// `git grep`, read as grep but not this program.
+    pub fn searches_ignored(self) -> bool {
+        matches!(self, Program::Grep)
+    }
+
+    /// Whether `option` makes it search the files git ignores too (or the
+    /// ones a link leads to, outside what git keeps).
+    pub fn unignores(self, option: &str) -> bool {
+        matches!(
+            (self, option),
+            (
+                Program::Ripgrep,
+                "-u" | "--unrestricted" | "--no-ignore" | "--no-ignore-vcs" | "-L" | "--follow"
+            ) | (
+                Program::Ag,
+                "-u" | "-U" | "--unrestricted" | "--skip-vcs-ignores"
+            ) | (Program::Grep, "--no-index" | "--no-exclude-standard")
+        )
+    }
+
     /// The filter `option` names the files by, when this program takes it.
     pub fn filter(self, option: &str) -> Option<Filter> {
         match (self, option) {

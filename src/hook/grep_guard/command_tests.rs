@@ -459,3 +459,41 @@ fn a_match_of_whole_words_is_told() {
     assert_eq!(words("ag -w 'class Cart'"), Some(true));
     assert_eq!(words("grep -rn 'class Cart' src"), Some(false));
 }
+
+#[test]
+fn a_search_of_the_files_git_ignores_is_told() {
+    let ignored = |command: &str| {
+        searches(command, Some(Path::new(HOME)))
+            .first()
+            .map(|search| search.ignored)
+    };
+    for command in [
+        "grep -rn 'class Cart' src",
+        "grep -Rn 'class Cart' src",
+        "egrep -rn 'class Cart' src",
+        "fgrep -rn 'class Cart' src",
+        "rg --no-ignore 'class Cart' src",
+        "rg --no-ignore-vcs 'class Cart' src",
+        "rg -u 'class Cart' src",
+        "rg -uu 'class Cart' src",
+        "rg -nL 'class Cart' src",
+        "rg --follow 'class Cart' src",
+        "rg --unrestricted 'class Cart' src",
+        "ag -u 'class Cart' src",
+        "ag -U 'class Cart' src",
+        "ag --skip-vcs-ignores 'class Cart' src",
+        "git grep --no-index 'class Cart' src",
+        "git grep --untracked --no-exclude-standard 'class Cart' src",
+    ] {
+        assert_eq!(ignored(command), Some(true), "{command}");
+    }
+    for command in [
+        "rg 'class Cart' src",
+        "rg -n --hidden 'class Cart' src",
+        "ag 'class Cart' src",
+        "git grep -n 'class Cart' src",
+        "git grep --untracked 'class Cart' src",
+    ] {
+        assert_eq!(ignored(command), Some(false), "{command}");
+    }
+}

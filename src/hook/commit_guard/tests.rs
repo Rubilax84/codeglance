@@ -276,3 +276,32 @@ fn a_claim_of_the_same_session_is_its_own() {
     };
     assert!(!nobody.holds(&claim), "no session is nobody's");
 }
+
+/// Another repository's claims and changes are not told: the refusal
+/// comes before the user is asked anything.
+#[test]
+fn a_commit_in_a_repository_beyond_the_reach_runs() {
+    let place = Place::new();
+    place.claim("codex 9", "a.ts");
+    place.change("return x;", "return x + 1;");
+    place.git(&["add", "a.ts"]);
+    let here = tempfile::tempdir().unwrap();
+    crate::hook::tests::mark_repository(here.path());
+    std::os::unix::fs::symlink(&place.root, here.path().join("link")).unwrap();
+    let judge = |command: String, cwd: &Path| {
+        place
+            .guard()
+            .refusal(&place.event(&command, cwd), NOW + MIN)
+    };
+    let root = place.root.display();
+    assert_eq!(
+        judge(format!("git -C {root} commit -m x"), here.path()),
+        None
+    );
+    assert_eq!(
+        judge("cd link && git commit -m y".into(), here.path()),
+        None
+    );
+    assert_eq!(judge("git commit -m z".into(), Path::new("relative")), None);
+    assert!(judge("git commit -m w".into(), &place.root).is_some());
+}

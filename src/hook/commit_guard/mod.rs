@@ -5,7 +5,8 @@
 //! board is a word between agents, not a lock.
 //!
 //! It only ever refuses or stays silent: a line that makes no commit, a
-//! repository without a board, a board without others' open claims, a git
+//! repository beyond the session's reach (`Reach`), a repository without a
+//! board, a board without others' open claims, a git
 //! that fails or takes too long - all run as asked. An agent's own claims
 //! (its name on the board, or its session) never stop it, nor do claims
 //! whose time ran out or whose process ended.
@@ -31,6 +32,7 @@ use super::own_claims::{Own, open_on};
 use super::{BASH_TOOL, home};
 use crate::board::{Entry, ORIENTATION, Outlined, Symbols, Worktree, hits, in_file};
 use crate::repo::Repo;
+use crate::roots::Reach;
 use changes::Git;
 use command::commits;
 use commit::{Commit, Take};
@@ -87,10 +89,16 @@ impl CommitGuard {
             .is_absolute()
             .then(|| Memory::of(&self.sessions, event))??;
         let own = Own::of(&memory, event);
+        let reach = Reach::of_cwd(cwd)?;
         let held: Vec<(&Commit, PathBuf, Vec<Entry>)> = commits
             .iter()
             .filter_map(|commit| {
                 let root = Repo::toplevel(&commit.dir).ok()?;
+                // Another repository's claims and changes are not told
+                // before the user is asked anything.
+                if !reach.holds(&root) {
+                    return None;
+                }
                 let claims = self.others_claims(&root, &own, now);
                 (!claims.is_empty()).then_some((commit, root, claims))
             })

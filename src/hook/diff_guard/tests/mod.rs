@@ -6,6 +6,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 mod pull_request;
+mod reach;
 
 /// What a stand-in `gh` is given: a script just written takes a while to
 /// start the first time, so seconds.
@@ -15,6 +16,8 @@ const STAND_IN_TIMEOUT: Duration = Duration::from_secs(10);
 /// lines in the second, and a sessions folder, for one session.
 struct Session {
     repo: tempfile::TempDir,
+    /// The folder of repositories `repo` is the one repository of.
+    folder: tempfile::TempDir,
     sessions: tempfile::TempDir,
     tools: tempfile::TempDir,
 }
@@ -40,8 +43,14 @@ fn git(dir: &Path, args: &[&str]) {
 
 impl Session {
     fn new(lines: usize) -> Session {
+        let folder = tempfile::tempdir().unwrap();
         let session = Session {
-            repo: tempfile::tempdir().unwrap(),
+            // A folder of repositories passes over hidden ones (`.tmp...`).
+            repo: tempfile::Builder::new()
+                .prefix("repo")
+                .tempdir_in(folder.path())
+                .unwrap(),
+            folder,
             sessions: tempfile::tempdir().unwrap(),
             tools: tempfile::tempdir().unwrap(),
         };
@@ -185,10 +194,12 @@ fn the_cd_in_front_of_the_diff_is_where_it_is_measured() {
     let session = Session::new(500);
     let elsewhere = tempfile::tempdir().unwrap();
     let guard = session.guard("exit 1");
-    let call = |command: String| guard.refusal(&session.event("Bash", &command, elsewhere.path()));
-    assert_eq!(call("git diff HEAD~1".into()), None);
-    let cd = format!("cd {} && git diff HEAD~1", session.repo.path().display());
-    assert!(call(cd).is_some());
+    let call =
+        |command: String| guard.refusal(&session.event("Bash", &command, session.repo.path()));
+    let out = format!("cd {} && git diff HEAD~1", elsewhere.path().display());
+    assert_eq!(call(out), None);
+    fs::create_dir(session.repo.path().join("sub")).unwrap();
+    assert!(call("cd sub && git diff HEAD~1".into()).is_some());
     assert_eq!(call("cd - && git diff HEAD~1".into()), None);
 }
 
@@ -316,19 +327,4 @@ fn below_the_root_a_pull_request_s_files_are_named_from_the_cwd() {
         .refusal(&session.event("Bash", "gh pr diff 42", &sub))
         .unwrap();
     assert!(text.contains("\nsmall.rs | 500 +300 -200"), "{text}");
-}
-
-/// Outside any repository there is no top level to name a file from: it
-/// is listed as GitHub gave it.
-#[test]
-fn outside_a_repository_a_pull_request_s_files_are_listed_as_given() {
-    let session = Session::new(1);
-    let outside = tempfile::tempdir().unwrap();
-    let answer = r#"{"additions":300,"deletions":200,"files":[
-      {"path":"src/small.rs","additions":300,"deletions":200}]}"#;
-    let guard = session.guard(&format!("cat <<'EOF'\n{answer}\nEOF"));
-    let text = guard
-        .refusal(&session.event("Bash", "gh pr diff 42", outside.path()))
-        .unwrap();
-    assert!(text.contains("\nsrc/small.rs | 500 +300 -200"), "{text}");
 }
