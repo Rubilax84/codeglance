@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- **No board entry is lost to a prune.** Past 256 KB an append rewrote
+  the board and renamed the rewrite over it; a line another process
+  appended in between went into the file the rename unlinked, so a claim
+  or a release could vanish. An append and its prune now hold an exclusive
+  lock on `board.lock` (0600) beside the board, waited for up to 2 s;
+  without a turn in time the line is written all the same and the prune
+  is left for later.
+- **A file with parse errors says its outline may be incomplete.** One
+  syntax error (an edit half done, merge conflict markers) left every
+  later definition out of a TypeScript outline, silently. `file` and `map`
+  now say `parse errors: outline may be incomplete`; `find` and `read`
+  name such files on the `not read:` line when nothing was found; the
+  read hook lets a whole read of one run instead of handing over the short
+  outline; the grep guard lets a grep run when one of them holds the name.
+  An outliner implements `read`, which returns the symbols and whether the
+  parse had errors. Outlines cached before are made again (`outliners-7`).
+- **A folder's claim meets the files in it.** `claim src` was accepted
+  but met no claim or edit of a file inside it. A folder that is there is
+  now claimed as `src/`, and meets, warns about and releases every claim
+  and edit under it, either way round: a module refactored whole is one
+  claim, not twenty.
+- **One file, one claim, however it is spelled.** A claimed path is
+  resolved before it is checked, so `./src/../src/a.ts` is `src/a.ts`
+  (`../x`, `src/../../x`, `~/../x` and a link out are still refused), and
+  one that is there is named as the disk spells it: on a disk that ignores
+  case `SRC/LONG.ts` and `src/long.ts` are one claim, and a link inside the
+  repository is named by the file it leads to.
+- **`review` and `similar` compare a moved file with its old path.** A
+  file that was only renamed had every definition listed as added; one
+  only moved is now no change, and one moved and edited shows what changed.
+
 - **An empty or relative `HOME` is no home.** With `HOME=`, `HOME=.` or
   `HOME=rel/home`, the caches, the sessions' files, the orientation and
   the board were written into the current directory, usually the
