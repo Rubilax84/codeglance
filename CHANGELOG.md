@@ -24,6 +24,11 @@
   `test_*.py`, `*_test.py`, `*Test(s).java` and `*Test(s).cs` rank below
   the code they exercise and are left out of `similar` and of the files
   `review` maps, like `*.spec.ts` already were.
+- **A review no longer says a renamed import is used nowhere.** A
+  definition brought in as `from shop import helper as h` or `import {
+  total as sum }` was listed as used nowhere else; the review now lists
+  each import that renames it (`used imported as  h in app/use.py:1`) and
+  says `none by its own name`.
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.

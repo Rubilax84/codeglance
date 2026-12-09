@@ -716,7 +716,11 @@ one. A method needs its type (`Type::m`, `Type.m`, `Self::m` in its
 is not a use of `Session::new`. Uses in the defining file or a file that
 imports it are listed as `used`; the rest, which may be another symbol of
 the name or a use the import rules cannot follow, after them as `used by
-name`. A language without a grammar is matched by name, as before. A Rust
+name`. An import that renames it (`from shop import helper as h`,
+`import { total as sum }`, `use shop::total as sum`) is not followed: it is
+listed as `used imported as  h in app/use.py:1`, and the definition is
+then `none by its own name`, never `nowhere else`. A language without a
+grammar is matched by name, as before. A Rust
 `#[test]`, or a module under `#[cfg(test)]`, is a test where it stands, and
 is not reviewed itself. It reads every file of code
 once, about a second for 7,000 files and 37 MB, and needs no model; for a

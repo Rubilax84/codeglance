@@ -9,6 +9,7 @@
 //! counted.
 
 mod access;
+mod alias;
 mod by_lines;
 mod changed;
 mod evidence;
@@ -19,7 +20,7 @@ pub mod pull_request;
 mod render;
 mod uses;
 
-pub use evidence::Uses;
+pub use evidence::{Renamed, Uses};
 pub use grown::{Part, Shape};
 pub use limits::{Breach, MANY_DEPS, MANY_FIELDS, MANY_METHODS};
 pub use render::{FILES_SHOWN, LINES_SHOWN, ROWS_MAX};

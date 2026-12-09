@@ -7,6 +7,7 @@
 //! every place in it is a name only.
 
 use super::access::{Access, access};
+use super::alias::renamed;
 use super::by_lines;
 use crate::outline::{Symbol, SymbolKind};
 use crate::outlines::{MAX_PARSE_BYTES, Outlines};
@@ -36,6 +37,8 @@ pub struct Hit {
     pub access: Access,
     /// In an import statement: the file brings the name in there.
     pub imported: bool,
+    /// The local name that import gives it: `h` of `helper as h`.
+    pub alias: Option<String>,
     /// Where the file binds a local of the name: `held` of `let held`.
     pub binds: bool,
     /// A step of a path, `git` of `git::run()`: a module or a type.
@@ -122,6 +125,7 @@ pub fn find(
         let symbols = outlines.of(repo, path)?.symbols;
         for spot in here {
             let line = line_of(&starts, spot.at);
+            let alias = spot.imported.then(|| alias(&text, &spot)).flatten();
             let (within, in_test) = within(&symbols, line);
             found
                 .hits
@@ -136,6 +140,7 @@ pub fn find(
                     },
                     access: spot.access,
                     imported: spot.imported,
+                    alias,
                     binds: spot.binds,
                     leads_path: text[spot.at + spot.name.len()..].starts_with(PATH_STEP),
                     owner: owner(&symbols, line),
@@ -146,6 +151,11 @@ pub fn find(
             .insert(path.to_owned(), facts(&text, file, &symbols));
     }
     Ok(found)
+}
+
+/// The name the import at `spot` gives it, when it renames it.
+fn alias(text: &str, spot: &Spot) -> Option<String> {
+    renamed(&text[spot.at + spot.name.len()..]).map(str::to_owned)
 }
 
 /// A name where it stands, before its line and symbol are known.
@@ -244,7 +254,7 @@ fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
-fn is_word_char(c: char) -> bool {
+pub(super) fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '$'
 }
 

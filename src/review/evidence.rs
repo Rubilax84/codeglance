@@ -38,6 +38,15 @@ pub struct Uses {
     /// The name in code, with no import of its file: another symbol of the
     /// name, or a use through injection or a dynamic call.
     pub by_name: Vec<Place>,
+    /// Imports that give it another name, whose uses are not searched.
+    pub renamed: Vec<Renamed>,
+}
+
+/// An import that brings a definition in under a name of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renamed {
+    pub place: Place,
+    pub alias: String,
 }
 
 impl Uses {
@@ -46,16 +55,25 @@ impl Uses {
         self.confirmed.iter().chain(&self.by_name)
     }
 
-    /// The two lists split by `test`: the places in tests, and the rest.
+    /// The lists split by `test`: the places in tests, and the rest.
     pub fn partition(self, test: impl Fn(&Place) -> bool) -> (Uses, Uses) {
         let (tests_confirmed, confirmed) = self.confirmed.into_iter().partition(&test);
         let (tests_by_name, by_name) = self.by_name.into_iter().partition(&test);
+        let (tests_renamed, renamed) = self
+            .renamed
+            .into_iter()
+            .partition(|renamed| test(&renamed.place));
         (
             Uses {
                 confirmed: tests_confirmed,
                 by_name: tests_by_name,
+                renamed: tests_renamed,
             },
-            Uses { confirmed, by_name },
+            Uses {
+                confirmed,
+                by_name,
+                renamed,
+            },
         )
     }
 }
@@ -67,6 +85,7 @@ pub fn uses(definition: &Definition, found: &Found, imports: &Imports) -> Uses {
     let mut uses = Uses::default();
     let mut seen: BTreeSet<(&str, usize)> = BTreeSet::new();
     let hits = found.hits.get(&definition.name).into_iter().flatten();
+    uses.renamed = renamed(definition, hits.clone(), found, imports);
     for hit in hits.filter(|hit| !hit.imported && !hit.binds && !own(definition, &hit.place)) {
         let Some(facts) = found.files.get(&hit.place.path) else {
             continue;
@@ -83,6 +102,28 @@ pub fn uses(definition: &Definition, found: &Found, imports: &Imports) -> Uses {
         }
     }
     uses
+}
+
+/// The imports of `definition` from its file that rename it: their uses go
+/// by the new name, so none of them is counted and none is denied.
+fn renamed<'h>(
+    definition: &Definition,
+    hits: impl Iterator<Item = &'h Hit>,
+    found: &Found,
+    imports: &Imports,
+) -> Vec<Renamed> {
+    hits.filter_map(|hit| Some((hit, hit.alias.clone()?)))
+        .filter(|(hit, _)| {
+            found
+                .files
+                .get(&hit.place.path)
+                .is_some_and(|facts| imports.imports(&hit.place.path, facts, &definition.path))
+        })
+        .map(|(hit, alias)| Renamed {
+            place: hit.place.clone(),
+            alias,
+        })
+        .collect()
 }
 
 /// `Some(true)` for a use, `Some(false)` for a name only, `None` for
