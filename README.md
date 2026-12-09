@@ -1248,6 +1248,31 @@ Grep tool's under `grep` and the shell's under `grep_in_bash`, a kind with
 no answer left out. Only the transcripts written in the window are opened;
 the rest cost a stat each.
 
+## When it seems not to work: doctor
+
+```sh
+codeglance doctor          # one line a check; --json for scripts
+```
+
+One run says what is wrong and what to do: which repository the server
+would answer about from here (and how many projects `list_projects` sees),
+whether its cache can be written and is filled yet, whether the semantic
+search model and tokenizer are where `search` looks (`--model`,
+`CODEGLANCE_MODEL`, then `~/.cache/codeglance/coreml`; off macOS search_code
+is not offered), whether Claude Code (`~/.claude.json`, or inside
+`CLAUDE_CONFIG_DIR`: this repository's local scope first, then its
+`.mcp.json`, then the user scope, as Claude Code goes by them), Codex (`config.toml` in `CODEX_HOME` or `~/.codex`)
+and Antigravity (`~/.gemini/config/mcp_config.json`) have a `codeglance`
+server whose program is there and executable (`!` when it is another
+codeglance than the one running `doctor`, compared by path, never run),
+whether their hook files run `codeglance hook`, and this binary's version. Each line is `✓`, `!` (works,
+something is missing) or `✗` (broken), with what to do under it. A command run
+through another program is `!` and not checked. It reads only regular
+files of at most 32 MB, so a link a repository holds to a device or a FIFO
+is refused, not read: no indexing, no model loaded, no network, and of an agent's
+configuration only the `codeglance` entry, so no other server or
+environment value is shown. Exit status 1 when a check is `✗`.
+
 ## The cache
 
 An outline is kept under the git blob id of the content it was read from,
@@ -1377,6 +1402,10 @@ so every path goes through one guard:
   so no entry written meanwhile is lost. The hook keeps
   `board-seen`, `board-self`, `board-told` and `board-place` (the
   session's directory and its repository) in the session's folder.
+- `doctor` reads, and never writes, the agents' configuration files named
+  in *When it seems not to work: doctor*; of each it shows only whether a
+  `codeglance` entry is there and where its program is, and says why one
+  does not parse by its line, never by its text.
 - Over MCP, `repo` reaches only repositories at or under the folder the
   server serves, judged on the real path of the repository that holds what
   it names: a prompt-injected model cannot point the tools at another

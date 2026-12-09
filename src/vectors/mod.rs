@@ -4,7 +4,7 @@
 mod codec;
 mod disk;
 
-pub use disk::DiskVectors;
+pub use disk::{DiskVectors, VECTORS_FOLDER};
 
 use crate::chunk::Span;
 use half::f16;

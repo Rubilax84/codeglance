@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **`codeglance doctor`.** When codeglance seems not to work, one run
+  says what is wrong and what to do: the repository it would serve, its
+  cache, the semantic search model, the server and hooks registered in
+  Claude Code, Codex and Antigravity, and the version; `--json` for
+  scripts, exit status 1 when a check fails. Read only, no network.
+
 ## 0.5.0 - 2026-12-09
 
 - **The pre-commit hook holds `git commit -a` and `git commit <path>`

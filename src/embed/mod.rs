@@ -11,6 +11,10 @@ pub use location::{MODEL_ENV, ModelLocation, SETUP, default_dir};
 
 use anyhow::Result;
 
+/// Whether this platform runs the model: Core ML is macOS only, and
+/// elsewhere `open` gives no embedder, so search_code is not offered.
+pub const RUNS_HERE: bool = cfg!(target_os = "macos");
+
 pub trait Embedder: Send + Sync {
     /// Names the vector space: model and revision. Two embedders with the
     /// same id give the same vectors, so it is part of every cache key.
