@@ -49,4 +49,4 @@ fn latest_sessions(cli: &Cli, sessions: usize) -> Result<Vec<PathBuf>> {
 
 /// Neither `$CLAUDE_CONFIG_DIR` nor `$HOME` is set.
 const NO_CONFIG: &str =
-    "no Claude Code configuration: set CLAUDE_CONFIG_DIR or HOME, or pass --transcript";
+    "no Claude Code configuration: set CLAUDE_CONFIG_DIR or HOME, or pass --config-dir <dir>";
