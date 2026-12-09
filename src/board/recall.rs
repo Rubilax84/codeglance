@@ -7,7 +7,8 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::OnceLock;
 
-const ENVAI: &str = "envai";
+/// The program recall lives in now.
+pub const ENVAI: &str = "envai";
 const PATH_ENV: &str = "PATH";
 /// The line a board view ends its sessions with.
 pub const RECALL_HINT: &str = "Why someone claimed a file: envai recall --session <id>";

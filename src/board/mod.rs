@@ -39,7 +39,7 @@ pub use item::{Item, SYMBOL_MARK};
 pub use marks::Marks;
 pub use overlap::{Overlap, Symbols, overlap};
 pub use presence::{Mark, MarkGuard, alive, parent};
-pub use recall::envai_on_path;
+pub use recall::{ENVAI, envai_on_path};
 pub use seat::{CLAIM_MAX_MINUTES, CLAIM_MINUTES, NEWS_SHOWN, Seat};
 pub use seats::Seats;
 pub use session::session_id;

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`codeglance recall` forwards to `envai recall`.** It had gone, and the
+  instructions and habits of 0.3 failed on "unrecognized subcommand". A
+  hidden `recall` now runs `envai recall` with the arguments as given (exec,
+  no shell), dropping and naming `--sessions` and `--transcript`; without
+  envai it says where recall lives and exits 2.
 - **The hooks never answer about another repository.** The read, grep,
   diff and commit guards resolved the path in a call to whatever
   repository held it, and a hook answers before the harness asks the user

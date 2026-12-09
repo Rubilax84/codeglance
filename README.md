@@ -825,6 +825,13 @@ without thinking of the command.
 Recall of earlier sessions, and the notes after a compaction, live in
 [envai](https://gitlab.com/dryaglin.andrei/envai): `envai recall`.
 
+`codeglance recall`, which the 0.3 releases had, still answers, hidden
+from `--help`: it runs `envai recall` with the same arguments (never
+through a shell), says so on stderr, drops the old `--sessions N` and
+`--transcript P`, which envai does not take, and without envai on the
+`PATH` says where recall lives and exits 2. Tell agents to call `envai
+recall` directly.
+
 ## Context size: the hook
 
 The `UserPromptSubmit` entry of [the hook](#add-it-to-claude-code).

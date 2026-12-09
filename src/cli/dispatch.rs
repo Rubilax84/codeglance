@@ -86,7 +86,11 @@ pub fn run(cli: Cli) -> Result<()> {
                 review,
             ));
         }
-        Command::Hook | Command::Model | Command::Grammar { .. } | Command::Stats { .. } => {
+        Command::Hook
+        | Command::Model
+        | Command::Grammar { .. }
+        | Command::Stats { .. }
+        | Command::Recall { .. } => {
             unreachable!("main runs these before looking for a repository")
         }
         Command::Projects => Tools::standard(&root).list_projects()?,
