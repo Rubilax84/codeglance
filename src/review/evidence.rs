@@ -80,12 +80,22 @@ impl Uses {
 
 /// The uses of `definition` among the places its name stands in `found`,
 /// its own lines, the import statements and the bindings left out; a line
-/// once.
-pub fn uses(definition: &Definition, found: &Found, imports: &Imports) -> Uses {
+/// once. `default_of` is the word its module is imported by when it is
+/// that module's default export.
+pub fn uses(
+    definition: &Definition,
+    found: &Found,
+    imports: &Imports,
+    default_of: Option<&str>,
+) -> Uses {
     let mut uses = Uses::default();
     let mut seen: BTreeSet<(&str, usize)> = BTreeSet::new();
     let hits = found.hits.get(&definition.name).into_iter().flatten();
     uses.renamed = renamed(definition, hits.clone(), found, imports);
+    if let Some(module) = default_of {
+        uses.renamed
+            .extend(imported_as_default(definition, module, found, imports));
+    }
     for hit in hits.filter(|hit| !hit.imported && !hit.binds && !own(definition, &hit.place)) {
         let Some(facts) = found.files.get(&hit.place.path) else {
             continue;
@@ -122,6 +132,36 @@ fn renamed<'h>(
         .map(|(hit, alias)| Renamed {
             place: hit.place.clone(),
             alias,
+        })
+        .collect()
+}
+
+/// The imports of `definition`, the default export of the module named
+/// `module`, each under the name it gives it there.
+fn imported_as_default(
+    definition: &Definition,
+    module: &str,
+    found: &Found,
+    imports: &Imports,
+) -> Vec<Renamed> {
+    found
+        .files
+        .iter()
+        .filter(|(path, facts)| imports.imports(path, facts, &definition.path))
+        .flat_map(|(path, facts)| {
+            facts
+                .default_imports
+                .iter()
+                .filter(|import| import.module == module)
+                .map(|import| Renamed {
+                    place: Place {
+                        path: path.clone(),
+                        line: import.line,
+                        within: None,
+                        in_test: false,
+                    },
+                    alias: import.name.clone(),
+                })
         })
         .collect()
 }

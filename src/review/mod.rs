@@ -12,6 +12,7 @@ mod access;
 mod alias;
 mod by_lines;
 mod changed;
+mod default_import;
 mod evidence;
 mod grown;
 mod imports;
@@ -33,7 +34,7 @@ use crate::find::Definition;
 use crate::outline::{Outliners, UNREADABLE};
 use crate::outlines::Outlines;
 use crate::regions::{CodeRegions, DiskRegions};
-use crate::repo::{RepoSource, SingleRoot};
+use crate::repo::{Repo, RepoSource, SingleRoot};
 use crate::search::is_test;
 use crate::unsearched::Unsearched;
 use anyhow::Result;
@@ -126,16 +127,19 @@ impl Review {
         }
         let changed = changed::definitions(&repo, &self.outlines, &hunks)?;
         let grown = grown::grown(&changed);
+        let defaults = default_exports(&repo, &changed);
         let names: BTreeSet<&str> = changed
             .iter()
             .map(|d| d.name.as_str())
             .chain(grown.iter().map(|(name, _)| name.as_str()))
+            .chain(defaults.iter().flatten().copied())
             .collect();
         let found = uses::find(&repo, &self.outlines, &self.regions, &names)?;
         let imports = Imports::standard(&repo, &self.regions);
         let rows = changed
             .iter()
-            .map(|definition| row(definition, &found, &imports))
+            .zip(&defaults)
+            .map(|(definition, default_of)| row(definition, &found, &imports, *default_of))
             .collect();
         let shapes = grown::shapes(&repo, &self.outlines, &grown, &found)?;
         Ok(Measured {
@@ -146,9 +150,24 @@ impl Review {
     }
 }
 
+/// For each of `changed`, the word its module is imported by when it is
+/// the module's default export: its file read once for each.
+fn default_exports<'d>(repo: &Repo, changed: &'d [Definition]) -> Vec<Option<&'d str>> {
+    changed
+        .iter()
+        .map(|definition| {
+            let top = definition.parent.is_none();
+            let text = top.then(|| repo.read(&definition.path).ok()).flatten()?;
+            let text = String::from_utf8_lossy(&text);
+            default_import::is_default_export(&text, &definition.name)
+                .then(|| default_import::module_word(&definition.path))
+        })
+        .collect()
+}
+
 /// The places that use `definition`, those in tests apart.
-fn row(definition: &Definition, found: &Found, imports: &Imports) -> Row {
-    let (tests, used) = evidence::uses(definition, found, imports)
+fn row(definition: &Definition, found: &Found, imports: &Imports, default_of: Option<&str>) -> Row {
+    let (tests, used) = evidence::uses(definition, found, imports, default_of)
         .partition(|place| place.in_test || is_test(&place.path));
     Row {
         definition: definition.clone(),
