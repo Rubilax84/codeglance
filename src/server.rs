@@ -38,6 +38,15 @@ tool but the board's and review_diff takes an optional `repo`, the absolute path
 inside this folder, to answer about it instead of this one.";
 const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
 the code does before guessing names with grep.";
+/// One line a tool, with what it takes: for a client whose tools load
+/// lazily (Antigravity), where an agent its own instructions send to `rg`
+/// does not look the tools up before the first call.
+const CHEAT_SHEET: &str = " The tools in short, called by name even before they load: \
+map_file {path} outlines one file, each definition with its line range; find_symbol {name} \
+lists where a name is defined, as path:line; read_symbol {name, or Class.method} prints the \
+source of one definition.";
+const SEARCH_CHEAT_SHEET: &str = " search_code {query: what the code does, in plain words} \
+lists the closest functions and classes as path:start-end.";
 const SEARCH_TOOL: &str = "search_code";
 /// The `_meta` key Claude Code reads to list a tool in the prompt itself instead of deferring it
 /// behind tool search: an agent skips the search step, so a deferred tool is a tool never called.
@@ -85,22 +94,26 @@ impl Server {
     }
 }
 
+/// What the server tells the agent: the rules, search's when the
+/// repository can be searched, the cheat sheet, the board's with a board.
+fn instructions(searches: bool, board: bool) -> String {
+    let (search, search_sheet) = match searches {
+        true => (SEARCH_INSTRUCTIONS, SEARCH_CHEAT_SHEET),
+        false => ("", ""),
+    };
+    let board = match board {
+        true => board::BOARD_INSTRUCTIONS,
+        false => "",
+    };
+    format!("{INSTRUCTIONS}{search}{CHEAT_SHEET}{search_sheet}{board}")
+}
+
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(SERVER_NAME, env!("CARGO_PKG_VERSION")))
-            .with_instructions(format!(
-                "{INSTRUCTIONS}{}{}",
-                match self.searches {
-                    true => SEARCH_INSTRUCTIONS,
-                    false => "",
-                },
-                match self.seats {
-                    Some(_) => board::BOARD_INSTRUCTIONS,
-                    None => "",
-                }
-            ))
+            .with_instructions(instructions(self.searches, self.seats.is_some()))
     }
 
     /// The tool router's own listing, after the session's seat is taken:
@@ -197,6 +210,25 @@ mod tests {
             (error.is_error, text(&error)),
             (Some(true), fitted.as_str())
         );
+    }
+
+    #[test]
+    fn the_cheat_sheet_names_what_each_tool_takes_and_search_only_when_it_runs() {
+        let with_search = instructions(true, false);
+        for line in [
+            "map_file {path}",
+            "find_symbol {name}",
+            "read_symbol {name, or Class.method}",
+            "search_code {query",
+        ] {
+            assert!(with_search.contains(line), "{line}: {with_search}");
+        }
+        let without = instructions(false, false);
+        assert!(without.contains("read_symbol {name"), "{without}");
+        assert!(!without.contains("search_code"), "{without}");
+        assert!(!without.contains(board::BOARD_INSTRUCTIONS.trim()));
+        assert!(instructions(false, true).ends_with(board::BOARD_INSTRUCTIONS));
+        assert!(with_search.starts_with(INSTRUCTIONS));
     }
 
     #[test]

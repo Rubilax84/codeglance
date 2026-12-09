@@ -6,6 +6,7 @@ mod java;
 mod languages;
 mod loaded;
 mod markdown;
+pub mod members;
 mod nodes;
 mod parsed;
 mod pattern;

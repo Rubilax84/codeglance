@@ -132,10 +132,11 @@ fn a_failing_outliner_keeps_the_refusal_without_an_outline() {
     assert_eq!(
         reason,
         format!(
-            "src/long.ts is {} lines. Outline it first: map_file from the codeglance MCP \
-             server, or `codeglance file src/long.ts` in Bash. Then read only the line range \
-             you need (Read with offset and limit, or sed -n), or one definition by its name \
-             with read_symbol (`codeglance read <name>`).",
+            "src/long.ts is {} lines. Outline it first: `map_file path=\"src/long.ts\"` from the \
+             codeglance MCP server, or `codeglance file src/long.ts` in Bash. Then read only \
+             the lines you need, from the outline's ranges: Read with offset and limit, or \
+             `sed -n <first>,<last>p src/long.ts`; or one definition by its name: \
+             `read_symbol name=\"<name>\"`, or `codeglance read <name>` in Bash.",
             LONG_FILE_LINES + 1
         )
     );
@@ -149,7 +150,7 @@ fn a_binary_file_keeps_the_refusal_without_an_outline() {
     let reason = ReadGuard::standard().refusal(&read_event(&file)).unwrap();
     assert!(!reason.contains("\n\n"), "{reason}");
     assert!(
-        reason.ends_with("read_symbol (`codeglance read <name>`)."),
+        reason.ends_with("`codeglance read <name>` in Bash."),
         "{reason}"
     );
 }
@@ -161,7 +162,7 @@ fn a_file_with_no_symbols_keeps_the_refusal_without_an_outline() {
     let reason = ReadGuard::standard().refusal(&read_event(&file)).unwrap();
     assert!(!reason.contains("\n\n"), "{reason}");
     assert!(
-        reason.ends_with("read_symbol (`codeglance read <name>`)."),
+        reason.ends_with("`codeglance read <name>` in Bash."),
         "{reason}"
     );
 }

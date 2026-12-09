@@ -1,5 +1,70 @@
 # Changelog
 
+## Unreleased
+
+- **Line numbers right after an edit are pinned by a test.** An agent
+  reported stale lines after an edit. `tests/fresh_lines.rs` edits a file
+  and calls find_symbol and map_file at once: lines added, an edit that
+  keeps the size and the modification time, uncommitted and over a
+  committed file. Each answers with the lines the file has now, since a
+  changed file's outline is keyed by the hash of its bytes read at that
+  call. No code changed.
+- **`map_file` and `codeglance file` say what a type holds.** A SOLID
+  check reads a type whole, and the outline gave it the lines but not the
+  size. The line of a class, a struct or an `impl` now ends with its
+  counts: `class X L362-3510  48 fields, 95 methods, 14 injects`. A Rust
+  struct counts the methods of every `impl` of it in the file, trait impls
+  included; injects are a class's injected dependencies (constructor
+  parameters typed with a class, `inject()` fields). Counted from the
+  symbols already parsed, in two passes over each list of siblings. The
+  counting helpers the review used (`own_type`, the method kinds) moved to
+  `outline::members`, shared by both.
+- **Every refusal names the call to make, its arguments filled in.** The
+  read guard said "map_file from the codeglance MCP server" and left the
+  agent to fill in the call, the grep guard "read_symbol" with only the
+  shell form. A refused Read, `read_file`, `cat`, `sed`, `head` or `tail`
+  now names `map_file path="src/x.ts"`, `codeglance file src/x.ts` and
+  `sed -n <first>,<last>p src/x.ts` for the outline's ranges; a refused
+  grep or rg names `read_symbol name="Cart"` (with `target="<file>"` when
+  it greps one file) beside `codeglance read Cart`.
+- **A worktree's tools answer from the worktree, now pinned by a test.**
+  A server started in `.worktrees/x` under the main checkout already took
+  the worktree's `.git` file for its top level; `tests/worktrees.rs` holds
+  find_symbol, map_file and search_code there to the worktree's own files
+  (a file it deleted, one it added, an edit not committed) against the
+  main checkout's and a sibling worktree's, all cached under one home, and
+  from a folder inside the worktree too. No code changed.
+- **The server's instructions carry a cheat sheet.** In Antigravity the
+  MCP tools load lazily and the client's own instructions say to search
+  with `rg`/`grep`, so an agent reached for the shell before it ever
+  looked a codeglance tool up. The instructions now end with one line a
+  tool, what each takes: `map_file {path}`, `find_symbol {name}`,
+  `read_symbol {name, or Class.method}` and, where search runs,
+  `search_code {query}`. codeglance writes no `GEMINI.md`, so the server's
+  instructions are the one place.
+- **`codeglance stats` counts shell reads as reads.** A `cat` of a file
+  went under "Where the rest went" and a `sed -n A,Bp` was not a read at
+  all, so most reads of an agent that reads through the shell were not in
+  the `read` line. A shell command that does nothing but print files now
+  counts as a read whole (`cat`, `sed -n p`) or by range (`sed -n A,Bp`,
+  `head`, `tail -n +K`), in the same counts, answer bytes and extension
+  breakdown as the Read tool, found by the same parser the read guard
+  uses. Calls of `codeglance recall` handed a `--transcript` or run inside
+  codeglance's own tree are left out of the tally: they were the command's
+  own development.
+- **`head` and `tail` are reads too.** The read guard judged `cat` and
+  `sed -n A,Bp` in a shell command, and `head -n 1000 big.ts` or `tail -n
+  +1 big.ts` printed a long source file whole past it. `head FILE...`
+  (ten lines, or `-n N`, `-nN`, `-N`) and `tail -n +K FILE...` are now
+  reads by range, judged like a Read with an offset and a limit: one that
+  takes most of a long file is refused with its outline. A `tail` counting
+  from the end, `-c` and `-f` are not judged. The parser of these reads
+  moved to `shell::reads`, shared with `codeglance stats`. Claude Code's
+  `Bash` and Antigravity's `run_command` both go through it; a test table
+  (`tests/shell_guards.rs`) pins what each refuses and what it lets run:
+  heredocs, `cat > f`, a pipe into grep, `.json`/`.md`/`.html`/`.txt`/logs/
+  configs, short files, `sed` ranges, greps for text.
+
 ## 0.4.0 - 2026-12-09
 
 - **`codeglance recall` forwards to `envai recall`.** It had gone, and the

@@ -5,10 +5,12 @@
 //! than guessed.
 
 mod dirs;
+mod reads;
 mod segments;
 mod words;
 
 pub use dirs::{CD, is_cd, located};
+pub use reads::{CAT, FileRead, WordsOf, only_reads, plain_words, reads_of, segment_reads};
 pub use segments::{Scope, Segment, segments};
 pub use words::{is_plain, is_plain_with_globs, words, words_expanding};
 

@@ -5,22 +5,14 @@
 
 use super::uses::{Found, Hit};
 use crate::find::Definition;
-use crate::outline::{Symbol, SymbolKind};
+use crate::outline::SymbolKind;
+pub(super) use crate::outline::members::own_type;
+use crate::outline::members::{TYPE_KINDS, methods, trait_of};
 use crate::outlines::Outlines;
 use crate::repo::Repo;
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-
-/// The kinds a type is defined as; an `impl` only adds to one.
-const TYPE_KINDS: &[SymbolKind] = &[SymbolKind::Struct, SymbolKind::Class, SymbolKind::Enum];
-const METHOD_KINDS: &[SymbolKind] = &[
-    SymbolKind::Method,
-    SymbolKind::Constructor,
-    SymbolKind::Getter,
-    SymbolKind::Setter,
-];
-const TRAIT_SEPARATOR: &str = " for ";
 
 /// One stretch of a type's code: its definition or one `impl`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,24 +173,6 @@ impl Pieces {
             parts,
         }
     }
-}
-
-fn methods(symbol: &Symbol) -> usize {
-    symbol
-        .children
-        .iter()
-        .filter(|child| METHOD_KINDS.contains(&child.kind))
-        .count()
-}
-
-/// `Cart` of `Display for Cart`: the type an `impl` adds to.
-pub(super) fn own_type(name: &str) -> &str {
-    name.rsplit(TRAIT_SEPARATOR).next().unwrap_or(name)
-}
-
-fn trait_of(name: &str) -> Option<String> {
-    name.rsplit_once(TRAIT_SEPARATOR)
-        .map(|(of, _)| of.to_owned())
 }
 
 /// The home whose file shares the most folders with `path`; the first of

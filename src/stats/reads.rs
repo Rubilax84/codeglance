@@ -38,6 +38,9 @@ pub(super) fn is_lookup(name: &str, call: &Call) -> bool {
 
 pub(super) fn read_paths(name: &str, input: &Value, call: &Call) -> Vec<String> {
     match call {
+        Call::ReadWhole | Call::ReadRange if name == BASH_TOOL => {
+            shell_read_paths(input["command"].as_str().unwrap_or_default())
+        }
         Call::ReadWhole | Call::ReadRange => input["file_path"]
             .as_str()
             .filter(|path| !path.is_empty())

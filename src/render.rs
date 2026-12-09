@@ -6,6 +6,7 @@ use crate::body::Body;
 use crate::chunk::Span;
 use crate::find::Definition;
 use crate::nx::Project;
+use crate::outline::members::{self, Members};
 use crate::outline::{BINARY, LARGE, Outline, Symbol, SymbolKind, UNREADABLE};
 use crate::outlines::MAX_PARSE_BYTES;
 use crate::scope::Scope;
@@ -94,9 +95,7 @@ pub fn project_map(scope: &Scope, rows: &[(String, Outline)], unseen: usize) -> 
 
 pub fn file_outline(outline: &Outline) -> String {
     let mut lines = Vec::new();
-    for symbol in &outline.symbols {
-        tree(symbol, 0, &mut lines);
-    }
+    trees(&outline.symbols, 0, &mut lines);
     let footer = match outline.parsed_as.as_str() {
         BINARY => "binary file".to_owned(),
         LARGE => format!("too large to outline: over {} MiB", MAX_PARSE_BYTES >> 20),
@@ -281,16 +280,48 @@ fn split_directory(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 
-fn tree(symbol: &Symbol, depth: usize, lines: &mut Vec<String>) {
-    let export = if symbol.exported { "export " } else { "" };
-    lines.push(format!(
-        "{}{export}{}",
-        INDENT.repeat(depth),
-        symbol_label(symbol)
-    ));
-    for child in &symbol.children {
-        tree(child, depth + 1, lines);
+/// The kinds whose line says what they hold: a type spread over `impl`s
+/// is read whole by its count, not by its pieces.
+const SUMMED: &[SymbolKind] = &[SymbolKind::Class, SymbolKind::Struct, SymbolKind::Impl];
+
+/// `symbols`, siblings at `depth`, each with what it holds when it is a
+/// class, a struct or an `impl` that holds anything, then its children
+/// under it.
+fn trees(symbols: &[Symbol], depth: usize, lines: &mut Vec<String>) {
+    let members = members::of_siblings(symbols);
+    for (at, symbol) in symbols.iter().enumerate() {
+        let export = if symbol.exported { "export " } else { "" };
+        let held = match members.get(&at) {
+            Some(held) if SUMMED.contains(&symbol.kind) && *held != Members::default() => {
+                format!("{COLUMN_GAP}{}", summary(symbol.kind, *held))
+            }
+            _ => String::new(),
+        };
+        lines.push(format!(
+            "{}{export}{}{held}",
+            INDENT.repeat(depth),
+            symbol_label(symbol)
+        ));
+        trees(&symbol.children, depth + 1, lines);
     }
+}
+
+/// `48 fields, 95 methods, 14 injects` for a type, `3 methods` for an
+/// `impl`; no injects said when there are none.
+fn summary(kind: SymbolKind, held: Members) -> String {
+    let count = |n: usize, one: &str| match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {one}s"),
+    };
+    let methods = count(held.methods, "method");
+    if kind == SymbolKind::Impl {
+        return methods;
+    }
+    let injects = match held.injects {
+        0 => String::new(),
+        n => format!(", {}", count(n, "inject")),
+    };
+    format!("{}, {methods}{injects}", count(held.fields, "field"))
 }
 
 /// `@Component class OrdersPage L12-98`; a constructor is not named twice.

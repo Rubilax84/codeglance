@@ -13,7 +13,7 @@ outline it reads the 40 lines it needs:
 
 ```
 map_file libs/orders/src/orders.service.ts
-export @Injectable class OrdersService L8-212
+export @Injectable class OrdersService L8-212  2 fields, 3 methods, 2 injects
   constructor L12-16
   method load L18-55
   method save L57-98
@@ -67,7 +67,12 @@ way a pull request is often reviewed (`api` and `api-pr-12`), holds the
 same files: a search over the folder lists each file the worktree has
 unchanged once, under the main checkout's path, and only the files the two
 differ in twice, the old and the new. Named as a target, the worktree shows
-all of its files. `similar` and `review` still need one repository: they
+all of its files. Started inside a worktree, also one under the main
+checkout (`.worktrees/x`), the server works on that worktree: its own
+files, its index and its edits not yet committed, never the main
+checkout's or a sibling worktree's, even with every cache under one home
+(`tests/worktrees.rs` holds find_symbol, map_file and search_code to it).
+`similar` and `review` still need one repository: they
 compare that repository's changes. Started anywhere else, such as the home
 folder, the server still starts, and each tool answers that it is in no
 repository and that the agent should be started in one or in a folder of
@@ -121,6 +126,13 @@ comes in the prompt from the first turn, with no configuration. Other clients
 ignore the key. `review_diff` is the one left deferred: it is called once a
 review, not before every Read.
 
+The server's instructions end with a cheat sheet, one line a tool: what
+`map_file`, `find_symbol`, `read_symbol` and (where the repository can be
+searched) `search_code` take and answer. A client that loads MCP tools
+lazily, Antigravity among them, shows the agent only the instructions
+before the first call, and its own instructions send it to `rg`; the
+sheet is enough to call a tool by name without looking it up first.
+
 ### Antigravity
 
 In Antigravity (`agy`), the same `codeglance hook` command guards `view_file`,
@@ -153,7 +165,8 @@ The codeglance part of the matcher is for the board: before a subagent's
 board call the hook tells the server which subagent makes it (see "A board
 for every agent"); without it the hook guards reads as before.
 `codeglance hook` refuses a Read, or a Bash call with a plain
-`cat FILE...` or `sed -n A,Bp FILE` anywhere in it (agents chain their reads:
+`cat FILE...`, `sed -n A,Bp FILE`, `head [-n N] FILE...` or `tail -n +K FILE...`
+anywhere in it (agents chain their reads:
 `cd src && cat a.ts b.ts; grep ...`, each judged under the `cd`s
 before it, `~` included), that takes most of a file over 150 lines that
 map_file outlines: the whole file, or a range of 80% of its lines or more.
@@ -170,13 +183,17 @@ context saw, or that it works on (below), does not count in those lines. A `cat`
 there, up to 256 of them. `cat` may number or show its lines (`-n`, `-b`,
 `-A` and the other options that still print every line), end its options
 with `--`, and `sed` take its script after `-e` or `-ne`, to the end
-(`'5,$p'`) or whole (`p`); errors sent away (`2>/dev/null`, `2>&1`) change
+(`'5,$p'`) or whole (`p`), `head` take its count as `-n N`, `-nN` or `-N` (ten
+lines without one) and `tail` read from a line on (`-n +K`); a `tail` that
+counts from the end takes lines the command does not show, and is not
+judged. Errors sent away (`2>/dev/null`, `2>&1`) change
 nothing. A `cat` or `sed` whose output a pipe filters, or with another
 redirect, another expansion or a glob in a folder's name, is not judged; quoted names are read as the shell reads them, and a heredoc's
 body is text, not commands.
-The reason the agent reads names each long file and the way in: map_file, or
-`codeglance file <path>` in Bash where the server is not connected, then a
-ranged Read. A path inside a command the hook suggests, here, in a grep's
+The reason the agent reads names each long file and the way in, as a call
+ready to make: `map_file path="<path>"`, or `codeglance file <path>` in Bash
+where the server is not connected, then a ranged Read or `sed -n
+<first>,<last>p <path>` over the outline's ranges. A path inside a command the hook suggests, here, in a grep's
 `--in` and in a diff's file list, is written from the event's `cwd`, where
 the agent runs it (`src/long.ts` from `apps/web`); a cwd outside the
 repository gets the path from its top level. Everything else runs as asked: a range over less of the file, a
@@ -223,8 +240,8 @@ makes every refused call again costs it a round trip each time and saves
 nothing. Below two, it is refused as before.
 
 It also refuses reading again what the same context already read. After
-a Read, or a Bash call that does nothing but plain `cat` and `sed -n A,Bp`
-reads (and `cd`s), shown whole, the `PostToolUse` hook keeps each file of a
+a Read, or a Bash call that does nothing but plain `cat`, `sed -n A,Bp`,
+`head` and `tail -n +K` reads (and `cd`s), shown whole, the `PostToolUse` hook keeps each file of a
 repository it read: the path, the lines, the file's size and modification
 time, never its text. A later read of lines wholly inside one kept read,
 of a file whose size and modification time are the same, is refused with
@@ -256,7 +273,7 @@ reason is the answer, as find_symbol gives it:
 ```
 codeglance knows where `OrdersService` is defined under apps, libs, which this grep looks for:
 libs/orders/src/orders.service.ts:8  class  OrdersService
-Read those lines, or the source in one call with read_symbol (`codeglance read OrdersService`). For every place it is used, grep the name alone.
+Read those lines, or the source in one call: `read_symbol name="OrdersService"` from the codeglance MCP server, or `codeglance read OrdersService` in Bash. For every place it is used, grep the name alone.
 ```
 
 A pattern names a definition when a keyword (`class`, `interface`, `type`,
@@ -478,7 +495,15 @@ src/lib/orders.service.ts  212  @Injectable class OrdersService L8-212
 top-level const of one file, with methods, the constructor, getters and
 setters under their class. A range starts at the decorators; when the name
 is further down, its line follows: `@Module class AppModule L12-60  (declared
-at L58)`.
+at L58)`. A class, a struct or an `impl` says what it holds after its
+range, counted from the outline already parsed: `class X L362-3510  48
+fields, 95 methods, 14 injects`. A struct counts the methods of every
+`impl` of it in the file (its own and a trait's, under the same parent);
+the `impl` line counts its own. Injects are a class's injected dependencies,
+a constructor parameter typed with a class or a field set by `inject()`,
+apart from its fields; none is said when there are none, and a type that
+holds nothing (`struct Marker;`) says nothing. `codeglance file` prints the
+same.
 
 ```
 export interface Order L1-12
@@ -1049,8 +1074,16 @@ has the folder's board, not each repository's.
 current directory looked code up, their subagents included: codeglance
 (by tool, MCP or command), grep (the tool, or `grep`/`rg`/`ag` starting a
 command in Bash that nothing pipes into), a language server, and files
-read whole or by a line range (a picture or a PDF the Read tool shows is
-looked at, not looked up, and is not counted). It is how to see whether the agents reach
+read whole or by a line range: by the Read tool, or by a shell command
+that does nothing but print files (`cat a.rs` whole, `sed -n 1,40p a.rs`,
+`head` and `tail -n +K` by range, as the read guard finds them), both in
+the same `read` counts and per-extension breakdown. A `cat` piped into
+something else, or chained with another command, stays under its program
+in "Where the rest went". A picture or a PDF the Read tool shows is
+looked at, not looked up, and is not counted. Calls of `codeglance
+recall` made while developing it, handed a `--transcript` or run inside
+codeglance's own source tree (a `Cargo.toml` naming the `codeglance`
+package), are left out. It is how to see whether the agents reach
 for the map at all, before and after a change to their instructions.
 
 ```

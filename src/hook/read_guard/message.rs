@@ -36,16 +36,21 @@ pub fn refusal(
             refused.iter().map(|read| read.taken).sum::<usize>()
         ),
     };
+    let first = names.first().map_or("", String::as_str);
     format!(
-        "{what}. Outline {} first: map_file from the codeglance MCP server, or \
-         `codeglance file {}` in Bash. Then read only the line range you need \
-         (Read with offset and limit, or sed -n), or one definition by its name with \
-         read_symbol (`codeglance read <name>`){}.",
+        "{what}. Outline {} first: `map_file path=\"{first}\"`{} from the codeglance MCP server, \
+         or `codeglance file {command}` in Bash. Then read only the lines you need, from the \
+         outline's ranges: Read with offset and limit, or `sed -n <first>,<last>p {command}`; or \
+         one definition by its name: `read_symbol name=\"<name>\"`, or `codeglance read <name>` \
+         in Bash{}.",
         match together {
             false => "it",
             true => "them",
         },
-        command,
+        match together {
+            false => "",
+            true => " and the same for each",
+        },
         match bash {
             true => ", and run the rest of the command without reading the whole file",
             false => "",

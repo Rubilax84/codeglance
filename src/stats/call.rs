@@ -1,11 +1,14 @@
 //! What one tool call of a session was, as far as looking things up goes:
 //! a codeglance tool or command, a grep (the Grep tool, or `grep`/`rg`
 //! starting a shell command, not filtering another's output nor reading a log or one file that is not source), a language
-//! server call, or a file read whole or by range. A picture or a PDF the
-//! Read tool shows is looked at, not looked up, so it is not a read here.
+//! server call, or a file read whole or by range: by the Read tool, or by
+//! a shell command that does nothing but print files (`cat`, `sed -n
+//! A,Bp`, `head`, `tail -n +K`, as the read guard finds them). A picture or
+//! a PDF the Read tool shows is looked at, not looked up, so it is not a
+//! read here.
 
 use super::{grep_target, other};
-use crate::shell::{self, GREPS, Segment};
+use crate::shell::{self, FileRead, GREPS, Segment};
 use serde_json::Value;
 
 const MCP_PREFIX: &str = "mcp__codeglance__";
@@ -61,6 +64,24 @@ pub fn classify(name: &str, input: &Value) -> Call {
     }
 }
 
+/// The file a read call reads, the first of a shell read's; empty for
+/// another call.
+pub fn read_file(name: &str, input: &Value) -> String {
+    match name {
+        "Bash" => shell_reads(input["command"].as_str().unwrap_or_default())
+            .and_then(|reads| reads.into_iter().next())
+            .map(|read| read.path.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        _ => input["file_path"].as_str().unwrap_or_default().to_owned(),
+    }
+}
+
+/// The reads of a shell command that does nothing but read (and `cd`).
+fn shell_reads(command: &str) -> Option<Vec<FileRead>> {
+    let segments = shell::segments(&shell::without_error_redirections(command));
+    shell::only_reads(&segments, None, &shell::plain_words)
+}
+
 fn is_picture(input: &Value) -> bool {
     let path = std::path::Path::new(input["file_path"].as_str().unwrap_or_default());
     path.extension()
@@ -93,9 +114,13 @@ fn shell(command: &str) -> Call {
                 .is_some_and(|word| GREPS.contains(&shell::program(word)))
             && grep_target::searches_code(segment)
     });
-    match searched {
-        true => Call::GrepInBash,
-        false => Call::Other(other::bash_group(&segments).to_owned()),
+    if searched {
+        return Call::GrepInBash;
+    }
+    match shell_reads(command) {
+        Some(reads) if reads.iter().all(FileRead::is_ranged) => Call::ReadRange,
+        Some(_) => Call::ReadWhole,
+        None => Call::Other(other::bash_group(&segments).to_owned()),
     }
 }
 
@@ -254,8 +279,11 @@ mod tests {
             ("cat a | head", other::CAT),
             ("| head", other::OTHER),
             ("echo hi | head", other::OTHER),
-            ("sed -n '1,10p' a.rs", other::SED),
-            ("head -n 20 a.txt", other::HEAD_TAIL),
+            ("sed -i s/a/b/ a.rs", other::SED),
+            ("sed -n '1,10p' a.rs | grep x", other::SED),
+            ("head -c 20 a.txt", other::HEAD_TAIL),
+            ("cat > a.rs <<'EOF'\nx\nEOF", other::CAT),
+            ("cat a.rs && cargo test", other::CAT),
             ("tail -f app.log", other::HEAD_TAIL),
             ("ls -la", other::LS_FIND),
             ("find . -name '*.rs'", other::LS_FIND),
@@ -269,6 +297,30 @@ mod tests {
         ] {
             assert_eq!(bash(command), Call::Other(expected.into()), "{command}");
         }
+    }
+
+    #[test]
+    fn a_shell_command_that_only_prints_files_is_a_read() {
+        for (command, expected, file) in [
+            ("cat src/a.rs", Call::ReadWhole, "src/a.rs"),
+            ("cd src && cat -n a.rs b.md", Call::ReadWhole, "src/a.rs"),
+            (
+                "cat package.json 2>/dev/null",
+                Call::ReadWhole,
+                "package.json",
+            ),
+            ("sed -n '1,40p' src/a.rs", Call::ReadRange, "src/a.rs"),
+            ("sed -n p src/a.rs", Call::ReadWhole, "src/a.rs"),
+            ("head -n 20 a.txt", Call::ReadRange, "a.txt"),
+            ("tail -n +5 a.ts", Call::ReadRange, "a.ts"),
+            ("sed -n 1,5p a.rs; cat b.rs", Call::ReadWhole, "a.rs"),
+        ] {
+            assert_eq!(bash(command), expected, "{command}");
+            assert_eq!(read_file("Bash", &json!({ "command": command })), file);
+        }
+        assert_eq!(read_file("Read", &json!({"file_path": "a.rs"})), "a.rs");
+        assert_eq!(read_file("Bash", &json!({"command": "ls"})), "");
+        assert_eq!(read_file("Glob", &json!({})), "");
     }
 
     #[test]
@@ -292,11 +344,7 @@ mod tests {
             ("notes.txt", other::EXT_OTHER),
             ("", other::EXT_OTHER),
         ] {
-            assert_eq!(
-                other::read_group(&json!({"file_path": path})),
-                expected,
-                "{path}"
-            );
+            assert_eq!(other::read_group(path), expected, "{path}");
         }
     }
 

@@ -4,7 +4,6 @@
 use crate::outline::{extension, is_code_path};
 use crate::shell::{self, Segment};
 use serde::Serialize;
-use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
@@ -185,9 +184,8 @@ fn git_subcommand(args: &[String]) -> Option<&str> {
     None
 }
 
-/// Extension group for a Read tool input.
-pub fn read_group(input: &Value) -> &'static str {
-    let path = input["file_path"].as_str().unwrap_or_default();
+/// Extension group of the file a read reads.
+pub fn read_group(path: &str) -> &'static str {
     if is_code_path(path) {
         return EXT_CODE;
     }
