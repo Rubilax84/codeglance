@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A hook's advice runs from where the agent stands.** The command line
+  now takes paths from the current directory, but the guards still wrote
+  them from the repository's top level: a read refused in `apps/web` said
+  `codeglance file apps/web/src/long.ts`, which from there looks for
+  `apps/web/apps/web/src/long.ts`. Every path a guard prints inside a
+  command to run - the read guard's `codeglance file`, the grep guard's
+  `--in`, the diff guard's file list for `git diff -- <path>` - is now
+  written from the event's `cwd`, in one place for all three. The diff's
+  list asks git for paths from the top level (`--no-relative`), whatever
+  `diff.relative` says.
 - **A file over 1 MiB is never read.** Every file git lists, an untracked
   one included, was read whole before its size was looked at: an
   untracked 3 GB `dump.sql` made `codeglance map .`, and the hook before

@@ -16,6 +16,9 @@ const GH_TIMEOUT: Duration = Duration::from_secs(3);
 const GIT_TIMEOUT: Duration = Duration::from_secs(4);
 /// Room for long names in `--stat`, so a name is not cut short.
 const STAT_WIDTH: &str = "--stat=200,160";
+/// Paths from the top level whatever `diff.relative` says, so each can be
+/// named from the event's cwd.
+const FROM_TOP_LEVEL: &str = "--no-relative";
 
 /// The files a large diff changes, and how much.
 #[derive(Debug, PartialEq, Eq)]
@@ -30,8 +33,10 @@ pub struct Overview {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct FileLine {
+    /// From the repository's top level, as git and GitHub list it.
     pub path: String,
-    pub line: String,
+    /// How much it changes, as the line after its path says it.
+    pub counts: String,
 }
 
 /// Where the programs are, and how long GitHub is waited for.
@@ -64,11 +69,11 @@ impl Measurer {
     }
 
     fn git_overview(&self, diff: &GitDiff, limit: usize) -> Option<Overview> {
-        let changed = changed_lines(&self.git(diff, "--shortstat")?)?;
+        let changed = changed_lines(&self.git(diff, &["--shortstat"])?)?;
         if changed <= limit {
             return None;
         }
-        let stat = self.git(diff, STAT_WIDTH)?;
+        let stat = self.git(diff, &[STAT_WIDTH, FROM_TOP_LEVEL])?;
         let mut lines: Vec<&str> = stat
             .lines()
             .filter(|line| !line.trim().is_empty())
@@ -84,8 +89,8 @@ impl Measurer {
                     .split_whitespace()
                     .take_while(|word| !word.chars().all(|c| c == '+' || c == '-'))
                     .collect();
-                let line = format!("{path} | {}", counts.join(" "));
-                Some(FileLine { path, line })
+                let counts = counts.join(" ");
+                Some(FileLine { path, counts })
             })
             .collect();
         Some(Overview {
@@ -96,10 +101,11 @@ impl Measurer {
     }
 
     /// The call's own revisions with `output` asked of it instead of a patch.
-    fn git(&self, diff: &GitDiff, output: &str) -> Option<String> {
+    fn git(&self, diff: &GitDiff, output: &[&str]) -> Option<String> {
         // Ours first: git refuses an option after a path.
         let mut git = neutral_git::command(&self.git, &diff.dir).ok()?;
-        git.args([diff.subcommand.name(), output])
+        git.arg(diff.subcommand.name())
+            .args(output)
             .args(DIFF_OPTIONS);
         if diff.subcommand == Subcommand::Show {
             git.arg("--format=");
@@ -138,10 +144,9 @@ fn pr_overview(answer: &Value, limit: usize) -> Option<Overview> {
         .filter_map(|file| {
             let path = file["path"].as_str()?;
             let (added, removed) = (file["additions"].as_u64()?, file["deletions"].as_u64()?);
-            let line = format!("{path} | {} +{added} -{removed}", added + removed);
             let file = FileLine {
                 path: path.to_owned(),
-                line,
+                counts: format!("{} +{added} -{removed}", added + removed),
             };
             Some(((added + removed) as usize, file))
         })

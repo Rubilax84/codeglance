@@ -10,6 +10,7 @@ use super::known::{Known, Scanned};
 use super::pattern::{self, Wanted};
 use crate::body::READ_MAX;
 use crate::find::Asked;
+use crate::hook::command_paths::CommandPaths;
 use crate::shown::shown;
 use crate::tools::Exact;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,7 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
     }
     let all = pattern::wanted(&search.patterns, search.dialect)?;
     let here = std::fs::canonicalize(cwd).ok()?;
+    let command_paths = CommandPaths::at(&here);
     let mut known = Known::default();
     let mut places: Vec<String> = Vec::new();
     let mut found = Vec::new();
@@ -49,7 +51,12 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
                 if defined_widely(scanned, question) {
                     return None;
                 }
-                files.extend(place.target.clone());
+                files.extend(
+                    place
+                        .target
+                        .as_deref()
+                        .map(|target| command_paths.named(scanned.root.dir(), target)),
+                );
             }
             longer |= place.longer_names;
             let lines = match search.context {
@@ -117,8 +124,8 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
 }
 
 /// The read that prints the definition of `name`: in the one file of
-/// `files` the grep names, when it names one, since read_symbol shows only
-/// the first few of a name.
+/// `files` the grep names (from the cwd, where the command runs), when it
+/// names one, since read_symbol shows only the first few of a name.
 fn read_command(name: &str, files: &[String]) -> String {
     match files {
         [file] => format!("`codeglance read {name} --in {file}`"),

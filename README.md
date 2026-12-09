@@ -176,7 +176,10 @@ redirect, another expansion or a glob in a folder's name, is not judged; quoted 
 body is text, not commands.
 The reason the agent reads names each long file and the way in: map_file, or
 `codeglance file <path>` in Bash where the server is not connected, then a
-ranged Read. Everything else runs as asked: a range over less of the file, a
+ranged Read. A path inside a command the hook suggests, here, in a grep's
+`--in` and in a diff's file list, is written from the event's `cwd`, where
+the agent runs it (`src/long.ts` from `apps/web`); a cwd outside the
+repository gets the path from its top level. Everything else runs as asked: a range over less of the file, a
 short file, another language, a file over 1 MiB, outside git, ignored by it
 or a link out of the repository, any other tool, and input it cannot parse.
 The outline comes first, but the refused call made again right after runs (the

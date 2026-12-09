@@ -15,8 +15,15 @@ const GENERATED_NAMES: &[&str] = &[
 ];
 const GENERATED_SUFFIXES: &[&str] = &[".min.js", ".snap"];
 
-pub fn refusal(diff: &Diff, overview: &Overview, limit: usize) -> String {
-    let files = listing(overview);
+/// The refusal of `diff`, each of its files listed as `named` names a path
+/// from the top level.
+pub fn refusal(
+    diff: &Diff,
+    overview: &Overview,
+    limit: usize,
+    named: impl Fn(&str) -> String,
+) -> String {
+    let files = listing(overview, named);
     let skip = generated(overview)
         .map(|names| format!("\nNot worth reading, skip them: {}.", names.join(", ")))
         .unwrap_or_default();
@@ -29,20 +36,19 @@ pub fn refusal(diff: &Diff, overview: &Overview, limit: usize) -> String {
     )
 }
 
-/// The first files and how many are left out.
-fn listing(overview: &Overview) -> String {
-    let mut lines: Vec<&str> = overview
+/// The first files, as `named` names them, and how many are left out.
+fn listing(overview: &Overview, named: impl Fn(&str) -> String) -> String {
+    let mut lines: Vec<String> = overview
         .files
         .iter()
         .take(LISTED_FILES)
-        .map(|file| file.line.as_str())
+        .map(|file| format!("{} | {}", named(&file.path), file.counts))
         .collect();
-    let more = format!(
-        "... and {} more files",
-        overview.files.len().saturating_sub(LISTED_FILES)
-    );
     if overview.files.len() > LISTED_FILES {
-        lines.push(&more);
+        lines.push(format!(
+            "... and {} more files",
+            overview.files.len() - LISTED_FILES
+        ));
     }
     lines.join("\n")
 }

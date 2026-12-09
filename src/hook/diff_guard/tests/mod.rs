@@ -271,3 +271,64 @@ fn another_tool_is_not_judged_and_without_a_place_to_keep_the_hatch_nothing_is_r
     no_command["tool_input"] = json!({});
     assert_eq!(guard.refusal(&no_command), None);
 }
+
+/// The files are listed for `git diff -- <path>`, which the agent runs from
+/// its cwd: below the root each is named from there, whatever
+/// `diff.relative` says, and the files outside the cwd are listed too.
+#[test]
+fn below_the_root_the_files_are_named_from_the_cwd() {
+    let session = Session::new(500);
+    let dir = session.repo.path();
+    let sub = dir.join("sub");
+    fs::create_dir(&sub).unwrap();
+    fs::write(sub.join("b.txt"), "old\n").unwrap();
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-q", "-m", "three"]);
+    fs::write(sub.join("b.txt"), "new\n".repeat(500)).unwrap();
+    git(dir, &["commit", "-q", "-am", "four"]);
+    git(dir, &["config", "diff.relative", "true"]);
+    let guard = session.guard("exit 1");
+    let text = guard
+        .refusal(&session.event("Bash", "git diff HEAD~3", &sub))
+        .unwrap();
+    assert!(text.contains("\nb.txt | 500"), "{text}");
+    assert!(text.contains("\n../a.txt | 501"), "{text}");
+    assert!(text.contains("\n../Cargo.lock | 501"), "{text}");
+    let from_root = session.guard("exit 1");
+    let text = from_root
+        .refusal(&session.event("Bash", "cd sub && git diff HEAD~3", dir))
+        .unwrap();
+    assert!(text.contains("\nsub/b.txt | 500"), "{text}");
+    assert!(text.contains("\na.txt | 501"), "{text}");
+}
+
+/// A pull request's files, from the top level on GitHub, are named from a
+/// cwd below the root as well.
+#[test]
+fn below_the_root_a_pull_request_s_files_are_named_from_the_cwd() {
+    let session = Session::new(1);
+    let sub = session.repo.path().join("src");
+    fs::create_dir(&sub).unwrap();
+    let answer = r#"{"additions":300,"deletions":200,"files":[
+      {"path":"src/small.rs","additions":300,"deletions":200}]}"#;
+    let guard = session.guard(&format!("cat <<'EOF'\n{answer}\nEOF"));
+    let text = guard
+        .refusal(&session.event("Bash", "gh pr diff 42", &sub))
+        .unwrap();
+    assert!(text.contains("\nsmall.rs | 500 +300 -200"), "{text}");
+}
+
+/// Outside any repository there is no top level to name a file from: it
+/// is listed as GitHub gave it.
+#[test]
+fn outside_a_repository_a_pull_request_s_files_are_listed_as_given() {
+    let session = Session::new(1);
+    let outside = tempfile::tempdir().unwrap();
+    let answer = r#"{"additions":300,"deletions":200,"files":[
+      {"path":"src/small.rs","additions":300,"deletions":200}]}"#;
+    let guard = session.guard(&format!("cat <<'EOF'\n{answer}\nEOF"));
+    let text = guard
+        .refusal(&session.event("Bash", "gh pr diff 42", outside.path()))
+        .unwrap();
+    assert!(text.contains("\nsrc/small.rs | 500 +300 -200"), "{text}");
+}

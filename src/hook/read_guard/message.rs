@@ -2,15 +2,22 @@
 //! way to what they were after.
 
 use super::OUTLINE_MAX_LINES;
-use super::source::SourceRead;
+use super::source::{SourceRead, repository_of};
 use crate::repo::Root;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// The refusal of `refused`, named `names`; `together` when they are
-/// refused for their lines together, `bash` when the call is a command
-/// whose rest has to run again.
-pub fn refusal(refused: &[&SourceRead], names: &[String], together: bool, bash: bool) -> String {
+/// The refusal of `refused`, named `names`, the first of them `command` in
+/// a command run from the event's cwd; `together` when they are refused
+/// for their lines together, `bash` when the call is a command whose rest
+/// has to run again.
+pub fn refusal(
+    refused: &[&SourceRead],
+    names: &[String],
+    command: &str,
+    together: bool,
+    bash: bool,
+) -> String {
     let what = match together {
         false => refused
             .iter()
@@ -38,7 +45,7 @@ pub fn refusal(refused: &[&SourceRead], names: &[String], together: bool, bash: 
             false => "it",
             true => "them",
         },
-        names[0],
+        command,
         match bash {
             true => ", and run the rest of the command without reading the whole file",
             false => "",
@@ -47,8 +54,9 @@ pub fn refusal(refused: &[&SourceRead], names: &[String], together: bool, bash: 
 }
 
 /// Keeps at most `OUTLINE_MAX_LINES` lines of `text`, naming how many were
-/// left out when it was longer.
-pub fn cap_outline(text: &str, name: &str) -> String {
+/// left out when it was longer and the command, for the file `command`,
+/// that prints them.
+pub fn cap_outline(text: &str, command: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     if lines.len() <= OUTLINE_MAX_LINES {
         return text.to_owned();
@@ -57,7 +65,7 @@ pub fn cap_outline(text: &str, name: &str) -> String {
     let word = if left == 1 { "line" } else { "lines" };
     let mut kept = lines[..OUTLINE_MAX_LINES].join("\n");
     kept.push_str(&format!(
-        "\n… {left} more {word}: `codeglance file {name}` prints all of it"
+        "\n… {left} more {word}: `codeglance file {command}` prints all of it"
     ));
     kept
 }
@@ -76,10 +84,18 @@ fn describe_long(read: &SourceRead, name: &str) -> String {
 /// or from the folder of repositories the session works in, where the
 /// tools started there name it so.
 pub fn name_of(read: &SourceRead, folder: Option<&Path>) -> String {
-    folder
-        .and_then(|folder| read.file.strip_prefix(folder).ok())
+    base_of(read, folder)
+        .and_then(|base| read.file.strip_prefix(base).ok())
         .and_then(Path::to_str)
         .map_or_else(|| read.relative.clone(), str::to_owned)
+}
+
+/// What `name_of` names the file from: the folder of repositories when it
+/// holds the file, otherwise its repository's top level.
+pub fn base_of<'a>(read: &'a SourceRead, folder: Option<&'a Path>) -> Option<&'a Path> {
+    folder
+        .filter(|folder| read.file.starts_with(folder))
+        .or_else(|| repository_of(&read.file))
 }
 
 /// The folder of repositories the session works in, whose tools name a

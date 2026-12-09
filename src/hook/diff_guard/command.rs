@@ -147,6 +147,16 @@ pub enum Diff {
     Pr(PrDiff),
 }
 
+impl Diff {
+    /// Where the diff is taken: the event's cwd with the line's `cd`s.
+    pub fn dir(&self) -> &Path {
+        match self {
+            Diff::Git(git) => &git.dir,
+            Diff::Pr(pr) => &pr.dir,
+        }
+    }
+}
+
 /// The diff `command` prints whole, run from `cwd` (the `cd`s of the line
 /// followed, `~` from `home`); `None` for any command that is not one
 /// diff, or that this cannot read.

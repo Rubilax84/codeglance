@@ -22,8 +22,10 @@ mod message;
 mod tests;
 
 use super::board_memory::Memory;
+use super::command_paths::CommandPaths;
 use super::hatch::Hatch;
 use super::{BASH_TOOL, home};
+use crate::repo::Repo;
 use measure::Measurer;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -69,6 +71,13 @@ impl DiffGuard {
         }
         let overview = self.measurer.larger_than(&diff, LARGE_DIFF_LINES)?;
         hatch.open(event);
-        Some(message::refusal(&diff, &overview, LARGE_DIFF_LINES))
+        // The files are listed for `git diff -- <path>`, run from the cwd.
+        let paths = CommandPaths::of(event);
+        let root = Repo::toplevel(diff.dir()).ok();
+        let named = |path: &str| match &root {
+            Some(root) => paths.named(root, path),
+            None => path.to_owned(),
+        };
+        Some(message::refusal(&diff, &overview, LARGE_DIFF_LINES, named))
     }
 }
