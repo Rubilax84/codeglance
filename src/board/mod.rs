@@ -11,7 +11,8 @@
 //! with `callers` the seats of one session and of each of its subagents.
 //! `item` is one thing a claim names (a file, a task, `path#Symbol`),
 //! `overlap` whether a claim meets a change, `symbols` where a symbol
-//! stands now and `hits` the others' claims a change meets.
+//! stands now and `hits` the others' claims a change meets; `turn` lets
+//! the board's writers write one at a time.
 
 mod callers;
 mod entry;
@@ -26,6 +27,7 @@ mod seats;
 mod session;
 mod store;
 mod symbols;
+mod turn;
 mod view;
 
 pub use callers::Callers;
