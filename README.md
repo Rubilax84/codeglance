@@ -497,7 +497,9 @@ many other files of the repository name what they export, and each file's
 definitions by the same count, and the most named are written first until
 about N tokens (four bytes each) are spent. The last line counts what was
 left out. Names are matched as words, so another symbol of the same name
-counts too; the ranking costs one more read of the repository's code.
+counts too; a name in more than a tenth of the code files (and over 20 of
+them), such as `read` or `parse`, is taken for others' and ranks nothing.
+The ranking costs one more read of the repository's code.
 
 ```
 dir libs/orders  4 files
@@ -820,7 +822,8 @@ reaches, only when it reaches more than the direct uses:
     tests reached  3, closest first: libs/orders/src/lib/order.spec.ts:8 (names it), apps/shop/src/shop.spec.ts:30 (2 up), apps/shop/e2e/buy.spec.ts:4 (3 up)
 ```
 
-A test that names a caller two levels up exercises the change through it,
+A test is listed once however many of its lines name a caller. A test
+that names a caller two levels up exercises the change through it,
 so a definition no test names may still be tested. It is approximate both
 ways: a caller is found by its name, not through types or imports, and a
 name that stands in more than 200 places (`new`, `run`), or past the 64

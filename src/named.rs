@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Default)]
 pub struct Naming {
     files: BTreeMap<String, BTreeMap<String, usize>>,
+    /// How many files of code were read.
+    code_files: usize,
 }
 
 impl Naming {
@@ -33,6 +35,7 @@ impl Naming {
             let Ok(bytes) = repo.read(path) else {
                 continue;
             };
+            naming.code_files += 1;
             let text = String::from_utf8_lossy(&bytes);
             for (_, word) in words(&text).filter(|(_, word)| names.contains(word)) {
                 *naming
@@ -44,6 +47,11 @@ impl Naming {
             }
         }
         Ok(naming)
+    }
+
+    /// How many files of code were read: what a name's count is out of.
+    pub fn code_files(&self) -> usize {
+        self.code_files
     }
 
     /// The files other than `path` that name `name`.

@@ -151,3 +151,57 @@ fn budget_is_an_option_of_the_command_and_of_map_project() {
     assert_eq!(text, printed.trim_end());
     client.finish();
 }
+
+/// A name in more files than a tenth of the code, and more than
+/// `COMMON_FLOOR`, is another symbol's as often as not: it ranks nothing.
+#[test]
+fn a_name_too_common_ranks_nothing() {
+    use codeglance::ranked::COMMON_FLOOR;
+    let repo = TempRepo::new();
+    repo.write(
+        "a.ts",
+        "export function read() {}\nexport function rare() {}\n",
+    )
+    .write("b.ts", "export function mid() {}\n")
+    .write("c.ts", "mid(); rare();\n")
+    .write("d.ts", "mid();\n");
+    for n in 0..=COMMON_FLOOR {
+        repo.write(&format!("r{n:02}.ts"), "read();\n");
+    }
+    repo.commit();
+    let (tools, _) = repo.tools();
+    let map = tools.map_project(".", Some(10_000)).unwrap();
+    let lines: Vec<&str> = map.lines().collect();
+    assert_eq!(lines[1], "b.ts  1  named in 2  function mid L1-1", "{map}");
+    assert_eq!(
+        lines[2], "a.ts  2  named in 1  function rare L2-2; function read L1-1",
+        "{map}"
+    );
+}
+
+/// In a larger code base the line is a tenth of its files: a name in 25 of
+/// 250 is not too common yet.
+#[test]
+fn in_a_larger_code_base_a_name_is_common_past_a_tenth_of_it() {
+    use codeglance::ranked::COMMON_SHARE;
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function wide() {}\n");
+    let files = 250;
+    let naming = files / COMMON_SHARE;
+    for n in 1..files {
+        let text = if n <= naming {
+            "wide();\n"
+        } else {
+            "other();\n"
+        };
+        repo.write(&format!("f{n:03}.ts"), text);
+    }
+    repo.commit();
+    let (tools, _) = repo.tools();
+    let map = tools.map_project(".", Some(10_000)).unwrap();
+    assert_eq!(
+        map.lines().nth(1),
+        Some(format!("a.ts  1  named in {naming}  function wide L1-1").as_str()),
+        "{map}"
+    );
+}

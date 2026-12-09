@@ -178,12 +178,17 @@ fn is_test_place(place: &Place) -> bool {
     place.in_test || is_test(&place.path)
 }
 
-/// `place` as a test reached at `level`, unless it is listed already.
+/// `place` as a test reached at `level`, unless that test is listed
+/// already: a test is its symbol in its file, or its line outside every
+/// symbol, so one that names a caller on five lines is one test.
 fn add_test(reach: &mut Reach, place: &Place, level: usize) {
-    let known = reach
-        .tests
-        .iter()
-        .any(|test| test.place.path == place.path && test.place.line == place.line);
+    let known = reach.tests.iter().any(|test| {
+        test.place.path == place.path
+            && match (&test.place.within, &place.within) {
+                (Some(known), Some(new)) => known == new,
+                _ => test.place.line == place.line,
+            }
+    });
     if !known {
         reach.tests.push(Reached {
             place: place.clone(),

@@ -3,7 +3,8 @@
 //! definitions by the same count, and the most named emitted first until
 //! the budget is spent, with what was left out counted at the end. A name
 //! is matched as a word, so another symbol of the same name counts too:
-//! the order is approximate, and the map says so.
+//! the order is approximate, and the map says so. A name in a tenth of
+//! the code or more is taken for another symbol's and counts for nothing.
 
 use crate::named::Naming;
 use crate::outline::{Outline, Symbol};
@@ -14,6 +15,11 @@ use std::collections::BTreeSet;
 /// What a token is taken to weigh, in bytes of an answer: about four for
 /// code and paths.
 pub const BYTES_PER_TOKEN: usize = 4;
+/// A name in more than one in this many files of code (`read`, `of`) is
+/// too common to rank by: it counts for nothing.
+pub const COMMON_SHARE: usize = 10;
+/// Nor is a name common in fewer files than this, however small the code.
+pub const COMMON_FLOOR: usize = 20;
 
 /// A file of the map with its rank: how many other files name one of the
 /// definitions it exports, and those definitions, the most named first.
@@ -35,15 +41,18 @@ pub fn exported_names(rows: &[(String, Outline)]) -> BTreeSet<&str> {
 
 /// `rows` the most named first, a tie by path.
 pub fn rank<'r>(rows: &'r [(String, Outline)], naming: &Naming) -> Vec<Ranked<'r>> {
+    let common = (naming.code_files() / COMMON_SHARE).max(COMMON_FLOOR);
     let mut ranked: Vec<Ranked> = rows
         .iter()
         .map(|(path, outline)| {
             let mut symbols: Vec<(&Symbol, usize)> = exported(outline)
                 .map(|symbol| (symbol, naming.other_files(&symbol.name, path).count()))
+                .map(|(symbol, count)| (symbol, if count > common { 0 } else { count }))
                 .collect();
             symbols.sort_by_key(|(symbol, count)| (std::cmp::Reverse(*count), symbol.start_line));
             let naming_files: BTreeSet<&str> = symbols
                 .iter()
+                .filter(|(_, count)| *count > 0)
                 .flat_map(|(symbol, _)| naming.other_files(&symbol.name, path))
                 .collect();
             Ranked {

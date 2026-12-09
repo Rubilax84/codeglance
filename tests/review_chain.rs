@@ -54,7 +54,8 @@ fn chain() -> TempRepo {
         )
         .write(
             "src/top.spec.ts",
-            "import { top } from './top';\nit('top', () => top());\n",
+            "import { top } from './top';\nit('top', () => top());\n\
+             export function topTwice() {\n  top();\n  return top();\n}\n",
         )
         .commit();
     repo.write("src/core.ts", "export function core() {\n  return 2;\n}\n");
@@ -92,8 +93,10 @@ fn callers_of_callers_are_followed_to_the_depth_asked_and_their_tests_listed_clo
         [
             "src/core.spec.ts:2 1",
             "src/mid.spec.ts:2 2",
-            "src/top.spec.ts:2 3"
-        ]
+            "src/top.spec.ts:2 3",
+            "src/top.spec.ts:4 3"
+        ],
+        "topTwice names top on two lines and is one test"
     );
     assert_eq!(
         review.reaches("HEAD", 9).unwrap(),
@@ -107,8 +110,8 @@ fn callers_of_callers_are_followed_to_the_depth_asked_and_their_tests_listed_clo
     );
     assert!(
         text.contains(
-            "\n    tests reached  3, closest first: src/core.spec.ts:2 (names it), \
-             src/mid.spec.ts:2 (2 up), src/top.spec.ts:2 (3 up)\n"
+            "\n    tests reached  4, closest first: src/core.spec.ts:2 (names it), \
+             src/mid.spec.ts:2 (2 up), src/top.spec.ts:2 (3 up), src/top.spec.ts:4 topTwice (3 up)\n"
         ),
         "{text}"
     );
