@@ -57,7 +57,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    const SECRET: &str = "sk-not-to-be-shown";
+    const SECRET: &str = "value-not-to-be-shown";
 
     #[test]
     fn json_and_toml_parse_into_one_value() {
