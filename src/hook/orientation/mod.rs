@@ -69,11 +69,7 @@ fn listed(root: &Root) -> Option<String> {
         || root.dir().to_string_lossy(),
         |name| name.to_string_lossy(),
     );
-    Some(text::orientation(
-        &crate::shown::shown(&name),
-        &paths,
-        nx::discover(&repo).len(),
-    ))
+    Some(text::orientation(&name, &paths, nx::discover(&repo).len()))
 }
 
 /// What changes when the repository's files may have: its git index, or
