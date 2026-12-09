@@ -2,6 +2,7 @@
 //! commands, as clap reads them.
 
 use clap::{ArgGroup, Parser, Subcommand};
+use codeglance::git_hook::AS_ENV;
 use codeglance::{grammar, review, sessions};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -150,13 +151,13 @@ pub enum Command {
     /// files are claimed, what was noted in the latest day.
     Board {
         /// Your name on the board, for agents without the MCP server.
-        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        #[arg(long = "as", value_name = "NAME", env = AS_ENV, default_value = CLI_SEAT)]
         name: String,
     },
     /// Leave a note on the board for the other agents.
     Note {
         text: String,
-        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        #[arg(long = "as", value_name = "NAME", env = AS_ENV, default_value = CLI_SEAT)]
         name: String,
     },
     /// Claim files (or a task by name) on the board while you change them.
@@ -169,13 +170,13 @@ pub enum Command {
         /// How long the claim holds (default 120, at most 480).
         #[arg(long)]
         minutes: Option<u64>,
-        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        #[arg(long = "as", value_name = "NAME", env = AS_ENV, default_value = CLI_SEAT)]
         name: String,
     },
     /// Release your claims of these files, of all of them when none is named.
     Release {
         files: Vec<String>,
-        #[arg(long = "as", value_name = "NAME", default_value = CLI_SEAT)]
+        #[arg(long = "as", value_name = "NAME", env = AS_ENV, default_value = CLI_SEAT)]
         name: String,
     },
     /// Download the semantic search model once (macOS, 252 MB): checked
@@ -227,5 +228,7 @@ pub enum GitHook {
 /// How many latest days `stats --config-dir` counts when not told.
 const STATS_DAYS: u64 = 7;
 
-/// The name the command line writes on the board under when none is given.
+/// The name the command line writes on the board under when neither
+/// `--as` nor `CODEGLANCE_AS` (which git's pre-commit hook reads too, so
+/// one agent is one name for both) gives one.
 const CLI_SEAT: &str = "cli";

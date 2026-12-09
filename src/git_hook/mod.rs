@@ -5,8 +5,9 @@
 //! Unlike the agent hook (`hook::commit_guard`), which a harness asks
 //! before an agent's Bash call and which lets the same call through the
 //! second time, this one is git's: it stops every commit that meets a
-//! claim, whoever makes it, until the claim ends or is released, or the
-//! commit is made with `--no-verify`. It reads the board of the
+//! claim, whoever makes it, until the claim ends or is released. Its
+//! refusal never suggests `--no-verify`: an agent takes that for leave to
+//! go past it, and some projects forbid it. It reads the board of the
 //! repository and of every worktree of it (`claims`), sets the
 //! committer's own claims aside (`committer`), and places the staged
 //! lines against what each claim names, a symbol's lines included
@@ -137,8 +138,8 @@ fn refusal(met: &[String]) -> String {
     format!(
         "codeglance: this commit stages changes in what other agents claimed on the board:\n{}\n\
          Unstage those files (git restore --staged <file>), ask on the board (codeglance board), \
-         or wait for the claim to end; set {AS_ENV} to your name on the board if the claim is \
-         yours, or commit with --no-verify to go past it. {ORIENTATION}",
+         or wait for the claim to end. If the claim is yours, set {AS_ENV} to your name on the \
+         board. {ORIENTATION}",
         met.join("\n")
     )
 }
