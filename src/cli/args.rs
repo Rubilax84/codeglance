@@ -2,7 +2,7 @@
 //! commands, as clap reads them.
 
 use clap::{ArgGroup, Parser, Subcommand};
-use codeglance::{grammar, sessions};
+use codeglance::{grammar, review, sessions};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -31,9 +31,18 @@ pub enum Command {
     /// List the projects (project.json files).
     Projects,
     /// One line per file of a project, directory or file.
-    Map { target: String },
+    Map {
+        target: String,
+        /// Fit the map in about N tokens: the files and definitions other
+        /// files name most come first, the rest is counted.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
+        budget: Option<u64>,
+    },
     /// The outline of one file with line ranges.
     File { path: String },
+    /// Definitions no other file names and their own file only declares:
+    /// by name, approximate (of the whole repository without a target).
+    Dead { target: Option<String> },
     /// Where a symbol is defined.
     Find {
         name: String,
@@ -95,6 +104,16 @@ pub enum Command {
         /// (methods, fields, deps), each named on stderr: a gate for CI.
         #[arg(long)]
         strict: bool,
+        /// How many levels of callers to follow, by name, for the tests
+        /// that reach a definition through them (1: direct uses only).
+        #[arg(
+            long,
+            value_name = "N",
+            default_value_t = review::CHAIN_DEPTH,
+            value_parser = clap::builder::RangedU64ValueParser::<usize>::new()
+                .range(1..=review::CHAIN_DEPTH_MAX as u64)
+        )]
+        depth: usize,
     },
     /// How the latest sessions of the project in the current directory (and
     /// their subagents) looked things up: codeglance, grep, a language
@@ -171,14 +190,37 @@ pub enum Command {
     /// Claude Code and Codex hooks (the event on stdin): PreToolUse refuses
     /// reading a long source file whole, pointing to its outline; the board
     /// comes to the session, with word of others' claims on a file it
-    /// changed.
-    Hook,
+    /// changed. With a subcommand, git's own hooks.
+    Hook {
+        #[command(subcommand)]
+        git: Option<GitHook>,
+    },
     /// Moved to envai: forwards to `envai recall`, for the habits and
     /// instructions of the 0.3 releases that had it.
     #[command(hide = true, disable_help_flag = true)]
     Recall {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
+    },
+}
+
+/// Git's own hooks, for every commit whoever makes it.
+#[derive(Subcommand)]
+pub enum GitHook {
+    /// Run as git's pre-commit hook: refuses a commit that stages changes
+    /// in what another agent claimed on the board of this repository or of
+    /// any worktree of it, naming who, why and until when. The committer's
+    /// own claims (its server above it, or the name in CODEGLANCE_AS) and
+    /// ended ones never stop it; a board that cannot be read lets it go
+    /// with a warning.
+    PreCommit,
+    /// Install the pre-commit hook in this repository's hooks folder
+    /// (core.hooksPath, or the one its worktrees share).
+    InstallGit {
+        /// Replace a pre-commit hook that is not codeglance's, keeping it
+        /// as pre-commit.before-codeglance.
+        #[arg(long)]
+        force: bool,
     },
 }
 

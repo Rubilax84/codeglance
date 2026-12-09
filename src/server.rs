@@ -3,6 +3,7 @@
 //! model reads, never a crash of the server.
 
 mod board;
+mod dead;
 mod review;
 mod structure;
 
@@ -69,8 +70,8 @@ pub struct Server {
 
 impl Server {
     /// Without `search` the search_code tool is not listed at all, nor
-    /// the board's tools without `seats`. review_diff is always listed,
-    /// and refuses without `review`.
+    /// the board's tools without `seats`. review_diff and dead_code are
+    /// always listed, deferred; review_diff refuses without `review`.
     pub fn new(roots: Roots, seats: Option<Seats>, review: Option<Review>) -> Self {
         let mut tool_router = Self::structure_router();
         let searches = roots.searches();
@@ -84,6 +85,7 @@ impl Server {
             mark_always_loaded(&mut route.attr);
         }
         tool_router.merge(Self::review_router());
+        tool_router.merge(Self::dead_router());
         Server {
             roots: Arc::new(roots),
             searches,
@@ -139,7 +141,7 @@ impl ServerHandler for Server {
     }
 }
 
-/// Every tool but review_diff is small and meant to be called before Read and grep, so none of
+/// Every tool but review_diff and dead_code is small and meant to be called before Read and grep, so none of
 /// them is worth deferring.
 fn mark_always_loaded(tool: &mut Tool) {
     tool.meta

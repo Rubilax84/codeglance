@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+- **`codeglance dead [target]` and the `dead_code` tool.** The top-level
+  definitions no other file names and their own file only declares, of a
+  project, a directory or the whole repository. Tests, entry files,
+  `main`/`init`, class and `impl` members and decorated or attributed
+  definitions (`#[derive]` and other inert attributes aside) are left out.
+  By name and approximate, and said so; the tool is deferred, like
+  `review_diff`.
+- **`map_project` fits a budget of tokens.** `budget_tokens` (`codeglance
+  map <target> --budget N`) ranks every file of the scope by how many
+  other files name what it exports, and its definitions by the same count,
+  writes the most named first until the budget is spent and counts what
+  was left out. Matched by name, and said so.
+- **`review` follows callers of callers.** Under each changed definition
+  it lists the callers up to two levels above the direct ones (`--depth 1`
+  to `3`, `depth` in `review_diff`) and every test reached through them,
+  marked `names it` or `2 up`, the closest first. Found by name like the
+  uses, and said so; one more pass over the code a level, a name in over
+  200 places or past 64 a level is counted, not followed.
+- **Claims are held at commit by git's own hook.** `codeglance hook
+  pre-commit` refuses a commit that stages changes in what another agent
+  claimed on the board, naming who, why and until when (UTC, and the
+  minutes left); `codeglance hook install-git` writes it into the
+  repository's hooks folder and never replaces another hook without
+  `--force`, which keeps it as `pre-commit.before-codeglance`. It reads
+  the board of the repository and of every worktree of it, so a claim
+  made in one worktree counts in another. The committer's own claims (a
+  server above the hook, or one its agent started; the name in
+  `CODEGLANCE_AS`) and ended ones never stop it, and a board that cannot
+  be read lets the commit go with a warning. The agent hook's commit
+  guard is unchanged.
+- **The board marks a quiet agent as stale.** An agent at the board that
+  neither came to it nor wrote on it for over 60 minutes is shown as
+  `stale, last seen 90 min ago`.
+
+- **Worktrees of one repository share their vectors.** Every cache was
+  kept per checkout path, so a new worktree embedded again every file the
+  main checkout had embedded already, though vectors are keyed by the
+  blob id of the content. Semantic search and `similar` now keep them in
+  the main checkout's folder, found from the git directory the worktrees
+  share (`git rev-parse --git-common-dir`, once per server or command): a
+  repository without worktrees keeps them where it always did.
+  `tests/worktrees.rs` indexes the main checkout, then a worktree that
+  holds two of its files unchanged and one of its own, which embeds one.
+
 - **Line numbers right after an edit are pinned by a test.** An agent
   reported stale lines after an edit. `tests/fresh_lines.rs` edits a file
   and calls find_symbol and map_file at once: lines added, an edit that

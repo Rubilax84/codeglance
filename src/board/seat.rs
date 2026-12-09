@@ -121,6 +121,7 @@ impl Seat {
         render(
             Some(&name),
             &marks,
+            &entries,
             &claims,
             latest(&fresh, NEWS_SHOWN),
             now,

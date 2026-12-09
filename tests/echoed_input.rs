@@ -42,7 +42,7 @@ fn a_long_or_multiline_input_is_echoed_cut_short_on_one_line() {
     let absolute = format!("/{sent}");
     assert_echoed(tools.map_file(&sent).unwrap_err());
     assert_echoed(tools.map_file(&absolute).unwrap_err());
-    assert_echoed(tools.map_project(&sent).unwrap_err());
+    assert_echoed(tools.map_project(&sent, None).unwrap_err());
     assert_echoed(resolve(repo.root(), &sent).unwrap_err());
     assert_echoed(resolve(repo.root(), &format!("-{sent}")).unwrap_err());
     assert_echoed(Repo::toplevel(Path::new(&absolute)).unwrap_err());

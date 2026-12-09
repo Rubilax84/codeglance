@@ -64,6 +64,12 @@ impl Marks {
         })
     }
 
+    /// The process that started the server `pid`, as its mark says: the
+    /// agent it serves.
+    pub fn parent_of(&self, pid: u32) -> Option<u32> {
+        read(&self.file(pid))?.parent
+    }
+
     /// The session named on the mark of the process `pid`: one small read.
     pub fn session_of(&self, pid: u32) -> Option<String> {
         read(&self.file(pid))?.session

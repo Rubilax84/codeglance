@@ -9,10 +9,11 @@ use codeglance::grammar;
 fn main() {
     let cli = Cli::parse();
     let result = match &cli.command {
-        Command::Hook => {
+        Command::Hook { git: None } => {
             cli::hook::run();
             Ok(())
         }
+        Command::Hook { git: Some(hook) } => cli::hook::git(hook),
         Command::Model => cli::model::install(),
         Command::Recall { args } => cli::recall::forward(args),
         Command::Grammar { action } => grammar::run(action),

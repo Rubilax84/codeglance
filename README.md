@@ -123,8 +123,8 @@ only their names, and the agent has to search for a tool before it can call
 it. Agents tend to skip that step and go straight to Read and Grep, so every
 codeglance tool is listed with `_meta: {"anthropic/alwaysLoad": true}` and
 comes in the prompt from the first turn, with no configuration. Other clients
-ignore the key. `review_diff` is the one left deferred: it is called once a
-review, not before every Read.
+ignore the key. `review_diff` and `dead_code` are left deferred: they are
+called once a review or a clean-up, not before every Read.
 
 The server's instructions end with a cheat sheet, one line a tool: what
 `map_file`, `find_symbol`, `read_symbol` and (where the repository can be
@@ -440,7 +440,7 @@ patch. `envai codeglance on <profile>` writes both for a Codex profile too.
 Every tool is also a CLI command that prints the same text:
 `codeglance projects`, `codeglance map <target>`, `codeglance file <path>`,
 `codeglance find <name> [--in <target>]`,
-`codeglance read <name> [--in <target>]` (and `codeglance similar` and
+`codeglance read <name> [--in <target>]`, `codeglance dead [target]` (and `codeglance similar` and
 `codeglance review`, see [Similar code](#similar-code) and
 [Review map](#review-map); `codeglance stats`, see
 [Usage stats](#usage-stats); `codeglance board`, `note`, `claim` and
@@ -478,7 +478,7 @@ orders-ui  libs/orders/ui  [scope:orders, type:ui]  @acme/orders-ui
 shop  apps/shop  [type:app]
 ```
 
-**map_project** `target` - one line per file of a project (by name or
+**map_project** `target`, optional `budget_tokens` - one line per file of a project (by name or
 alias), a directory, or one file: its line count and its exported
 symbols with line ranges. A repository without `project.json` files works
 the same with a directory.
@@ -489,6 +489,23 @@ project.json  21
 src/index.ts  3
 src/lib/order.ts  44  interface Order L1-12; type OrderId L14-14; function toTotal L16-40
 src/lib/orders.service.ts  212  @Injectable class OrdersService L8-212
+```
+
+With `budget_tokens` (`codeglance map <target> --budget N`) a project of
+any size fits: every file of it is outlined, the files are ranked by how
+many other files of the repository name what they export, and each file's
+definitions by the same count, and the most named are written first until
+about N tokens (four bytes each) are spent. The last line counts what was
+left out. Names are matched as words, so another symbol of the same name
+counts too; a name in more than a tenth of the code files (and over 20 of
+them), such as `read` or `parse`, is taken for others' and ranks nothing.
+The ranking costs one more read of the repository's code.
+
+```
+dir libs/orders  4 files
+src/lib/order.ts  44  named in 9  function toTotal L16-40; interface Order L1-12
+src/lib/orders.service.ts  212  named in 3  @Injectable class OrdersService L8-212
+Most named first (by name, approximate); left out for 60 tokens: 2 files, 1 definitions.
 ```
 
 **map_file** `path` - every class, interface, type, enum, function and
@@ -542,11 +559,16 @@ apps/shop/src/cart.ts:40-44  method  orderAll  (in Cart)
 **search_code** `query`, optional `target` - code found by what it does,
 when the agent does not know a name (see [Semantic search](#semantic-search)).
 
-**review_diff** `ref` - the text of `codeglance review --diff <ref>`:
-each definition the change adds or rewrites with its uses and tests, and
+**review_diff** `ref`, optional `depth` - the text of `codeglance review
+--diff <ref> --depth <depth>`: each definition the change adds or rewrites
+with its uses and tests, the callers of its callers and the tests reached
+through them, and
 each type it grows measured whole (see [Review map](#review-map)). The ref
 is checked as `--diff`'s is; in a folder of repositories it refuses, as the
 command does.
+
+**dead_code** optional `target` - the text of `codeglance dead [target]`:
+the definitions nothing seems to use (see [Dead code](#dead-code)).
 
 **board**, **note** `text`, **claim** `files`, optional `why` and
 `minutes`, **release** optional `files` - the board the agents in the
@@ -788,7 +810,25 @@ TypeScript default export is listed the same way under each name a default
 import of its module gives it (`import Widget from './widget'` as
 `imported as  Widget in src/page.ts:1`), the module told by its file's
 name, or its folder's for an `index` file. A language without a
-grammar is matched by name, as before. A Rust
+grammar is matched by name, as before.
+
+The callers are then followed up, by name like the uses: the symbols that
+use a caller of the definition, and theirs, two levels by default
+(`--depth 1` to `3`; `review_diff` takes `depth`). Two lines say what that
+reaches, only when it reaches more than the direct uses:
+
+```
+    callers  2 up: Shop.checkout, handler; 3 up: main
+    tests reached  3, closest first: libs/orders/src/lib/order.spec.ts:8 (names it), apps/shop/src/shop.spec.ts:30 (2 up), apps/shop/e2e/buy.spec.ts:4 (3 up)
+```
+
+A test is listed once however many of its lines name a caller. A test
+that names a caller two levels up exercises the change through it,
+so a definition no test names may still be tested. It is approximate both
+ways: a caller is found by its name, not through types or imports, and a
+name that stands in more than 200 places (`new`, `run`), or past the 64
+names one level looks up, is not followed but counted (`1 not followed`).
+Each level past the first reads the code once more. A Rust
 `#[test]`, or a module under `#[cfg(test)]`, is a test where it stands, and
 is not reviewed itself. It reads every file of code
 once, about a second for 7,000 files and 37 MB, and needs no model; for a
@@ -844,6 +884,36 @@ src/ui/dashboard.rs: Dashboard has 47 methods, past 15
 
 The same review is the MCP tool `review_diff`, so an agent gets it
 without thinking of the command.
+
+## Dead code
+
+`codeglance dead [target]` (the `dead_code` tool) lists the top-level
+definitions of the code in a project, a directory or the whole repository
+that no other file names and that their own file names only where it
+declares them:
+
+```
+src/lib/legacy.ts
+  12-30  function  oldTotal
+src/util/strings.rs
+  4-9  function  pad_left
+2 definitions in 2 files. No other file names these, and their own file only declares them. Found by name, so approximate: ...
+```
+
+Left out as wired from outside the code: test files, entry files
+(`main.rs`, `lib.rs`, `index.ts`, `__init__.py`, `public-api.ts` and the
+like) and everything in them, `main`/`init`/`setup`, the members of a class
+or an `impl` (a trait's methods are called through it), and a definition
+under a decorator (`@Component`, `@app.route`) or an attribute other than an
+inert one (`#[tokio::main]`, `#[no_mangle]`, `#[cfg(...)]`; `#[derive]`,
+`#[allow]` and the like do not count). Overloads are one entry.
+
+It is found by name, in one read of every file of code: a name in a
+comment, a string or another symbol of the same name keeps a definition off
+the list, and a use the name cannot show is missed - a renamed import, a
+library's API exported whole (`pub mod`, `export *`) and never named
+inside, a name built at run time or read from a template or a config file.
+The list is where to look, not what to delete.
 
 ## Recall of earlier sessions
 
@@ -984,7 +1054,10 @@ model:
   warning, what was finished.
 - **`board`** shows who is here, the claims that hold and what was written
   since the agent last looked (the latest day at its first look, the
-  newest ten).
+  newest ten). An agent that has neither come to the board nor written on
+  it (it, or a subagent of its seat) for over 60 minutes is marked
+  `stale, last seen 90 min ago`: its process runs, but it may be a
+  session left open, and its claims a forgotten word.
 
 ```text
 You are claude-code 4410 on this board.
@@ -1055,6 +1128,52 @@ whatever fails lets the commit run. A subagent hears it apart from
 its session, under a memory of its own. The session's own entries are
 left out by the name its board answers start with. A call that finds the
 board unchanged costs a few small reads and a stat.
+
+### Claims at commit: the git hook
+
+The agent hook above sees an agent's own `git commit`; git's own
+pre-commit hook holds every commit to the board, whoever makes it - an
+agent without hooks, a script, a person:
+
+```sh
+codeglance hook install-git          # writes .git/hooks/pre-commit (or core.hooksPath's)
+codeglance hook install-git --force  # replaces another hook, kept as pre-commit.before-codeglance
+```
+
+Without `--force` a pre-commit hook that is not codeglance's is left as it
+is, and the command says so: add `codeglance hook pre-commit || exit 1` to
+it by hand instead. The installed script runs `codeglance hook
+pre-commit`, and lets the commit go when `codeglance` is not on the
+`PATH`.
+
+`codeglance hook pre-commit` refuses a commit whose staged changes meet
+an open claim of another agent - a claimed file, a folder holding it, or
+the lines of a claimed symbol as the index has them - with exit status 1,
+naming each claim, who made it, why and until when:
+
+```text
+codeglance: this commit stages changes in what other agents claimed on the board:
+- codex 7 claimed src/a.ts: "moving the totals" · until 2026-12-09 14:05 UTC (40 min left) · in the worktree /src/app/.worktrees/x
+Unstage those files (git restore --staged <file>), ask on the board (codeglance board), or wait for the claim to end; ...
+```
+
+- **Worktrees**: each checkout has a board of its own, and claims name
+  paths from the top level, so the hook reads the board of the repository
+  and of every worktree `git worktree list` names: a claim made in one
+  worktree stops a commit of the same file in another.
+- **The committer's own claims** never stop it: a claim held by a server
+  that is one of the hook's parent processes, or whose mark names one of
+  them as the agent that started it (the agent runs git, git runs the
+  hook; one `ps` lists them), and a claim under the name in
+  `CODEGLANCE_AS` (the `--as` of a claim made on the command line, its
+  subagents' seats included).
+- **Ended claims** (time run out, released, server gone) never stop it.
+- **It fails open**: no home directory, a board that is there but cannot
+  be read, a git that cannot list the staged changes - the commit goes,
+  with a warning on stderr. `git commit --no-verify` goes past it.
+- **The cost**: one `ps`, one `git worktree list` and a read of each
+  board; only when others hold open claims, one `git diff --cached -U0`
+  and a `git cat-file` for each staged file a symbol's claim is placed in.
 
 The board is cooperative, not a guard: any process of the same user can
 write to its files (`--as` refuses only the name of an agent at the board
@@ -1157,6 +1276,11 @@ invalidate.
   a control character in it.
 - An outline outlives a release: it is made again only when the outliners
   read the same source differently.
+- The vectors of semantic search are kept in the main checkout's folder
+  for the main checkout and every git worktree of it (the folder of the
+  git directory they share, a bare repository's own for its worktrees),
+  so a worktree embeds only the files whose content the others never had.
+  The other caches stay per worktree: they cost no model to make.
 
 There are no background threads, no file watcher and no network calls.
 

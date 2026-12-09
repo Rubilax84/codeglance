@@ -78,6 +78,18 @@ impl Root {
         CacheDir::of(self.dir())
     }
 
+    /// Where what is made from a file's content alone and costs a model
+    /// to make (its vectors) is kept: one folder for a repository and
+    /// every worktree of it (`shared_cache`), so a worktree never embeds
+    /// again a file the main checkout or a sibling embedded. A folder of
+    /// repositories keeps its own.
+    pub fn shared_cache(&self) -> CacheDir {
+        match self {
+            Root::Repository(root) => shared_cache(root),
+            Root::Folder(_) => self.cache(),
+        }
+    }
+
     /// The repository's top level; `None` for a folder of them.
     pub fn repository(&self) -> Option<&Path> {
         match self {
@@ -99,6 +111,25 @@ impl Root {
         }
     }
 }
+
+/// The cache folder of the main checkout of the repository at `root`,
+/// found from the git directory its worktrees share: the main checkout's
+/// own folder, so nothing moves for a repository without worktrees. A
+/// bare repository's worktrees share the bare one's; when git cannot say,
+/// `root`'s own. Safe to share: an entry is keyed by the blob id of the
+/// content it was made from, checked against that content when written.
+pub fn shared_cache(root: &Path) -> CacheDir {
+    let main = git::common_dir(root, git::CALL_LIMIT).ok().map(|common| {
+        match common.file_name() == Some(GIT_DIR.as_ref()) {
+            true => common.parent().map_or(common.clone(), Path::to_path_buf),
+            false => common,
+        }
+    });
+    CacheDir::of(main.as_deref().unwrap_or(root))
+}
+
+/// The name of a checkout's git directory.
+const GIT_DIR: &str = ".git";
 
 /// Where codeglance was started outside every repository. The server
 /// still starts, so the agent learns from each answer where it stands and

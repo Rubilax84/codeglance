@@ -83,11 +83,21 @@ impl Board {
 
     /// Every entry, in the order written; a line that is not one is left out.
     pub fn entries(&self) -> Vec<Entry> {
-        fs::read_to_string(self.dir.join(ENTRIES_FILE))
-            .unwrap_or_default()
+        self.read_entries().unwrap_or_default()
+    }
+
+    /// `entries`, telling a board that is not there (none) from one that
+    /// could not be read: a gate that fails open says which it was.
+    pub fn read_entries(&self) -> std::io::Result<Vec<Entry>> {
+        let text = match fs::read_to_string(self.dir.join(ENTRIES_FILE)) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        Ok(text
             .lines()
             .filter_map(|line| serde_json::from_str(line).ok())
-            .collect()
+            .collect())
     }
 
     /// The board's size and when it was last written: a reader that kept

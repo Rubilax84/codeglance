@@ -38,7 +38,7 @@ fn an_untracked_file_larger_than_memory_is_mapped_without_being_opened() {
     sealed(&repo.root().join("dump.sql"), HUGE);
     sealed(&repo.root().join("src/huge.ts"), HUGE);
     let (tools, _) = repo.tools();
-    let map = tools.map_project(".").unwrap();
+    let map = tools.map_project(".", None).unwrap();
     assert!(map.contains("dump.sql  large"), "{map}");
     assert!(map.contains("huge.ts  large"), "{map}");
     assert_eq!(

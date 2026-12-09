@@ -37,7 +37,7 @@ fn every_tool_call_takes_a_fresh_snapshot_from_its_source() {
     repo.write("b.ts", "export function bee() {}\n");
     assert!(tools.find_symbol("bee", None).unwrap().contains("b.ts:1"));
     tools.list_projects().unwrap();
-    tools.map_project(".").unwrap();
+    tools.map_project(".", None).unwrap();
     assert_eq!(scans.load(Ordering::SeqCst), 4);
 }
 

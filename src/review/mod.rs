@@ -4,13 +4,15 @@
 //! a file's own symbol of the name is not it, a method is reached through
 //! its type, and a place in a file that imports the definition's module
 //! (`imports`) is a use, the rest a name only, listed after. A language
-//! server's references are exact but take a project load to start. Each
-//! type the change grows is measured whole beside them, every `impl` of it
-//! counted.
+//! server's references are exact but take a project load to start. The
+//! callers of each are followed a few levels up by name (`chain`), for the
+//! tests that reach it through them. Each type the change grows is
+//! measured whole beside them, every `impl` of it counted.
 
 mod access;
 mod alias;
 mod by_lines;
+mod chain;
 mod changed;
 mod default_import;
 mod evidence;
@@ -21,6 +23,7 @@ pub mod pull_request;
 mod render;
 mod uses;
 
+pub use chain::{CHAIN_DEPTH, CHAIN_DEPTH_MAX, CHAIN_HITS_MAX, CHAIN_NAMES_MAX, Reach, Reached};
 pub use evidence::{Renamed, Uses};
 pub use grown::{Part, Shape};
 pub use limits::{Breach, MANY_DEPS, MANY_FIELDS, MANY_METHODS};
@@ -56,6 +59,7 @@ pub struct Row {
 /// definition, each type the change grew, and the changed files that
 /// could not be read.
 struct Measured {
+    repo: Repo,
     rows: Vec<Row>,
     shapes: Vec<Shape>,
     unsearched: Unsearched,
@@ -93,18 +97,39 @@ impl Review {
     }
 
     pub fn review(&self, reference: &str) -> Result<String> {
-        Ok(self.verdict(reference)?.text)
+        self.review_at(reference, CHAIN_DEPTH)
+    }
+
+    /// `review`, callers followed `depth` levels up (`chain`).
+    pub fn review_at(&self, reference: &str, depth: usize) -> Result<String> {
+        Ok(self.verdict_at(reference, depth)?.text)
+    }
+
+    pub fn verdict(&self, reference: &str) -> Result<Verdict> {
+        self.verdict_at(reference, CHAIN_DEPTH)
     }
 
     /// The review, and the limits its grown types are past, from one
-    /// pass over the repository.
-    pub fn verdict(&self, reference: &str) -> Result<Verdict> {
+    /// pass over the repository and one more for each level of callers
+    /// past the first.
+    pub fn verdict_at(&self, reference: &str, depth: usize) -> Result<Verdict> {
         let measured = self.measure(reference)?;
-        let text = render::review(&measured.rows, &measured.shapes, reference);
+        let reaches = self.chain(&measured, depth)?;
+        let text = render::review(&measured.rows, &reaches, &measured.shapes, reference);
         Ok(Verdict {
             text: measured.unsearched.after(text),
             breaches: measured.shapes.iter().flat_map(limits::breaches).collect(),
         })
+    }
+
+    /// For each row, what it reaches through its callers `depth` levels up.
+    pub fn reaches(&self, reference: &str, depth: usize) -> Result<Vec<Reach>> {
+        self.chain(&self.measure(reference)?, depth)
+    }
+
+    fn chain(&self, measured: &Measured, depth: usize) -> Result<Vec<Reach>> {
+        let shown = &measured.rows[..measured.rows.len().min(ROWS_MAX)];
+        chain::reach(&measured.repo, &self.outlines, &self.regions, shown, depth)
     }
 
     /// One row per definition the change since `reference` touched, in
@@ -142,7 +167,9 @@ impl Review {
             .map(|(definition, default_of)| row(definition, &found, &imports, *default_of))
             .collect();
         let shapes = grown::shapes(&repo, &self.outlines, &grown, &found)?;
+        drop(imports);
         Ok(Measured {
+            repo,
             rows,
             shapes,
             unsearched,

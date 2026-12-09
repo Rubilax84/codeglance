@@ -67,7 +67,7 @@ fn map_names_an_unreadable_file_and_lists_the_rest() {
     for swap in SWAPS {
         let repo = repo_with(swap);
         let (tools, _) = repo.tools();
-        let map = tools.map_project(".").unwrap();
+        let map = tools.map_project(".", None).unwrap();
         assert!(map.contains("bad.ts  unreadable"), "{swap:?}: {map}");
         assert!(map.contains("function added"), "{swap:?}: {map}");
         let file = tools.map_file("bad.ts").unwrap();

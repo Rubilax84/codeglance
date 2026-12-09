@@ -23,7 +23,7 @@ use crate::index::{Index, chunks_of};
 use crate::outline::Outliners;
 use crate::outlines::Outlines;
 use crate::render;
-use crate::repo::{Repo, RepoSource, SingleRoot};
+use crate::repo::{Repo, RepoSource, SingleRoot, shared_cache};
 use crate::search::Hit;
 use crate::vectors::DiskVectors;
 use anyhow::{Context, Result};
@@ -67,7 +67,8 @@ impl Similar {
     pub fn standard(root: PathBuf, embedder: Arc<dyn Embedder>) -> Similar {
         let cache = CacheDir::of(&root);
         let outlines = || Outlines::new(Box::new(FileCache::new(&cache)), Outliners::code());
-        let index = Index::new(outlines(), Arc::new(DiskVectors::new(&cache)), embedder);
+        let vectors = DiskVectors::new(&shared_cache(&root));
+        let index = Index::new(outlines(), Arc::new(vectors), embedder);
         Similar::new(Box::new(SingleRoot::new(root.clone())), outlines(), index)
     }
 

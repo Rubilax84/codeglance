@@ -68,7 +68,7 @@ fn the_tools_answer_without_a_line_a_name_chose() {
     )
     .commit();
     let tools = tools(&repo);
-    let map = tools.map_project(".").unwrap();
+    let map = tools.map_project(".", None).unwrap();
     assert_clean(&map);
     assert!(map.starts_with("dir .  3 files\n"), "{map}");
     let found = tools.find_symbol("hidden", None).unwrap();

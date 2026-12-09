@@ -81,7 +81,7 @@ fn a_script_block_with_parse_errors_marks_its_component() {
 #[test]
 fn a_map_names_the_files_with_parse_errors_under_it() {
     let repo = repo();
-    let map = tools(&repo).map_project(".").unwrap();
+    let map = tools(&repo).map_project(".", None).unwrap();
     assert!(
         map.ends_with(
             "\nparse errors, outlines may be incomplete: broken.py, broken.ts, conflict.ts"
@@ -90,7 +90,7 @@ fn a_map_names_the_files_with_parse_errors_under_it() {
     );
     let clean = TempRepo::new();
     clean.write("clean.ts", CLEAN_TS).commit();
-    let map = tools(&clean).map_project(".").unwrap();
+    let map = tools(&clean).map_project(".", None).unwrap();
     assert!(!map.contains("parse errors"), "{map}");
 }
 

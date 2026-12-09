@@ -26,7 +26,7 @@ fn map_file_outlines_a_document_by_its_headings_and_steps() {
          11 lines"
     );
     assert_eq!(
-        tools.map_project("docs").unwrap(),
+        tools.map_project("docs", None).unwrap(),
         "dir docs  1 files\nrunbook.md  11",
         "a document exports nothing"
     );

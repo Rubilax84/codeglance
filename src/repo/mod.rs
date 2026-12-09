@@ -18,7 +18,7 @@ pub use git::{CALL_LIMIT, HOOK_LIMIT};
 pub use guard::Target;
 pub use lone::LoneFile;
 pub use repo_path::RepoPath;
-pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
+pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot, shared_cache};
 
 use crate::shown::is_plain;
 use anyhow::Result;
