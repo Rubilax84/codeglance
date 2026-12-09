@@ -12,6 +12,7 @@ use super::view::{
     MICROS_PER_MINUTE, claims_of, holds_claim, latest, look_since, newest, news, open_claims,
     render, shown, you_are,
 };
+use crate::shown::echoed;
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -210,6 +211,7 @@ impl Seat {
             }
         }
         if !unheld.is_empty() {
+            let unheld: Vec<String> = unheld.iter().map(|name| echoed(name)).collect();
             answer.push_str(&format!(
                 "\nYou hold no claim of {}: nothing released for it.",
                 unheld.join(", ")
@@ -446,6 +448,15 @@ mod tests {
         );
         assert!(!never.contains("Released"), "{never}");
         assert_eq!(written(), before, "nothing is written");
+        let odd = me
+            .release(&["never\nheld\u{202E}.rs".to_owned()], 2 * MIN)
+            .unwrap();
+        assert!(
+            odd.ends_with(
+                "You hold no claim of never\u{FFFD}held\u{FFFD}.rs: nothing released for it."
+            ),
+            "{odd}"
+        );
         let mixed = me
             .release(&["x.rs".to_owned(), "y.rs".to_owned()], 3 * MIN)
             .unwrap();
