@@ -984,7 +984,10 @@ model:
   warning, what was finished.
 - **`board`** shows who is here, the claims that hold and what was written
   since the agent last looked (the latest day at its first look, the
-  newest ten).
+  newest ten). An agent that has neither come to the board nor written on
+  it (it, or a subagent of its seat) for over 60 minutes is marked
+  `stale, last seen 90 min ago`: its process runs, but it may be a
+  session left open, and its claims a forgotten word.
 
 ```text
 You are claude-code 4410 on this board.
@@ -1055,6 +1058,52 @@ whatever fails lets the commit run. A subagent hears it apart from
 its session, under a memory of its own. The session's own entries are
 left out by the name its board answers start with. A call that finds the
 board unchanged costs a few small reads and a stat.
+
+### Claims at commit: the git hook
+
+The agent hook above sees an agent's own `git commit`; git's own
+pre-commit hook holds every commit to the board, whoever makes it - an
+agent without hooks, a script, a person:
+
+```sh
+codeglance hook install-git          # writes .git/hooks/pre-commit (or core.hooksPath's)
+codeglance hook install-git --force  # replaces another hook, kept as pre-commit.before-codeglance
+```
+
+Without `--force` a pre-commit hook that is not codeglance's is left as it
+is, and the command says so: add `codeglance hook pre-commit || exit 1` to
+it by hand instead. The installed script runs `codeglance hook
+pre-commit`, and lets the commit go when `codeglance` is not on the
+`PATH`.
+
+`codeglance hook pre-commit` refuses a commit whose staged changes meet
+an open claim of another agent - a claimed file, a folder holding it, or
+the lines of a claimed symbol as the index has them - with exit status 1,
+naming each claim, who made it, why and until when:
+
+```text
+codeglance: this commit stages changes in what other agents claimed on the board:
+- codex 7 claimed src/a.ts: "moving the totals" · until 2026-12-09 14:05 UTC (40 min left) · in the worktree /src/app/.worktrees/x
+Unstage those files (git restore --staged <file>), ask on the board (codeglance board), or wait for the claim to end; ...
+```
+
+- **Worktrees**: each checkout has a board of its own, and claims name
+  paths from the top level, so the hook reads the board of the repository
+  and of every worktree `git worktree list` names: a claim made in one
+  worktree stops a commit of the same file in another.
+- **The committer's own claims** never stop it: a claim held by a server
+  that is one of the hook's parent processes, or whose mark names one of
+  them as the agent that started it (the agent runs git, git runs the
+  hook; one `ps` lists them), and a claim under the name in
+  `CODEGLANCE_AS` (the `--as` of a claim made on the command line, its
+  subagents' seats included).
+- **Ended claims** (time run out, released, server gone) never stop it.
+- **It fails open**: no home directory, a board that is there but cannot
+  be read, a git that cannot list the staged changes - the commit goes,
+  with a warning on stderr. `git commit --no-verify` goes past it.
+- **The cost**: one `ps`, one `git worktree list` and a read of each
+  board; only when others hold open claims, one `git diff --cached -U0`
+  and a `git cat-file` for each staged file a symbol's claim is placed in.
 
 The board is cooperative, not a guard: any process of the same user can
 write to its files (`--as` refuses only the name of an agent at the board

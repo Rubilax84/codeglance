@@ -179,9 +179,15 @@ fn the_shared_cache_is_the_main_checkout_s_the_bare_repository_s_or_its_own() {
         "git cannot say: its own"
     );
     let bare = outside.path().join("bare.git");
-    git_in(main.root(), &["clone", "-q", "--bare", ".", bare.to_str().unwrap()]);
+    git_in(
+        main.root(),
+        &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
+    );
     let tree = outside.path().join("tree");
-    git_in(&bare, &["worktree", "add", "-q", tree.to_str().unwrap(), "-b", "t"]);
+    git_in(
+        &bare,
+        &["worktree", "add", "-q", tree.to_str().unwrap(), "-b", "t"],
+    );
     assert_eq!(
         folder(shared_cache(&tree)),
         folder(CacheDir::of(&bare)),

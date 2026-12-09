@@ -46,8 +46,8 @@ pub use session::session_id;
 pub use store::{BOARDS_DIR, Board, KEPT};
 pub use symbols::{Outlined, Source, Worktree};
 pub use view::{
-    ORIENTATION, claim_line, claims_of, entry_line, latest, look_since, newest, news, open_claims,
-    present_line, reader_in, render, shown, you_are,
+    ORIENTATION, STALE_AFTER, claim_line, claims_of, entry_line, last_seen, latest, look_since,
+    newest, news, open_claims, present_line, reader_in, render, shown, you_are,
 };
 
 use std::time::{SystemTime, UNIX_EPOCH};

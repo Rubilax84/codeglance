@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Claims are held at commit by git's own hook.** `codeglance hook
+  pre-commit` refuses a commit that stages changes in what another agent
+  claimed on the board, naming who, why and until when (UTC, and the
+  minutes left); `codeglance hook install-git` writes it into the
+  repository's hooks folder and never replaces another hook without
+  `--force`, which keeps it as `pre-commit.before-codeglance`. It reads
+  the board of the repository and of every worktree of it, so a claim
+  made in one worktree counts in another. The committer's own claims (a
+  server above the hook, or one its agent started; the name in
+  `CODEGLANCE_AS`) and ended ones never stop it, and a board that cannot
+  be read lets the commit go with a warning. The agent hook's commit
+  guard is unchanged.
+- **The board marks a quiet agent as stale.** An agent at the board that
+  neither came to it nor wrote on it for over 60 minutes is shown as
+  `stale, last seen 90 min ago`.
+
 - **Worktrees of one repository share their vectors.** Every cache was
   kept per checkout path, so a new worktree embedded again every file the
   main checkout had embedded already, though vectors are keyed by the

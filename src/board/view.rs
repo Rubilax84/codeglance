@@ -18,6 +18,12 @@ const NOTE_SHOWN_CHARS: usize = 300;
 pub(crate) const MICROS_PER_MINUTE: u64 = 60_000_000;
 /// How far back the first look of a reader reaches: the latest day.
 const FIRST_LOOK: u64 = 24 * 60 * MICROS_PER_MINUTE;
+/// An agent at the board that wrote nothing on it for this long, nor came
+/// to it since, is shown as stale: its process runs, but it may be a
+/// session left open and its claims a forgotten word.
+pub const STALE_AFTER: u64 = 60 * MICROS_PER_MINUTE;
+/// What a seat of a subagent adds after its session's name.
+const HELPER_MARK: &str = " / ";
 /// After a claim in the news that no longer holds: its time ran out, its
 /// process ended or its writer released it.
 const ENDED: &str = " (ended)";
@@ -106,15 +112,21 @@ pub fn holds_claim(claims: &[Entry], reader: &str, name: &str) -> bool {
         })
 }
 
-/// `codex 5120 (12 min), claude-code 4410 · session 1a2b3c4d (2 h)`: who
-/// is here, in which session when its hook told, and for how long, the
-/// longest first.
-pub fn present_line(marks: &[Mark], now: u64) -> String {
+/// `codex 5120 (12 min), claude-code 4410 · session 1a2b3c4d (2 h; stale,
+/// last seen 70 min ago)`: who is here, in which session when its hook
+/// told, for how long, the longest first, and which of them were last seen
+/// longer than `STALE_AFTER` ago (`last_seen` in `entries`).
+pub fn present_line(marks: &[Mark], entries: &[Entry], now: u64) -> String {
     marks
         .iter()
         .map(|mark| {
+            let seen = last_seen(mark, entries);
+            let stale = match now.saturating_sub(seen) > STALE_AFTER {
+                true => format!("; stale, last seen {} ago", since(seen, now)),
+                false => String::new(),
+            };
             format!(
-                "{}{} ({})",
+                "{}{} ({}{stale})",
                 shown(&mark.by),
                 session_part(mark.session.as_deref()),
                 since(mark.since, now)
@@ -122,6 +134,21 @@ pub fn present_line(marks: &[Mark], now: u64) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// When the agent of `mark` was last seen: it came to the board, or it
+/// (or a subagent of its seat) wrote on it, whichever is later.
+pub fn last_seen(mark: &Mark, entries: &[Entry]) -> u64 {
+    entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .by
+                .strip_prefix(mark.by.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(HELPER_MARK))
+        })
+        .map(|entry| entry.at)
+        .fold(mark.since, u64::max)
 }
 
 /// `- src/a.rs, src/b.rs · codex 5120 · session 1a2b3c4d · 40 min left ·
@@ -176,12 +203,14 @@ pub fn entry_line(entry: &Entry, open: &[Entry], now: u64, chars: usize) -> Stri
     }
 }
 
-/// The whole board for one reader: who is here, the claims that hold and
-/// the news, each part left out when empty; with `recall` (envai is
-/// installed) and a session on a line, where to read why.
+/// The whole board for one reader: who is here (stale or not, by
+/// `entries`), the claims that hold and the news, each part left out when
+/// empty; with `recall` (envai is installed) and a session on a line,
+/// where to read why.
 pub fn render(
     reader: Option<&str>,
     marks: &[Mark],
+    entries: &[Entry],
     claims: &[Entry],
     news: &[&Entry],
     now: u64,
@@ -193,7 +222,7 @@ pub fn render(
     }
     parts.push(match marks.is_empty() {
         true => "Nobody else is at the board now.".to_owned(),
-        false => format!("At the board now: {}.", present_line(marks, now)),
+        false => format!("At the board now: {}.", present_line(marks, entries, now)),
     });
     if !claims.is_empty() {
         let lines: Vec<String> = claims.iter().map(|claim| claim_line(claim, now)).collect();
@@ -374,6 +403,7 @@ mod tests {
         let text = render(
             Some("claude-code 9"),
             &marks,
+            &[],
             std::slice::from_ref(&held),
             &[&note],
             now,
@@ -389,7 +419,7 @@ mod tests {
                 + ORIENTATION
         );
         assert_eq!(
-            render(None, &[], &[], &[], now, true),
+            render(None, &[], &[], &[], &[], now, true),
             "Nobody else is at the board now.\nNothing new on the board."
         );
         let bare = Entry::claim("a 1", vec!["x".into()], "", 0, now + 3 * 60 * MIN, None).unwrap();
@@ -411,7 +441,15 @@ mod tests {
             entry_line(&held, &[another], now, 50).ends_with(" (ended)"),
             "another writer's claim of the same moment holds nothing of it"
         );
-        let both = render(None, &[], std::slice::from_ref(&held), &[&held], now, true);
+        let both = render(
+            None,
+            &[],
+            &[],
+            std::slice::from_ref(&held),
+            &[&held],
+            now,
+            true,
+        );
         assert!(
             both.contains("claimed src/a.rs, src/b.rs: \"why\"\n"),
             "the board's news reads its claims against those that hold: {both}"
@@ -442,7 +480,7 @@ mod tests {
         let held = claim("codex 5", &["src/a.rs"], now + 40 * MIN, None);
         let told = held.clone().with_session(Some(session));
         assert_eq!(
-            present_line(&[mark(Some(session)), mark(None)], now),
+            present_line(&[mark(Some(session)), mark(None)], &[], now),
             "codex 5 · session 0b7d3c1e (12 min), codex 5 (12 min)"
         );
         assert_eq!(
@@ -454,7 +492,7 @@ mod tests {
             "- src/a.rs · codex 5 · 40 min left · \"why\""
         );
         let board = |marks: &[Mark], claims: &[Entry], recall: bool| {
-            render(None, marks, claims, &[], now, recall)
+            render(None, marks, &[], claims, &[], now, recall)
         };
         let hinted = board(&[mark(Some(session))], &[told.clone(), told.clone()], true);
         assert_eq!(hinted.matches(RECALL_HINT).count(), 1, "{hinted}");
@@ -484,8 +522,72 @@ mod tests {
             ..mark(None)
         };
         assert!(
-            !present_line(&[odd], now).contains('\u{1b}'),
+            !present_line(&[odd], &[], now).contains('\u{1b}'),
             "a session planted in a file is text only"
+        );
+    }
+
+    #[test]
+    fn an_agent_quiet_past_the_threshold_is_stale_until_it_writes_or_comes_again() {
+        let now = 1000 * MIN;
+        let mark = |since| Mark {
+            by: "codex 5".into(),
+            pid: 5,
+            since,
+            parent: None,
+            session: None,
+        };
+        let quiet = mark(now - 3 * 60 * MIN);
+        assert_eq!(
+            present_line(std::slice::from_ref(&quiet), &[], now),
+            "codex 5 (3 h; stale, last seen 3 h ago)"
+        );
+        let at = |by: &str, ago: u64| Entry::note(by, "x", now - ago).unwrap();
+        let entries = [
+            at("codex 5", 90 * MIN),
+            at("codex 50", MIN),
+            at("codex 5x", MIN),
+        ];
+        assert_eq!(
+            last_seen(&quiet, &entries),
+            now - 90 * MIN,
+            "a longer name is another"
+        );
+        assert_eq!(
+            present_line(std::slice::from_ref(&quiet), &entries, now),
+            "codex 5 (3 h; stale, last seen 90 min ago)"
+        );
+        let helper = [at("codex 5 / reviewer", 10 * MIN)];
+        assert_eq!(
+            present_line(std::slice::from_ref(&quiet), &helper, now),
+            "codex 5 (3 h)",
+            "its subagent wrote"
+        );
+        let edge = [at("codex 5", STALE_AFTER)];
+        assert_eq!(
+            present_line(std::slice::from_ref(&quiet), &edge, now),
+            "codex 5 (3 h)",
+            "at the threshold it is not stale yet"
+        );
+        assert_eq!(
+            present_line(&[mark(now - 5 * MIN)], &entries, now),
+            "codex 5 (5 min)",
+            "it came a moment ago"
+        );
+        let text = render(
+            None,
+            std::slice::from_ref(&quiet),
+            &[],
+            &[],
+            &[],
+            now,
+            false,
+        );
+        assert!(text.contains("stale, last seen 3 h ago"), "{text}");
+        let text = render(None, &[quiet], &helper, &[], &[], now, false);
+        assert!(
+            text.contains("codex 5 (3 h)."),
+            "the board's entries count: {text}"
         );
     }
 
@@ -509,7 +611,10 @@ mod tests {
             parent: None,
             session: None,
         }];
-        assert_eq!(present_line(&marks, now), format!("{shown_odd} (0 min)"));
+        assert_eq!(
+            present_line(&marks, &[], now),
+            format!("{shown_odd} (0 min)")
+        );
         assert_eq!(
             entry_line(&note, &[], now, 50),
             format!("- 0 min ago · {shown_odd}: {shown_odd}")

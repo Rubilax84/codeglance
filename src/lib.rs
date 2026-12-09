@@ -21,7 +21,8 @@
 //! Claude Code's hooks: the outline instead of a long file read whole
 //! and the news of
 //! the `board`, which every agent in one repository shares whatever its
-//! tool: who is here, what each claimed and the notes they leave.
+//! tool: who is here, what each claimed and the notes they leave; and
+//! `git_hook` holds a commit to those claims, as git's pre-commit hook.
 
 pub mod atomic;
 pub mod board;
@@ -34,6 +35,7 @@ pub mod download;
 pub mod embed;
 pub mod find;
 pub mod fit;
+pub mod git_hook;
 pub mod grammar;
 pub mod hash;
 pub mod home;

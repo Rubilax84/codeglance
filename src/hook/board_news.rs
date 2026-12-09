@@ -67,6 +67,7 @@ impl BoardNews {
             render(
                 None,
                 &marks,
+                &entries,
                 &claims,
                 latest(&fresh, NEWS_AT_ONCE),
                 now,

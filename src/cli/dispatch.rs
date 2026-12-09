@@ -87,7 +87,7 @@ pub fn run(cli: Cli) -> Result<()> {
                 review,
             ));
         }
-        Command::Hook
+        Command::Hook { .. }
         | Command::Model
         | Command::Grammar { .. }
         | Command::Stats { .. }

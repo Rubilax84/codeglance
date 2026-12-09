@@ -171,14 +171,37 @@ pub enum Command {
     /// Claude Code and Codex hooks (the event on stdin): PreToolUse refuses
     /// reading a long source file whole, pointing to its outline; the board
     /// comes to the session, with word of others' claims on a file it
-    /// changed.
-    Hook,
+    /// changed. With a subcommand, git's own hooks.
+    Hook {
+        #[command(subcommand)]
+        git: Option<GitHook>,
+    },
     /// Moved to envai: forwards to `envai recall`, for the habits and
     /// instructions of the 0.3 releases that had it.
     #[command(hide = true, disable_help_flag = true)]
     Recall {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
+    },
+}
+
+/// Git's own hooks, for every commit whoever makes it.
+#[derive(Subcommand)]
+pub enum GitHook {
+    /// Run as git's pre-commit hook: refuses a commit that stages changes
+    /// in what another agent claimed on the board of this repository or of
+    /// any worktree of it, naming who, why and until when. The committer's
+    /// own claims (its server above it, or the name in CODEGLANCE_AS) and
+    /// ended ones never stop it; a board that cannot be read lets it go
+    /// with a warning.
+    PreCommit,
+    /// Install the pre-commit hook in this repository's hooks folder
+    /// (core.hooksPath, or the one its worktrees share).
+    InstallGit {
+        /// Replace a pre-commit hook that is not codeglance's, keeping it
+        /// as pre-commit.before-codeglance.
+        #[arg(long)]
+        force: bool,
     },
 }
 

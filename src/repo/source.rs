@@ -119,12 +119,12 @@ impl Root {
 /// `root`'s own. Safe to share: an entry is keyed by the blob id of the
 /// content it was made from, checked against that content when written.
 pub fn shared_cache(root: &Path) -> CacheDir {
-    let main = git::common_dir(root, git::CALL_LIMIT)
-        .ok()
-        .map(|common| match common.file_name() == Some(GIT_DIR.as_ref()) {
+    let main = git::common_dir(root, git::CALL_LIMIT).ok().map(|common| {
+        match common.file_name() == Some(GIT_DIR.as_ref()) {
             true => common.parent().map_or(common.clone(), Path::to_path_buf),
             false => common,
-        });
+        }
+    });
     CacheDir::of(main.as_deref().unwrap_or(root))
 }
 
