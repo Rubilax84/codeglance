@@ -8,6 +8,7 @@ mod lone;
 pub(crate) mod neutral_git;
 pub(crate) mod quoted;
 mod real_dirs;
+mod repo_path;
 mod source;
 mod toplevel;
 
@@ -15,12 +16,14 @@ pub use contents::{MAX_PARSE_BYTES, read_unless_large};
 pub use folder::Folder;
 pub use guard::Target;
 pub use lone::LoneFile;
+pub use repo_path::RepoPath;
 pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 
 use crate::shown::is_plain;
 use anyhow::Result;
 use real_dirs::RealDirs;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -39,13 +42,14 @@ pub enum Blob {
 #[derive(Debug)]
 pub struct Repo {
     root: PathBuf,
-    files: BTreeMap<String, Blob>,
+    files: BTreeMap<RepoPath, Blob>,
     /// Files that are a copy of another of `files`, byte for byte: known
     /// and readable, but listed once, under the other's path.
     copies: BTreeSet<String>,
     /// What git tracks that is not a regular file - a symlink, a
     /// submodule - and every path whose name no answer could show as it is
-    /// (a newline in it would start a line of the answer): known, so a
+    /// (a newline in it would start a line of the answer), and every path
+    /// that would not stay inside the root (`RepoPath`): known, so a
     /// folder holding one is not empty, never listed and never read.
     unread: BTreeSet<String>,
 }
@@ -77,35 +81,43 @@ impl Repo {
         // inside the root.
         let mut real = RealDirs::new(&root);
         for entry in entries? {
-            if !entry.regular || !is_plain(&entry.path) {
-                unread.insert(entry.path);
-                continue;
-            }
+            let path = match listed(entry.path) {
+                Ok(path) if entry.regular => path,
+                Ok(path) => {
+                    unread.insert(path.as_str().to_owned());
+                    continue;
+                }
+                Err(path) => {
+                    unread.insert(path);
+                    continue;
+                }
+            };
             let blob = match (entry.stage, entry.unwatched) {
                 (0, false) => Blob::Indexed(entry.sha),
-                (0, true) if !real.holds_file(&entry.path) => continue,
+                (0, true) if !real.holds_file(&path) => continue,
                 _ => Blob::Changed,
             };
-            files.insert(entry.path, blob);
+            files.insert(path, blob);
         }
         for change in changes? {
             match change {
                 git::Change::Deleted(path) => {
-                    files.remove(&path);
+                    files.remove(path.as_str());
                 }
                 git::Change::Modified(path) => {
-                    if let Some(blob) = files.get_mut(&path) {
+                    if let Some(blob) = files.get_mut(path.as_str()) {
                         *blob = Blob::Changed;
                     }
                 }
-                git::Change::Untracked(path) if !is_plain(&path) => {
-                    unread.insert(path);
-                }
-                git::Change::Untracked(path) => {
-                    if real.holds_file(&path) {
+                git::Change::Untracked(path) => match listed(path) {
+                    Ok(path) if real.holds_file(&path) => {
                         files.insert(path, Blob::Changed);
                     }
-                }
+                    Ok(_) => {}
+                    Err(path) => {
+                        unread.insert(path);
+                    }
+                },
             }
         }
         Ok(Repo {
@@ -122,17 +134,18 @@ impl Repo {
         let mut files = BTreeMap::new();
         let mut unread = BTreeSet::new();
         for (dir, repo) in parts {
-            let prefixed = |path: String| format!("{dir}/{path}");
-            if !is_plain(&dir) {
-                unread.extend(repo.files.into_keys().chain(repo.unread).map(prefixed));
-                continue;
+            let prefixed = |path: &str| format!("{dir}/{path}");
+            for (path, blob) in repo.files {
+                match listed(prefixed(path.as_str())) {
+                    Ok(path) => {
+                        files.insert(path, blob);
+                    }
+                    Err(path) => {
+                        unread.insert(path);
+                    }
+                }
             }
-            files.extend(
-                repo.files
-                    .into_iter()
-                    .map(|(path, blob)| (prefixed(path), blob)),
-            );
-            unread.extend(repo.unread.into_iter().map(prefixed));
+            unread.extend(repo.unread.iter().map(|path| prefixed(path)));
         }
         Repo {
             root,
@@ -167,9 +180,9 @@ impl Repo {
     pub fn files_under<'a>(&'a self, dir: &'a str) -> impl Iterator<Item = (&'a str, &'a Blob)> {
         let prefix = folder_prefix(dir);
         self.files
-            .range(prefix.clone()..)
-            .take_while(move |(path, _)| path.starts_with(&prefix))
+            .range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded))
             .map(|(path, blob)| (path.as_str(), blob))
+            .take_while(move |(path, _)| path.starts_with(&prefix))
     }
 
     /// Whether git tracks anything inside directory `dir`, a symlink or a
@@ -192,6 +205,21 @@ impl Repo {
 
     pub fn blob(&self, path: &str) -> Option<&Blob> {
         self.files.get(path)
+    }
+
+    /// The checked path a known file is listed under: the only kind the
+    /// disk is read by.
+    fn known(&self, path: &str) -> Option<&RepoPath> {
+        self.files.get_key_value(path).map(|(path, _)| path)
+    }
+}
+
+/// A path git listed, when an answer could show it as it is and it stays
+/// inside the root; otherwise given back, to be set aside unread.
+fn listed(path: String) -> Result<RepoPath, String> {
+    match is_plain(&path) {
+        true => RepoPath::new(path),
+        false => Err(path),
     }
 }
 

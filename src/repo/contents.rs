@@ -4,7 +4,7 @@
 use super::real_dirs::RealDirs;
 use super::{Blob, Repo};
 use crate::hash::blob_sha1_file;
-use crate::regular_file::{self, Capped};
+use crate::regular_file::{self, Capped, Links};
 use crate::shown::echoed;
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
@@ -23,7 +23,9 @@ impl Repo {
         match self.blob(path) {
             Some(Blob::Indexed(sha)) => Ok(sha.clone()),
             Some(Blob::Changed) => {
-                blob_sha1_file(&real_file(self, path)?).with_context(|| format!("hashing `{path}`"))
+                regular_file::open_regular(&real_file(self, path)?, Links::Refuse)
+                    .and_then(blob_sha1_file)
+                    .with_context(|| format!("hashing `{}`", echoed(path)))
             }
             None => bail!("`{}` is not a file git knows here", echoed(path)),
         }
@@ -53,21 +55,26 @@ pub fn read_unless_large(repo: &Repo, path: &str) -> Result<Option<Vec<u8>>> {
 }
 
 fn read_capped(repo: &Repo, path: &str) -> Result<Capped> {
-    regular_file::read_capped(&real_file(repo, path)?, MAX_PARSE_BYTES as u64)
-        .with_context(|| format!("reading `{}`", echoed(path)))
+    regular_file::read_capped(
+        &real_file(repo, path)?,
+        MAX_PARSE_BYTES as u64,
+        Links::Refuse,
+    )
+    .with_context(|| format!("reading `{}`", echoed(path)))
 }
 
 /// Where a known file is on disk. Anything git does not list is refused,
-/// so an ignored secret or a path outside the root is never read.
+/// so an ignored secret is never read, and what it lists is reached only
+/// by its checked `RepoPath`, so never a path outside the root.
 fn real_file(repo: &Repo, path: &str) -> Result<PathBuf> {
-    if repo.blob(path).is_none() {
+    let Some(path) = repo.known(path) else {
         bail!("`{}` is not a file git knows here", echoed(path));
-    }
+    };
     if !RealDirs::new(repo.root()).holds_file(path) {
         bail!(
             "`{}` is not a regular file inside the repository",
-            echoed(path)
+            echoed(path.as_str())
         );
     }
-    Ok(repo.root().join(path))
+    Ok(path.under(repo.root()))
 }

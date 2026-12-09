@@ -3,6 +3,7 @@
 //! watch (assume-unchanged, skip-worktree) still names a path through one,
 //! and reading that path would read whatever the symlink points at.
 
+use super::RepoPath;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -24,12 +25,12 @@ impl<'a> RealDirs<'a> {
 
     /// Whether `path`, relative to the root, is a regular file every folder
     /// of which, down from the root, is a real directory.
-    pub fn holds_file(&mut self, path: &str) -> bool {
-        let folders_real = match path.rsplit_once('/') {
-            Some((dir, _)) => self.is_real(dir),
+    pub fn holds_file(&mut self, path: &RepoPath) -> bool {
+        let folders_real = match path.folder() {
+            Some(dir) => self.is_real(dir),
             None => true,
         };
-        folders_real && is_regular_file(&self.root.join(path))
+        folders_real && is_regular_file(&path.under(self.root))
     }
 
     /// `dir` and each folder above it, shortest first, real directories.
@@ -67,6 +68,10 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
+    fn held(dirs: &mut RealDirs, path: &str) -> bool {
+        dirs.holds_file(&RepoPath::new(path.to_owned()).unwrap())
+    }
+
     struct Place {
         _dir: tempfile::TempDir,
         root: std::path::PathBuf,
@@ -90,10 +95,10 @@ mod tests {
     fn a_file_in_real_folders_or_at_the_top_is_held() {
         let place = place();
         let mut dirs = RealDirs::new(&place.root);
-        assert!(dirs.holds_file("a/b/file.rs"));
-        assert!(dirs.holds_file("top.rs"));
-        assert!(!dirs.holds_file("a/b/gone.rs"), "missing");
-        assert!(!dirs.holds_file("a/b"), "a folder is no file");
+        assert!(held(&mut dirs, "a/b/file.rs"));
+        assert!(held(&mut dirs, "top.rs"));
+        assert!(!held(&mut dirs, "a/b/gone.rs"), "missing");
+        assert!(!held(&mut dirs, "a/b"), "a folder is no file");
     }
 
     #[test]
@@ -104,15 +109,15 @@ mod tests {
         symlink(&outside, place.root.join("a/y")).unwrap();
         let mut dirs = RealDirs::new(&place.root);
         assert!(
-            !dirs.holds_file("x/id.rs"),
+            !held(&mut dirs, "x/id.rs"),
             "the folder right under the root"
         );
         assert!(
-            !dirs.holds_file("x/deeper/id.rs"),
+            !held(&mut dirs, "x/deeper/id.rs"),
             "a folder above the parent"
         );
-        assert!(!dirs.holds_file("a/y/id.rs"), "a folder further down");
-        assert!(dirs.holds_file("a/b/file.rs"), "its sibling still is");
+        assert!(!held(&mut dirs, "a/y/id.rs"), "a folder further down");
+        assert!(held(&mut dirs, "a/b/file.rs"), "its sibling still is");
     }
 
     #[test]
@@ -120,7 +125,7 @@ mod tests {
         let place = place();
         let outside = place.root.parent().unwrap().join("outside/id.rs");
         symlink(&outside, place.root.join("a/link.rs")).unwrap();
-        assert!(!RealDirs::new(&place.root).holds_file("a/link.rs"));
+        assert!(!held(&mut RealDirs::new(&place.root), "a/link.rs"));
     }
 
     /// The answer about a folder is kept: one look per folder per scan.
@@ -128,10 +133,10 @@ mod tests {
     fn a_folder_is_looked_at_once() {
         let place = place();
         let mut dirs = RealDirs::new(&place.root);
-        assert!(dirs.holds_file("a/b/file.rs"));
+        assert!(held(&mut dirs, "a/b/file.rs"));
         fs::rename(place.root.join("a/b"), place.root.join("a/c")).unwrap();
         symlink(place.root.join("a/c"), place.root.join("a/b")).unwrap();
-        assert!(dirs.holds_file("a/b/file.rs"), "the first answer is kept");
-        assert!(!RealDirs::new(&place.root).holds_file("a/b/file.rs"));
+        assert!(held(&mut dirs, "a/b/file.rs"), "the first answer is kept");
+        assert!(!held(&mut RealDirs::new(&place.root), "a/b/file.rs"));
     }
 }

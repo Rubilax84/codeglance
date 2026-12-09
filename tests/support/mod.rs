@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod hook_run;
+pub mod mcp_client;
 pub mod review;
 
 use codeglance::cache::MemoryCache;
