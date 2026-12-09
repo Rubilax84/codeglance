@@ -10,7 +10,7 @@ use super::access::{Access, access};
 use super::alias::renamed;
 use super::by_lines;
 use crate::outline::{Symbol, SymbolKind};
-use crate::outlines::{MAX_PARSE_BYTES, Outlines};
+use crate::outlines::Outlines;
 use crate::regions::{CodeRegions, Regions, Source};
 use crate::repo::Repo;
 use anyhow::Result;
@@ -100,12 +100,10 @@ pub fn find(
         .map(|(path, _)| path)
         .filter(|path| outlines.defines(path));
     for path in code {
+        // A file past `MAX_PARSE_BYTES` is refused unread.
         let Ok(bytes) = repo.read(path) else {
             continue;
         };
-        if bytes.len() > MAX_PARSE_BYTES {
-            continue;
-        }
         let text = String::from_utf8_lossy(&bytes);
         let spelled: Vec<(usize, &str)> = words(&text)
             .filter(|(_, word)| names.contains(word))

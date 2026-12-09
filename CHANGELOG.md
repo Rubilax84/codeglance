@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A file over 1 MiB is never read.** Every file git lists, an untracked
+  one included, was read whole before its size was looked at: an
+  untracked 3 GB `dump.sql` made `codeglance map .`, and the hook before
+  every grep, hold 3 GB in memory. A file past 1 MiB is now told by its
+  length alone, listed as `large` and outlined as `too large to outline`,
+  without its lines counted; a changed one's blob id is hashed a chunk at
+  a time. A file in a language codeglance does not outline is read for
+  the grep guard only up to 1 MiB: past it, it may hold the name, and the
+  grep runs.
 - **The cache moved out of the repository.** Outlines, vectors, word
   counts and regions are kept in `~/.cache/codeglance/repos/<key>/`, one
   folder per repository (0700, entries 0600), keyed by a hash of its

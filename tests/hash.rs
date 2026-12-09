@@ -48,3 +48,18 @@ fn a_sha256_is_what_shasum_prints_whole_or_read_in_chunks() {
     }
     assert!(sha256_file(&dir.path().join("missing")).is_err());
 }
+
+#[test]
+fn a_file_s_blob_id_read_in_chunks_is_git_s_and_that_of_its_bytes() {
+    use codeglance::hash::blob_sha1_file;
+    let dir = tempfile::tempdir().unwrap();
+    // Past one chunk of the file reader, and not a multiple of it.
+    let large: Vec<u8> = (0..200_003u32).map(|n| (n % 251) as u8).collect();
+    for (index, bytes) in [&b""[..], b"abc", &large].iter().enumerate() {
+        let file = dir.path().join(format!("sample{index}"));
+        fs::write(&file, bytes).unwrap();
+        let expected = git_in(dir.path(), &["hash-object", file.to_str().unwrap()]);
+        assert_eq!(blob_sha1_file(&file).unwrap(), expected.trim(), "{index}");
+        assert_eq!(blob_sha1_file(&file).unwrap(), blob_sha1(bytes), "{index}");
+    }
+}

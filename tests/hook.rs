@@ -5,6 +5,7 @@ use codeglance::hook::{
     LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, MOST_PATHS, OUTLINE_MAX_LINES, RESEND_LIMIT,
     TOGETHER_LINES,
 };
+use codeglance::outlines::MAX_PARSE_BYTES;
 use codeglance::tools::{OTHER_CODE_READ_BYTES, OTHER_CODE_READ_FILES};
 use serde_json::{Value, json};
 use std::io::Write;
@@ -874,14 +875,31 @@ fn too_much_other_code_to_read_runs() {
         "as many files as it reads"
     );
     let big = shop();
-    let half = "x = 1\n".repeat((OTHER_CODE_READ_BYTES / 2 / 6) as usize + 1);
-    big.write("server/a.rb", &half).commit();
+    let within = "x = 1\n".repeat(MAX_PARSE_BYTES / 6);
+    let files = (OTHER_CODE_READ_BYTES as usize).div_ceil(within.len());
+    for n in 1..files {
+        big.write(&format!("server/f{n}.rb"), &within);
+    }
+    big.commit();
     assert!(
         refused(&bash(big.root(), "grep -rn 'class Cart' .")).is_some(),
-        "half the bytes it reads"
+        "as many bytes as it reads"
     );
-    big.write("server/b.rb", &half).commit();
+    big.write("server/f0.rb", &within).commit();
     assert_eq!(refused(&bash(big.root(), "grep -rn 'class Cart' .")), None);
+}
+
+/// A file of another language past the cap is not read, so it may hold
+/// the name: the grep runs.
+#[test]
+fn other_code_past_the_cap_is_not_read_and_the_grep_runs() {
+    let repo = shop();
+    repo.write("server/a.rb", &"x = 1\n".repeat(MAX_PARSE_BYTES / 6))
+        .commit();
+    assert!(refused(&bash(repo.root(), "grep -rn 'class Cart' .")).is_some());
+    repo.write("server/a.rb", &"x = 1\n".repeat(MAX_PARSE_BYTES / 6 + 1))
+        .commit();
+    assert_eq!(refused(&bash(repo.root(), "grep -rn 'class Cart' .")), None);
 }
 
 /// A file it cannot read may hold anything.

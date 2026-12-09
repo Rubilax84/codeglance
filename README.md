@@ -320,7 +320,8 @@ in full: a name defined nowhere
 it outlines, a path outside a repository, one git ignores or not there,
 or a file in a language it does not outline (Swift, Kotlin, Ruby; SQL for a
 function or a type) that holds the name - such files that never mention
-it do not count, up to 256 files and 16 MiB of them read. A grep for the bare
+it do not count, up to 256 files and 16 MiB of them read (one over 1 MiB
+is never read, and counts as holding the name). A grep for the bare
 name, every use, is never judged. Each judged grep scans each repository
 it names once, however many paths and names it has, and costs about one
 `find_symbol` a name and path, about half a second on 7,000 files;
@@ -1170,7 +1171,9 @@ so every path goes through one guard:
 - `stats --config-dir` takes a session by when its transcript was last
   written; a subagent's transcript is counted with its session, whenever
   it was written.
-- A source file over 1 MiB is shown by its line count only.
+- A file over 1 MiB is listed as `large` and never read: no outline, no
+  line count, no chunks for search; a changed one is still hashed for its
+  blob id, a chunk at a time.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined (fields are only counted); nor are Markdown's underlined
   (setext) headings or a numbered item that fits on one line, nor Rust's

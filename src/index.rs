@@ -83,13 +83,16 @@ impl Index {
 /// The chunks of a known file and the blob id of the bytes they were cut
 /// from, so a file edited meanwhile is not mislabelled; no id when the
 /// index names the file by another blob's (`hash::verified`), so nothing
-/// cut from it is kept.
+/// cut from it is kept. A file past `MAX_PARSE_BYTES` is not read: it has
+/// no chunks, and nothing is kept for it.
 pub(crate) fn chunks_of(
     outlines: &Outlines,
     repo: &Repo,
     path: &str,
 ) -> Result<(Option<String>, Vec<Chunk>)> {
-    let bytes = repo.read(path)?;
+    let Some(bytes) = repo.read_unless_large(path)? else {
+        return Ok((None, Vec::new()));
+    };
     let sha = match repo.blob(path) {
         Some(Blob::Indexed(sha)) => verified(sha, &bytes).map(str::to_owned),
         _ => Some(blob_sha1(&bytes)),
