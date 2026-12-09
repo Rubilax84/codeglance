@@ -25,9 +25,10 @@ mod committer;
 mod install;
 mod when;
 
+pub use crate::hook::commit_guard::INDEX_FILE_ENV;
 pub use claims::{Found, Held, checkouts, held};
 pub use committer::{AS_ENV, Committer};
-pub use install::{HOOK_MARK, Installed, install};
+pub use install::{HOOK_MARK, Installed, REFUSED_STATUS, install};
 
 use crate::board::{ORIENTATION, Outlined, hits, in_file};
 use crate::hook::commit_guard::{Git, Take};
@@ -54,6 +55,9 @@ pub struct PreCommit {
     boards: Option<PathBuf>,
     git: OsString,
     committer: Committer,
+    /// The index git handed the hook (`GIT_INDEX_FILE`), relative to the
+    /// top level or absolute; `None`: the repository's own.
+    index_file: Option<PathBuf>,
 }
 
 impl PreCommit {
@@ -62,6 +66,16 @@ impl PreCommit {
             boards,
             git,
             committer,
+            index_file: None,
+        }
+    }
+
+    /// The same gate, judging what the index at `file` stages: the one git
+    /// hands its hook, a temporary one for `commit -a` and `commit <path>`.
+    pub fn with_index_file(self, file: Option<PathBuf>) -> PreCommit {
+        PreCommit {
+            index_file: file,
+            ..self
         }
     }
 
@@ -77,7 +91,8 @@ impl PreCommit {
         if found.held.is_empty() {
             return warn(&found.unread);
         }
-        let git = Git::new(self.git.clone());
+        let index_file = self.index_file.as_ref().map(|file| root.join(file));
+        let git = Git::new(self.git.clone()).with_index_file(index_file);
         let Some(staged) = git.touched(&root, &Take::Staged) else {
             let mut why = found.unread;
             why.push("git could not say what the commit stages".to_owned());

@@ -1,7 +1,9 @@
 //! `codeglance hook install-git`: the pre-commit hook in the repository's
 //! hooks folder (where `core.hooksPath` points, the one every worktree
 //! shares otherwise). A hook already there that is not codeglance's is
-//! never replaced without `--force`, and then kept beside it.
+//! never replaced without `--force`, and then kept beside it. Only a hook
+//! that is word for word the one codeglance writes counts as its own: one
+//! with lines a user added to it is another hook.
 
 use crate::process;
 use crate::repo::HOOK_LIMIT;
@@ -15,12 +17,25 @@ pub const HOOK_MARK: &str = "# codeglance pre-commit hook";
 const HOOK_FILE: &str = "pre-commit";
 /// Where `--force` keeps the hook it replaces.
 const KEPT_FILE: &str = "pre-commit.before-codeglance";
-/// Without codeglance on the path the commit goes, as the gate fails open.
+/// The status `codeglance hook pre-commit` exits with when it refuses a
+/// commit, and the only one the script blocks on: a codeglance too old to
+/// know the hook exits 2, a panic 101, and those let the commit go.
+pub const REFUSED_STATUS: i32 = 3;
+/// Without codeglance on the path, or with one that fails rather than
+/// refuses, the commit goes, as the gate fails open. Its status is
+/// `REFUSED_STATUS`, which a test holds.
 const SCRIPT: &str = "#!/bin/sh\n\
 # codeglance pre-commit hook: refuses a commit that stages changes in what\n\
 # another agent claimed on the board. Installed by `codeglance hook install-git`.\n\
 command -v codeglance >/dev/null 2>&1 || exit 0\n\
-exec codeglance hook pre-commit\n";
+codeglance hook pre-commit\n\
+status=$?\n\
+[ \"$status\" -eq 3 ] && exit 1\n\
+[ \"$status\" -ne 0 ] && echo \"codeglance: the pre-commit hook failed (status $status), the commit goes\" >&2\n\
+exit 0\n";
+/// The scripts earlier releases installed, written again without asking.
+/// None: 0.5.0 is the first release with the hook.
+const EARLIER_SCRIPTS: &[&str] = &[];
 const EXECUTABLE: u32 = 0o755;
 
 /// What the install did.
@@ -65,13 +80,11 @@ pub fn install_in(hooks: &Path, force: bool) -> Result<Installed> {
     let installed = match fs::read(&hook) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Installed::New(hook.clone()),
         Err(error) => bail!("{} could not be read: {error}", hook.display()),
-        Ok(text) if String::from_utf8_lossy(&text).contains(HOOK_MARK) => {
-            Installed::Again(hook.clone())
-        }
+        Ok(text) if is_ours(&text) => Installed::Again(hook.clone()),
         Ok(_) if !force => bail!(
             "{} is another pre-commit hook, left as it is: add the line \
-             `codeglance hook pre-commit || exit 1` to it, or run again with --force \
-             to replace it (it is kept as {KEPT_FILE})",
+             `codeglance hook pre-commit; [ $? -ne {REFUSED_STATUS} ] || exit 1` to it, \
+             or run again with --force to replace it (it is kept as {KEPT_FILE})",
             hook.display()
         ),
         Ok(_) => {
@@ -94,6 +107,14 @@ pub fn install_in(hooks: &Path, force: bool) -> Result<Installed> {
         .with_context(|| format!("{} could not be written", hook.display()))?;
     set_executable(&hook)?;
     Ok(installed)
+}
+
+/// Whether `text` is a hook codeglance wrote, this release or an earlier
+/// one, and nothing more.
+fn is_ours(text: &[u8]) -> bool {
+    std::iter::once(SCRIPT)
+        .chain(EARLIER_SCRIPTS.iter().copied())
+        .any(|script| script.as_bytes() == text)
 }
 
 #[cfg(unix)]
@@ -170,6 +191,39 @@ mod tests {
         let twice = install_in(&hooks, true).unwrap_err().to_string();
         assert!(twice.contains("earlier --force"), "{twice}");
         assert_eq!(fs::read_to_string(&hook).unwrap(), "#!/bin/sh\nother\n");
+    }
+
+    #[test]
+    fn a_hook_with_the_mark_and_lines_of_its_own_is_another_hook() {
+        let dir = tempfile::tempdir().unwrap();
+        let hooks = dir.path().join("hooks");
+        let hook = hooks.join(HOOK_FILE);
+        install_in(&hooks, false).unwrap();
+        let edited = format!("{SCRIPT}make lint\n");
+        fs::write(&hook, &edited).unwrap();
+        let refused = install_in(&hooks, false).unwrap_err().to_string();
+        assert!(refused.contains("--force"), "{refused}");
+        assert_eq!(fs::read_to_string(&hook).unwrap(), edited);
+        let kept = hooks.join(KEPT_FILE);
+        assert_eq!(
+            install_in(&hooks, true).unwrap(),
+            Installed::Replaced {
+                hook: hook.clone(),
+                kept: kept.clone()
+            }
+        );
+        assert_eq!(fs::read_to_string(&kept).unwrap(), edited);
+        assert_eq!(fs::read_to_string(&hook).unwrap(), SCRIPT);
+    }
+
+    #[test]
+    fn the_script_blocks_on_the_refusal_status_alone() {
+        assert!(SCRIPT.contains(HOOK_MARK));
+        assert!(
+            SCRIPT.contains(&format!("-eq {REFUSED_STATUS} ] && exit 1")),
+            "{SCRIPT}"
+        );
+        assert!(!SCRIPT.contains("exec codeglance"), "{SCRIPT}");
     }
 
     #[test]

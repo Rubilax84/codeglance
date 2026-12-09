@@ -125,16 +125,21 @@ pub fn run(cli: Cli) -> Result<()> {
             strict,
             depth,
         } => return review(&root, diff, pr, strict, depth),
-        Command::Board { name } => seat(&root, &name)?.look(board::now()),
-        Command::Note { text, name } => seat(&root, &name)?.note(&text, board::now())?,
+        Command::Board { name } => seat(&root, &name.resolve())?.look(board::now()),
+        Command::Note { text, name } => seat(&root, &name.resolve())?.note(&text, board::now())?,
         Command::Claim {
             files,
             why,
             minutes,
             name,
-        } => seat(&root, &name)?.claim(&here.claims(&files), &why, minutes, board::now())?,
+        } => seat(&root, &name.resolve())?.claim(
+            &here.claims(&files),
+            &why,
+            minutes,
+            board::now(),
+        )?,
         Command::Release { files, name } => {
-            seat(&root, &name)?.release(&here.claims(&files), board::now())?
+            seat(&root, &name.resolve())?.release(&here.claims(&files), board::now())?
         }
         Command::Similar { diff, paths } => {
             let changes = match diff {

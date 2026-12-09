@@ -1,7 +1,7 @@
 //! What the command line says: the options every command takes and the
 //! commands, as clap reads them.
 
-use clap::{ArgGroup, Parser, Subcommand};
+use clap::{ArgGroup, Args, Parser, Subcommand};
 use codeglance::git_hook::AS_ENV;
 use codeglance::{grammar, review, sessions};
 use std::ffi::OsString;
@@ -150,15 +150,14 @@ pub enum Command {
     /// The board the agents in this repository share: who is here, which
     /// files are claimed, what was noted in the latest day.
     Board {
-        /// Your name on the board, for agents without the MCP server.
-        #[arg(long = "as", value_name = "NAME", env = AS_ENV, default_value = CLI_SEAT)]
-        name: String,
+        #[command(flatten)]
+        name: SeatName,
     },
     /// Leave a note on the board for the other agents.
     Note {
         text: String,
-        #[arg(long = "as", value_name = "NAME", env = AS_ENV, default_value = CLI_SEAT)]
-        name: String,
+        #[command(flatten)]
+        name: SeatName,
     },
     /// Claim files (or a task by name) on the board while you change them.
     Claim {
@@ -170,14 +169,14 @@ pub enum Command {
         /// How long the claim holds (default 120, at most 480).
         #[arg(long)]
         minutes: Option<u64>,
-        #[arg(long = "as", value_name = "NAME", env = AS_ENV, default_value = CLI_SEAT)]
-        name: String,
+        #[command(flatten)]
+        name: SeatName,
     },
     /// Release your claims of these files, of all of them when none is named.
     Release {
         files: Vec<String>,
-        #[arg(long = "as", value_name = "NAME", env = AS_ENV, default_value = CLI_SEAT)]
-        name: String,
+        #[command(flatten)]
+        name: SeatName,
     },
     /// Download the semantic search model once (macOS, 252 MB): checked
     /// against its pinned checksum, unpacked into ~/.cache/codeglance/coreml.
@@ -232,3 +231,26 @@ const STATS_DAYS: u64 = 7;
 /// `--as` nor `CODEGLANCE_AS` (which git's pre-commit hook reads too, so
 /// one agent is one name for both) gives one.
 const CLI_SEAT: &str = "cli";
+
+/// The name `board`, `note`, `claim` and `release` write under.
+#[derive(Args)]
+pub struct SeatName {
+    /// Your name on the board, for agents without the MCP server
+    /// (default: CODEGLANCE_AS, then `cli`).
+    #[arg(long = "as", value_name = "NAME")]
+    given: Option<String>,
+}
+
+impl SeatName {
+    /// `--as` as given, an empty one refused later like any bad name;
+    /// without it `CODEGLANCE_AS`, unless it is empty, which is no name.
+    pub fn resolve(self) -> String {
+        self.given
+            .or_else(|| {
+                std::env::var(AS_ENV)
+                    .ok()
+                    .filter(|name| !name.trim().is_empty())
+            })
+            .unwrap_or_else(|| CLI_SEAT.to_owned())
+    }
+}

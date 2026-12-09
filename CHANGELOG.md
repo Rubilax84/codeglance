@@ -1,7 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-09
 
+- **The pre-commit hook holds `git commit -a` and `git commit <path>`
+  too**, in a worktree as well: it reads the temporary index git hands it
+  (`GIT_INDEX_FILE`) instead of the repository's own, which those commits
+  leave unchanged.
+- **`install-git` writes again only a hook that is exactly codeglance's.**
+  A hook with lines added to it is another hook: refused without
+  `--force`, and kept as `pre-commit.before-codeglance` with it.
+- **The hook blocks a commit only on a refusal.** `codeglance hook
+  pre-commit` refuses with a status of its own (3); the script lets every
+  other failure through with a one-line warning, an older `codeglance` on
+  the path, a crash or a working folder that cannot be read included.
+- **An empty `CODEGLANCE_AS` is no name**: `board`, `claim`, `note` and
+  `release` write as `cli` instead of failing.
 - **The pre-commit hook's refusal no longer offers `--no-verify`**: agents
   took it for leave to go past the hook. It offers unstaging, the board and
   waiting, and `CODEGLANCE_AS` for a claim that is the committer's own.
