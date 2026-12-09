@@ -2,13 +2,13 @@
 //! memory for a test.
 
 use super::{Regions, read};
-use crate::hash::blob_sha1;
+use crate::cache_dir::CacheDir;
+use crate::hash::{blob_sha1, verified};
 use crate::outline::Outliners;
-use crate::outlines::{MAX_PARSE_BYTES, commits_a_cache};
+use crate::outlines::MAX_PARSE_BYTES;
 use crate::repo::{Blob, Repo};
 use crate::store::BlobStore;
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -24,15 +24,15 @@ pub trait RegionCache: Send + Sync {
     fn put(&self, sha: &str, regions: &Regions);
 }
 
-/// `<root>/.agent-cache/codeglance/regions-v2/<sha[0..2]>/<sha>.regions.json`.
+/// `<cache>/regions-v2/<sha[0..2]>/<sha>.regions.json`.
 pub struct DiskRegions {
     store: BlobStore,
 }
 
 impl DiskRegions {
-    pub fn new(root: &Path) -> DiskRegions {
+    pub fn new(cache: &CacheDir) -> DiskRegions {
         DiskRegions {
-            store: BlobStore::new(root, REGIONS_FOLDER),
+            store: BlobStore::new(cache, REGIONS_FOLDER),
         }
     }
 
@@ -95,13 +95,12 @@ impl CodeRegions {
             Some(Blob::Indexed(sha)) => sha.clone(),
             _ => blob_sha1(bytes),
         };
-        let trusted = !commits_a_cache(repo);
-        if trusted && let Some(hit) = self.cache.get(&sha) {
+        if let Some(hit) = self.cache.get(&sha) {
             return Some(hit);
         }
         let regions = read(&grammar, &String::from_utf8_lossy(bytes));
-        if trusted {
-            self.cache.put(&sha, &regions);
+        if let Some(sha) = verified(&sha, bytes) {
+            self.cache.put(sha, &regions);
         }
         Some(regions)
     }
@@ -112,7 +111,6 @@ impl CodeRegions {
     pub fn of_path(&self, repo: &Repo, path: &str) -> Option<Regions> {
         self.outliners.grammar(path)?;
         if let Some(Blob::Indexed(sha)) = repo.blob(path)
-            && !commits_a_cache(repo)
             && let Some(hit) = self.cache.get(sha)
         {
             return Some(hit);

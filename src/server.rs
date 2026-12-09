@@ -8,6 +8,7 @@ mod structure;
 
 use crate::board::{Board, Callers, Seat, Seats};
 use crate::embed::Embedder;
+use crate::fit::fit;
 use crate::review::Review;
 use crate::roots::Roots;
 use crate::search::Search;
@@ -33,8 +34,8 @@ the code of a function, method, class or type you can name, call read_symbol: on
 of find_symbol and then Read (Read the lines before you edit them). To see what a directory or \
 project holds, call map_project instead of listing and opening files; list_projects names the \
 projects of a monorepo. Use grep in Bash for text and for every place something is used. Every \
-tool but the board's and review_diff takes an optional `repo`, the absolute path of another local \
-repository, to answer about it instead of this one.";
+tool but the board's and review_diff takes an optional `repo`, the absolute path of a repository \
+inside this folder, to answer about it instead of this one.";
 const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
 the code does before guessing names with grep.";
 const SEARCH_TOOL: &str = "search_code";
@@ -135,8 +136,8 @@ fn mark_always_loaded(tool: &mut Tool) {
 
 fn reply(answer: Result<String>) -> CallToolResult {
     match answer {
-        Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
-        Err(error) => CallToolResult::error(vec![ContentBlock::text(format!("{error:#}"))]),
+        Ok(text) => CallToolResult::success(vec![ContentBlock::text(fit(&text))]),
+        Err(error) => CallToolResult::error(vec![ContentBlock::text(fit(&format!("{error:#}")))]),
     }
 }
 
@@ -176,6 +177,27 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn text(result: &CallToolResult) -> &str {
+        &result.content[0].as_text().unwrap().text
+    }
+
+    #[test]
+    fn an_answer_and_an_error_are_fitted_alike() {
+        let long = "x".repeat(crate::fit::MAX_LINE_CHARS + 5);
+        let fitted = crate::fit::fit(&long);
+        assert!(fitted.ends_with(" … 5 more"), "{fitted}");
+        let answer = reply(Ok(long.clone()));
+        assert_eq!(
+            (answer.is_error, text(&answer)),
+            (Some(false), fitted.as_str())
+        );
+        let error = reply(Err(anyhow::anyhow!(long)));
+        assert_eq!(
+            (error.is_error, text(&error)),
+            (Some(true), fitted.as_str())
+        );
+    }
 
     #[test]
     fn instructions_name_grep_in_bash_not_a_grep_tool() {

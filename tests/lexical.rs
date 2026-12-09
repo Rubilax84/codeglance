@@ -1,6 +1,7 @@
 mod support;
 
-use codeglance::cache::{CACHE_DIR, MemoryCache, TOOL_DIR};
+use codeglance::cache::MemoryCache;
+use codeglance::cache_dir::CacheDir;
 use codeglance::chunk::{Chunk, Span};
 use codeglance::lexical::{
     Bag, DiskTerms, FileTerms, Lexicon, MemoTerms, MemoryTerms, Merged, TERMS_FOLDER, TermCache,
@@ -239,17 +240,14 @@ fn another_space_or_another_length_is_a_miss() {
 #[test]
 fn terms_on_disk_round_trip_and_a_corrupt_entry_is_a_miss() {
     let (repo, path) = two_functions();
-    let disk = DiskTerms::new(repo.root());
+    let disk = DiskTerms::new(&repo.cache());
     let sha = repo.blob_id(path);
     let terms = FileTerms::of(path, &[chunk("refund order order"), chunk("")]);
     disk.put("s", &sha, &terms);
     assert_eq!(disk.get("s", &sha), Some(terms.clone()));
     assert_eq!(disk.get("other", &sha), None);
     let entry = repo
-        .root()
-        .join(CACHE_DIR)
-        .join(TOOL_DIR)
-        .join(TERMS_FOLDER)
+        .cache_folder(TERMS_FOLDER)
         .join(&sha[..2])
         .join(format!("{sha}.s.terms"));
     let good = fs::read(&entry).unwrap();
@@ -263,7 +261,7 @@ fn terms_on_disk_round_trip_and_a_corrupt_entry_is_a_miss() {
         fs::write(&entry, bad).unwrap();
         assert_eq!(disk.get("s", &sha), None);
     }
-    let lexicon = lexicon(Arc::new(DiskTerms::new(repo.root())));
+    let lexicon = lexicon(Arc::new(DiskTerms::new(&repo.cache())));
     fs::write(
         entry.with_file_name(format!("{sha}.{}.terms", lexicon.space())),
         b"junk",
@@ -289,26 +287,25 @@ fn unsorted() -> Vec<u8> {
 #[test]
 fn memory_in_front_of_the_disk_answers_until_its_limit_empties_it() {
     let dir = tempfile::tempdir().unwrap();
+    let cache = CacheDir::under(&dir.path().join("caches"), dir.path());
     let (first, second) = ("a".repeat(40), "b".repeat(40));
     let terms = FileTerms::of("a.ts", &[chunk("refund")]);
-    let memo = MemoTerms::with_limit(DiskTerms::new(dir.path()), 1);
+    let memo = MemoTerms::with_limit(DiskTerms::new(&cache), 1);
     memo.put("s", &first, &terms);
     assert_eq!(
-        DiskTerms::new(dir.path()).get("s", &first),
+        DiskTerms::new(&cache).get("s", &first),
         Some(terms.clone()),
         "written through"
     );
-    let entry = dir
-        .path()
-        .join(CACHE_DIR)
-        .join(TOOL_DIR)
-        .join(TERMS_FOLDER)
+    let entry = cache
+        .folder(TERMS_FOLDER)
+        .unwrap()
         .join("aa")
         .join(format!("{first}.s.terms"));
     fs::write(&entry, b"junk").unwrap();
     assert_eq!(memo.get("s", &first), Some(terms.clone()), "from memory");
     assert_eq!(memo.get("s", &second), None);
-    DiskTerms::new(dir.path()).put("s", &second, &terms);
+    DiskTerms::new(&cache).put("s", &second, &terms);
     assert_eq!(
         memo.get("s", &second),
         Some(terms),

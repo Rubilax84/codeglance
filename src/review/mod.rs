@@ -9,6 +9,7 @@
 //! counted.
 
 mod access;
+mod alias;
 mod by_lines;
 mod changed;
 mod evidence;
@@ -19,13 +20,14 @@ pub mod pull_request;
 mod render;
 mod uses;
 
-pub use evidence::Uses;
+pub use evidence::{Renamed, Uses};
 pub use grown::{Part, Shape};
 pub use limits::{Breach, MANY_DEPS, MANY_FIELDS, MANY_METHODS};
 pub use render::{FILES_SHOWN, LINES_SHOWN, ROWS_MAX};
 pub use uses::Place;
 
 use crate::cache::FileCache;
+use crate::cache_dir::CacheDir;
 use crate::diff;
 use crate::find::Definition;
 use crate::outline::Outliners;
@@ -73,8 +75,9 @@ impl Review {
     /// The repository at `root`, its outlines and regions cached on disk;
     /// code only.
     pub fn standard(root: PathBuf) -> Review {
-        let outlines = Outlines::new(Box::new(FileCache::new(&root)), Outliners::code());
-        let regions = CodeRegions::new(Box::new(DiskRegions::new(&root)), Outliners::code());
+        let cache = CacheDir::of(&root);
+        let outlines = Outlines::new(Box::new(FileCache::new(&cache)), Outliners::code());
+        let regions = CodeRegions::new(Box::new(DiskRegions::new(&cache)), Outliners::code());
         Review::new(Box::new(SingleRoot::new(root)), outlines, regions)
     }
 

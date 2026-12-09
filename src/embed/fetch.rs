@@ -4,7 +4,7 @@
 //! `unzip` do the work, so the crate takes no HTTP or zip dependency.
 
 use super::location::ModelLocation;
-use crate::download::{download, run};
+use crate::download::{Bounds, download, run};
 use crate::hash::sha256_file;
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -36,6 +36,11 @@ const CODERANKEMBED_SHA256: &str =
 /// The download and the unpacked files wait here, beside the target, so the
 /// last step is a rename on one file system.
 const STAGING: &str = ".download";
+/// The model's package is 252 MB; past these the download is not it.
+const MODEL_BOUNDS: Bounds = Bounds {
+    bytes: 512 * 1024 * 1024,
+    seconds: 60 * 60,
+};
 const ZIP_FILE: &str = "model.zip";
 const UNPACKED: &str = "unpacked";
 
@@ -71,7 +76,7 @@ fn fetch_into(package: &Package, dir: &Path, staging: &Path) -> Result<()> {
     let _ = fs::remove_dir_all(staging);
     fs::create_dir_all(staging).with_context(|| format!("cannot create {}", staging.display()))?;
     let zip = staging.join(ZIP_FILE);
-    download(&package.url, &zip, "download the model")?;
+    download(&package.url, &zip, "download the model", MODEL_BOUNDS)?;
     let sum = sha256_file(&zip).with_context(|| format!("cannot read {}", zip.display()))?;
     if !sum.eq_ignore_ascii_case(&package.sha256) {
         bail!(

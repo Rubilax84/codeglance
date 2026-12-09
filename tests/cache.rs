@@ -1,8 +1,7 @@
 mod support;
 
 use codeglance::cache::{
-    CACHE_DIR, FORMAT_VERSION, FileCache, OLDER_FORMATS, OUTLINER_VERSION, OutlineCache, PRUNE_AGE,
-    TOOL_DIR,
+    FORMAT_VERSION, FileCache, OLDER_FORMATS, OUTLINER_VERSION, OutlineCache, PRUNE_AGE,
 };
 use codeglance::outline::{Outline, Outliner, Outliners, TypeScript};
 use codeglance::outlines::Outlines;
@@ -25,10 +24,7 @@ fn outline() -> Outline {
 }
 
 fn entry_path(repo: &TempRepo, sha: &str) -> std::path::PathBuf {
-    repo.root()
-        .join(CACHE_DIR)
-        .join(TOOL_DIR)
-        .join(FORMAT_VERSION)
+    repo.cache_folder(FORMAT_VERSION)
         .join(&sha[..2])
         .join(format!("{sha}.json"))
 }
@@ -54,7 +50,7 @@ fn the_disk_cache_is_not_shared_between_runs() {
     repo.write("a.ts", "export function a() {}\n").commit();
     let run = |parses: &Arc<AtomicUsize>| {
         let outlines = Outlines::new(
-            Box::new(FileCache::new(repo.root())),
+            Box::new(FileCache::new(&repo.cache())),
             counting_parsers(parses),
         );
         Tools::new(
@@ -82,7 +78,7 @@ fn counting_parsers(parses: &Arc<AtomicUsize>) -> Outliners {
 #[test]
 fn a_corrupt_entry_is_served_or_crashes_the_lookup() {
     let repo = TempRepo::new();
-    let cache = FileCache::new(repo.root());
+    let cache = FileCache::new(&repo.cache());
     cache.put(SHA, &outline());
     assert_eq!(cache.get(SHA), Some(outline()));
     fs::write(entry_path(&repo, SHA), b"{\"parsed_as\": tru").unwrap();
@@ -121,7 +117,7 @@ fn a_blob_cached_as_text_is_served_for_a_typescript_path() {
 #[test]
 fn a_sha_from_outside_writes_outside_the_cache_folder() {
     let repo = TempRepo::new();
-    let cache = FileCache::new(repo.root());
+    let cache = FileCache::new(&repo.cache());
     for bad in [
         "../../../../escape",
         "zz",
@@ -131,13 +127,13 @@ fn a_sha_from_outside_writes_outside_the_cache_folder() {
         cache.put(bad, &outline());
         assert_eq!(cache.get(bad), None, "{bad}");
     }
-    assert!(!repo.root().join(CACHE_DIR).exists());
+    assert!(!repo.cache().path().unwrap().exists());
 }
 
 #[test]
 fn prune_removes_fresh_entries_or_keeps_stale_ones() {
     let repo = TempRepo::new();
-    let cache = FileCache::new(repo.root());
+    let cache = FileCache::new(&repo.cache());
     let fresh = "1".repeat(40);
     cache.put(SHA, &outline());
     cache.put(&fresh, &outline());
@@ -153,22 +149,31 @@ fn prune_removes_fresh_entries_or_keeps_stale_ones() {
     assert_eq!(cache.get(&fresh), Some(outline()));
 }
 
+/// The cache is the user's, kept outside the repository: nothing is
+/// written into it, not even a folder git is told to ignore.
 #[test]
-fn the_cache_ends_up_in_git_status_or_its_gitignore_is_overwritten() {
+fn the_cache_is_kept_outside_the_repository_and_writes_nothing_into_it() {
     let repo = TempRepo::new();
     repo.write("a.ts", "export const a = 1;\n").commit();
+    let sha = repo.git(&["rev-parse", ":a.ts"]);
     Tools::standard(&Root::Repository(repo.root().to_path_buf()))
         .map_file("a.ts")
         .unwrap();
-    let ignore = repo.root().join(CACHE_DIR).join(".gitignore");
-    assert_eq!(fs::read_to_string(&ignore).unwrap(), "*\n");
+    let entry = entry_path(&repo, sha.trim());
+    assert!(
+        entry.is_file() && !entry.starts_with(repo.root()),
+        "{entry:?}"
+    );
     assert_eq!(
-        repo.git(&["status", "--porcelain", "--untracked-files=all"]),
+        repo.git(&[
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--ignored"
+        ]),
         ""
     );
-    fs::write(&ignore, "*\n# mine\n").unwrap();
-    FileCache::new(repo.root()).put(SHA, &outline());
-    assert_eq!(fs::read_to_string(&ignore).unwrap(), "*\n# mine\n");
+    assert!(!repo.root().join(".agent-cache").exists());
 }
 
 #[test]
@@ -178,13 +183,13 @@ fn listing_projects_creates_a_cache_folder_in_a_repository_it_never_parsed() {
     Tools::standard(&Root::Repository(repo.root().to_path_buf()))
         .list_projects()
         .unwrap();
-    assert!(!repo.root().join(CACHE_DIR).exists());
+    assert!(!repo.cache().path().unwrap().exists());
 }
 
 #[test]
 fn the_line_of_a_name_is_lost_on_the_way_through_the_cache() {
     let repo = TempRepo::new();
-    let cache = FileCache::new(repo.root());
+    let cache = FileCache::new(&repo.cache());
     let symbols = TypeScript
         .outline("@Module({})\nexport class A {}\nexport const b = 1;\n")
         .unwrap();
@@ -202,9 +207,9 @@ fn the_line_of_a_name_is_lost_on_the_way_through_the_cache() {
 #[test]
 fn an_older_format_s_folder_stays_on_disk_or_the_current_one_goes() {
     let repo = TempRepo::new();
-    let cache = FileCache::new(repo.root());
+    let cache = FileCache::new(&repo.cache());
     cache.put(SHA, &outline());
-    let tool = repo.root().join(CACHE_DIR).join(TOOL_DIR);
+    let tool = repo.cache().path().unwrap().to_path_buf();
     for folder in OLDER_FORMATS {
         fs::create_dir_all(tool.join(folder).join("01")).unwrap();
         fs::write(tool.join(folder).join("01/old.json"), "{}").unwrap();
@@ -243,78 +248,6 @@ fn an_entry_of_other_outliners_is_outlined_again() {
     );
     let written: serde_json::Value = serde_json::from_slice(&fs::read(&entry).unwrap()).unwrap();
     assert_eq!(written["by"], OUTLINER_VERSION);
-}
-
-/// The cache folder ignores all it holds, so a repository that commits
-/// entries there chose them: they are not read, and nothing is added.
-#[test]
-fn a_cache_the_repository_commits_is_not_trusted() {
-    let repo = TempRepo::new();
-    repo.write("a.ts", "export function a() {}\n").commit();
-    let sha = repo.git(&["rev-parse", ":a.ts"]);
-    let entry = entry_path(&repo, sha.trim());
-    let tools = Tools::standard(&Root::Repository(repo.root().to_path_buf()));
-    tools.map_file("a.ts").unwrap();
-    let planted = serde_json::json!({"by": OUTLINER_VERSION, "outline":
-        {"parsed_as": "typescript", "lines": 1, "symbols": [
-            {"kind": "function", "name": "planted", "exported": true, "decorator": null,
-             "start_line": 1, "end_line": 1, "children": []}]}});
-    fs::write(&entry, planted.to_string()).unwrap();
-    let fresh = || Tools::standard(&Root::Repository(repo.root().to_path_buf()));
-    assert!(
-        fresh().map_file("a.ts").unwrap().contains("planted"),
-        "an honest cache is read"
-    );
-    repo.git(&["add", "-f", entry.to_str().unwrap()]);
-    repo.git(&["commit", "-q", "--no-verify", "-m", "planted"]);
-    let outline = fresh().map_file("a.ts").unwrap();
-    assert!(
-        outline.contains("function a L1-1") && !outline.contains("planted"),
-        "{outline}"
-    );
-    repo.write("b.ts", "export function b() {}\n").commit();
-    let b = repo.git(&["rev-parse", ":b.ts"]);
-    tools.map_file("b.ts").unwrap();
-    assert!(
-        !entry_path(&repo, b.trim()).exists(),
-        "nothing written beside it"
-    );
-}
-
-/// A symlink git tracks in the cache folder is committed there as much as
-/// an entry is: a clone could point the folder anywhere through one.
-#[test]
-fn a_symlink_the_repository_commits_in_the_cache_folder_marks_it_committed() {
-    let repo = TempRepo::new();
-    repo.write("a.ts", "export function a() {}\n").commit();
-    let sha = repo.git(&["rev-parse", ":a.ts"]);
-    let entry = entry_path(&repo, sha.trim());
-    Tools::standard(&Root::Repository(repo.root().to_path_buf()))
-        .map_file("a.ts")
-        .unwrap();
-    let planted = serde_json::json!({"by": OUTLINER_VERSION, "outline":
-        {"parsed_as": "typescript", "lines": 1, "symbols": [
-            {"kind": "function", "name": "planted", "exported": true, "decorator": null,
-             "start_line": 1, "end_line": 1, "children": []}]}});
-    fs::write(&entry, planted.to_string()).unwrap();
-    let link = repo.root().join(CACHE_DIR).join("link");
-    std::os::unix::fs::symlink("../a.ts", &link).unwrap();
-    repo.git(&["add", "-f", link.to_str().unwrap()]);
-    repo.git(&["commit", "-q", "--no-verify", "-m", "link"]);
-    let scanned = repo.scan();
-    assert!(
-        scanned.files_under(CACHE_DIR).next().is_none(),
-        "no file there"
-    );
-    assert!(scanned.tracks_under(CACHE_DIR));
-    assert!(!scanned.tracks_under("a.t"), "a name it only starts with");
-    let outline = Tools::standard(&Root::Repository(repo.root().to_path_buf()))
-        .map_file("a.ts")
-        .unwrap();
-    assert!(
-        outline.contains("function a L1-1") && !outline.contains("planted"),
-        "{outline}"
-    );
 }
 
 /// Counts what reaches the cache behind.

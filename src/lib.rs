@@ -8,7 +8,7 @@
 //! in (C#); `scope` and `nx` turn a target into files; `render` writes text;
 //! `body` cuts a definition's source out of its file;
 //! `tools` joins them for the CLI and the MCP `server`, which
-//! answers about other local repositories through `roots`. Semantic search:
+//! answers about the repositories under its own through `roots`. Semantic search:
 //! `chunk` cuts files along their outlines, `embed` turns chunks into
 //! vectors, `vectors` keeps them by blob id (through `store`, like the
 //! outlines), `index` makes or finds a file's vectors, `lexical` counts the words of
@@ -27,11 +27,13 @@ pub mod atomic;
 pub mod board;
 pub mod body;
 pub mod cache;
+pub mod cache_dir;
 pub mod chunk;
 pub mod diff;
 pub mod download;
 pub mod embed;
 pub mod find;
+pub mod fit;
 pub mod grammar;
 pub mod hash;
 pub mod hook;

@@ -8,6 +8,7 @@
 use super::entry::{Entry, Kind};
 use super::marks::Marks;
 use super::presence::{Mark, MarkGuard, parent};
+use crate::hash::path_key;
 use crate::sessions::session_dir::{PRIVATE_FILE_MODE, create_private_dir};
 use anyhow::{Context, Result};
 use std::collections::HashSet;
@@ -20,7 +21,6 @@ use std::time::{Duration, UNIX_EPOCH};
 pub const BOARDS_DIR: &str = ".cache/codeglance/board";
 const ENTRIES_FILE: &str = "board.jsonl";
 const ROOT_FILE: &str = "root";
-const KEY_CHARS: usize = 16;
 /// Past this size the board drops what is older than `KEPT`.
 const PRUNE_BYTES: u64 = 256 * 1024;
 /// How long an entry is kept once the board has grown.
@@ -36,7 +36,7 @@ impl Board {
     /// The board of the repository at `root`, among the boards in `boards`.
     pub fn new(boards: &Path, root: &Path) -> Board {
         Board {
-            dir: boards.join(key(root)),
+            dir: boards.join(path_key(root)),
         }
     }
 
@@ -160,13 +160,6 @@ fn held<'a>(entries: impl Iterator<Item = &'a Entry>, now: u64) -> Vec<bool> {
         .collect()
 }
 
-/// The first `KEY_CHARS` of the sha1 of the repository's real path.
-fn key(root: &Path) -> String {
-    let real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let digest = sha1_smol::Sha1::from(real.to_string_lossy().as_bytes()).digest();
-    digest.to_string()[..KEY_CHARS].to_owned()
-}
-
 /// Opens `file` readable by its owner only, appending or replacing it.
 fn private_file(file: &Path, append: bool) -> Result<fs::File> {
     let mut options = OpenOptions::new();
@@ -253,7 +246,7 @@ mod tests {
             Board::new(&boards, &dir.path().join("two/../one")).dir(),
             "one repository, however it is named"
         );
-        assert_eq!(key(&one).len(), KEY_CHARS);
+        assert_eq!(path_key(&one).len(), 16);
     }
 
     #[cfg(unix)]

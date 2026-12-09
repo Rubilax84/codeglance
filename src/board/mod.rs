@@ -31,7 +31,7 @@ mod view;
 pub use callers::Callers;
 pub use entry::{CLAIMED_MAX, Entry, Kind, NOTE_CHARS, claimed};
 pub use hits::{Hit, hits, in_file};
-pub use item::Item;
+pub use item::{Item, SYMBOL_MARK};
 pub use marks::Marks;
 pub use overlap::{Overlap, Symbols, overlap};
 pub use presence::{Mark, MarkGuard, alive, parent};

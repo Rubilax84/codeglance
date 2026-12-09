@@ -117,13 +117,13 @@ pub(crate) fn records(out: &[u8]) -> impl Iterator<Item = &str> {
         .filter_map(|record| std::str::from_utf8(record).ok())
 }
 
-/// Git in `dir`, run neutral (`neutral_git`).
-pub(crate) fn command(dir: &Path) -> Command {
+/// Git in `dir`, run neutral (`neutral_git`); `Err` when it cannot be.
+pub(crate) fn command(dir: &Path) -> Result<Command> {
     super::neutral_git::command(OsStr::new(GIT), dir)
 }
 
 pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    output(command(dir), args, GIT_LIMIT)
+    output(command(dir)?, args, GIT_LIMIT)
 }
 
 fn output(mut git: Command, args: &[&str], limit: Duration) -> Result<Vec<u8>> {
@@ -157,13 +157,13 @@ mod tests {
     fn a_git_that_never_ends_is_stopped_at_the_limit() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
-        let init = output(command(&root), &["init", "-q"], GIT_LIMIT);
+        let init = output(command(&root).unwrap(), &["init", "-q"], GIT_LIMIT);
         assert!(init.is_ok(), "{init:?}");
         fifo(&root, ".gitignore");
         let status = within_bound(move || {
             let long = format!("codeglance.unused={}", "p".repeat(10_000));
             output(
-                command(&root),
+                command(&root).unwrap(),
                 &["-c", &long, "status", "--porcelain"],
                 Duration::from_millis(500),
             )
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn a_failing_git_repeats_a_long_argument_cut_short() {
         let dir = tempfile::tempdir().unwrap();
-        let init = output(command(dir.path()), &["init", "-q"], GIT_LIMIT);
+        let init = output(command(dir.path()).unwrap(), &["init", "-q"], GIT_LIMIT);
         assert!(init.is_ok(), "{init:?}");
         let long = format!("x\n{}", "y".repeat(10_000));
         let error = run(dir.path(), &["cat-file", "-t", &long])
@@ -210,14 +210,18 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let init = output(command(root), &["init", "-q"], GIT_LIMIT);
+        let init = output(command(root).unwrap(), &["init", "-q"], GIT_LIMIT);
         assert!(init.is_ok(), "{init:?}");
         std::fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
         std::fs::write(root.join("run.sh"), "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(root.join("run.sh"), std::fs::Permissions::from_mode(0o755))
             .unwrap();
         std::os::unix::fs::symlink("a.rs", root.join("link")).unwrap();
-        let add = output(command(root), &["add", "a.rs", "run.sh", "link"], GIT_LIMIT);
+        let add = output(
+            command(root).unwrap(),
+            &["add", "a.rs", "run.sh", "link"],
+            GIT_LIMIT,
+        );
         assert!(add.is_ok(), "{add:?}");
         let regular: Vec<(String, bool)> = index_entries(root)
             .unwrap()
@@ -226,6 +230,20 @@ mod tests {
             .collect();
         let expected = [("a.rs", true), ("link", false), ("run.sh", true)];
         assert_eq!(regular, expected.map(|(path, is)| (path.to_owned(), is)));
+    }
+
+    /// Git is not run where its configuration cannot be listed: the
+    /// filters it names would not be emptied.
+    #[test]
+    fn a_git_whose_configuration_cannot_be_listed_is_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let init = output(command(dir.path()).unwrap(), &["init", "-q"], GIT_LIMIT);
+        assert!(init.is_ok(), "{init:?}");
+        std::fs::write(dir.path().join(".git/config"), "[core\n").unwrap();
+        let error = run(dir.path(), &["status"])
+            .expect_err("refused")
+            .to_string();
+        assert!(error.contains("so git is not run"), "{error}");
     }
 
     #[test]

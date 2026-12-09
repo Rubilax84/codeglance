@@ -28,6 +28,19 @@ const TEST_INFIXES: &[&str] = &[
     ".story.",
     ".cy.",
 ];
+/// Whole file names that mark a test, by the convention of a language
+/// whose tests sit beside the code: a prefix and a suffix around the name
+/// of what is tested (`orders_test.go`, `test_orders.py`,
+/// `OrdersTest.java`, `OrdersTests.cs`).
+const TEST_NAMES: &[(&str, &str)] = &[
+    ("", "_test.go"),
+    ("test_", ".py"),
+    ("", "_test.py"),
+    ("", "Test.java"),
+    ("", "Tests.java"),
+    ("", "Test.cs"),
+    ("", "Tests.cs"),
+];
 /// Directories whose files only test (`__tests__/`, `e2e/`, `fixtures/`).
 const TEST_DIRS: &[&str] = &[
     "__tests__",
@@ -54,5 +67,8 @@ pub fn demotion(test: bool, span: &Span) -> f32 {
 pub fn is_test(path: &str) -> bool {
     let (dirs, file) = path.rsplit_once('/').unwrap_or(("", path));
     TEST_INFIXES.iter().any(|infix| file.contains(infix))
+        || TEST_NAMES
+            .iter()
+            .any(|(prefix, suffix)| file.starts_with(prefix) && file.ends_with(suffix))
         || dirs.split('/').any(|dir| TEST_DIRS.contains(&dir))
 }

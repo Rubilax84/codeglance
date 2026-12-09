@@ -50,7 +50,7 @@ impl Tools {
 
     /// The tools for `root` with the cache on disk and every language.
     pub fn standard(root: &Root) -> Tools {
-        let cache = Remembered::new(Box::new(FileCache::new(root.dir())));
+        let cache = Remembered::new(Box::new(FileCache::new(&root.cache())));
         let outlines = Outlines::new(Box::new(cache), Outliners::standard());
         Tools::new(root.source(), outlines)
     }

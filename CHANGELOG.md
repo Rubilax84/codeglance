@@ -2,17 +2,58 @@
 
 ## Unreleased
 
-- **A committed cache is told by the disk, not by its spelling.** A clone
-  committing `.Agent-Cache/codeglance/...` on a disk that ignores case
-  filled the cache folder with outlines it chose, and they were served and
-  written beside. Whether git tracks anything in the cache folder is now
-  decided by comparing the entries the disk holds (device and inode) of
-  every top-level folder with tracked paths against `.agent-cache`'s, once
-  a scan. The word counts and the vectors of such a cache are no longer
-  read or written either; before, only the outlines and the regions
-  stopped. An outline read back from the cache is taken only when its
-  symbols' lines lie inside the file and in order and its names hold no
-  control character.
+- **The cache moved out of the repository.** Outlines, vectors, word
+  counts and regions are kept in `~/.cache/codeglance/repos/<key>/`, one
+  folder per repository (0700, entries 0600), keyed by a hash of its
+  canonical path. Nothing is written into a repository any more, and
+  nothing it holds is read as the cache: a clone committing
+  `.agent-cache` as a folder under any spelling, a symlink or a submodule
+  filled the cache with outlines it chose, and a submodule there got past
+  every check. The `.agent-cache` folder older releases wrote is ignored
+  and left alone; delete it when you like. A repository's folder unused
+  for 30 days is removed when the server starts. An outline read back is
+  taken only when its symbols' lines lie inside the file and in order and
+  its names hold no control character.
+- **A cache entry is written only for content that hashes to its id.**
+  A repository whose index named a file by another blob's id (a crafted
+  index, or a stat it told git to trust) had its file outlined and kept
+  under that id, where a sibling in the same folder of repositories read
+  it as its own. Outlines, regions, vectors and word counts are now kept
+  only when the bytes read hash to the id they are kept under.
+- **Every filter driver is emptied, whatever its name.** git is run with
+  each filter driver its configuration names switched off, read from all
+  the keys as bytes, so a driver named with the empty string or with a
+  byte that is no UTF-8 no longer runs. When the configuration cannot be
+  listed (a failure, or past 4 s), git is not run at all instead of run
+  without the list.
+- **Go, Python, Java and C# tests are told from code.** `*_test.go`,
+  `test_*.py`, `*_test.py`, `*Test(s).java` and `*Test(s).cs` rank below
+  the code they exercise and are left out of `similar` and of the files
+  `review` maps, like `*.spec.ts` already were.
+- **A review no longer says a renamed import is used nowhere.** A
+  definition brought in as `from shop import helper as h` or `import {
+  total as sum }` was listed as used nowhere else; the review now lists
+  each import that renames it (`used imported as  h in app/use.py:1`) and
+  says `none by its own name`.
+- **An answer is capped in bytes, not only in lines.** Each line of
+  every answer, over MCP and on the command line, is cut at 400
+  characters with `… N more`, and the whole answer at 64 KiB on a line's
+  end: 400 lines of a minified file were megabytes.
+- **A command's paths are relative to where it runs.** `codeglance file
+  a.ts` in `sub/` read the root's `a.ts`; a path on the command line is
+  now relative to the current directory, still refused past the root. A
+  target or a claim that names nothing there is taken as given (a
+  project's name), and the MCP tools keep paths relative to the root.
+- **`repo` stays inside the served folder.** The MCP tools' `repo`
+  answered about any repository on the machine; it now takes only one at
+  or under the folder the server serves (one of a folder of
+  repositories, or one nested in the served repository), judged on the
+  real path of the repository that holds what it names, and refuses any
+  other with a message naming the served folder.
+- **Downloads are bounded and ignore `.curlrc`.** `curl` is run with
+  `-q`, so a `.curlrc` cannot add options to the model's or a grammar's
+  download, and with `--max-filesize` and `--max-time`: a grammar at most
+  64 MiB in 5 minutes, the model 512 MiB in an hour.
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.

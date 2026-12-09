@@ -940,21 +940,29 @@ fn a_client_that_names_nothing_sits_as_an_agent_at_its_listing() {
     nameless.finish();
 }
 
-/// `repo` lets one server answer about another local repository: the
-/// answer names it, a bad path is a tool error, and without `repo` the
-/// served repository answers as before. The board's tools and review_diff
-/// do not take it.
+/// `repo` lets one server answer about a repository under the one it
+/// serves: the answer names it, a bad path or a repository elsewhere is a
+/// tool error, and without `repo` the served repository answers as
+/// before. The board's tools and review_diff do not take it.
 #[test]
 fn repo_makes_the_tools_answer_about_another_repository() {
     let served = TempRepo::new();
     served
         .write("src/served.ts", "export function inServed() {}\n")
+        .write(".gitignore", "/other/\n")
         .commit();
-    let other = TempRepo::new();
-    other
-        .write("lib/other.ts", "export function inOther() {}\n")
+    let _gone = support::CacheGone::of(served.root());
+    let other = served.root().join("other");
+    std::fs::create_dir_all(other.join("lib")).unwrap();
+    std::fs::write(other.join("lib/other.ts"), "export function inOther() {}\n").unwrap();
+    support::git_in(&other, &["init", "-q", "-b", "main"]);
+    support::git_in(&other, &["add", "-A"]);
+    support::git_in(&other, &["commit", "-q", "--no-verify", "-m", "fixture"]);
+    let elsewhere = TempRepo::new();
+    elsewhere
+        .write("lib/secret.ts", "export function secret() {}\n")
         .commit();
-    let other_path = other.root().to_str().unwrap();
+    let other_path = other.to_str().unwrap();
     let mut client = Client::start(&served);
     let instructions = client.initialize();
     assert!(instructions.contains("`repo`"), "{instructions}");
@@ -1001,5 +1009,44 @@ fn repo_makes_the_tools_answer_about_another_repository() {
         json!({"name": "inOther", "repo": "relative/path"}),
     );
     assert!(failed && text.contains("absolute"), "{text}");
+    let (failed, text) = client.call(
+        8,
+        "find_symbol",
+        json!({"name": "secret", "repo": elsewhere.root().to_str().unwrap()}),
+    );
+    assert!(failed && text.contains("is outside"), "{text}");
+    assert!(!text.contains("lib/secret.ts"), "{text}");
+    client.finish();
+}
+
+/// A minified line is cut where the answer leaves, over MCP as on the
+/// command line, and says how much it left.
+#[test]
+fn a_long_line_is_cut_in_the_reply_and_in_the_command_s_output() {
+    use codeglance::fit::MAX_LINE_CHARS;
+    let repo = TempRepo::new();
+    let line = format!(
+        "export function wide() {{ return '{}'; }}",
+        "w".repeat(3000)
+    );
+    repo.write("wide.ts", &format!("{line}\n")).commit();
+    let left = line.chars().count() + 2 - MAX_LINE_CHARS;
+    let printed = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["read", "wide"])
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&printed.stdout);
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let (failed, text) = client.call(2, "read_symbol", json!({"name": "wide"}));
+    assert!(!failed, "{text}");
+    let body = text.lines().nth(1).unwrap();
+    assert!(body.ends_with(&format!(" … {left} more")), "{body}");
+    assert_eq!(
+        body.chars().count(),
+        MAX_LINE_CHARS + format!(" … {left} more").chars().count()
+    );
+    assert_eq!(text, printed.trim_end());
     client.finish();
 }

@@ -38,3 +38,16 @@ fn outside_every_repository_what_is_no_file_is_still_refused() {
         );
     }
 }
+
+/// The outline of a file alone is fitted like every other answer.
+#[test]
+fn outside_every_repository_a_long_line_of_the_outline_is_cut() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let dir = nowhere.path().canonicalize().unwrap();
+    let name = "n".repeat(codeglance::fit::MAX_LINE_CHARS);
+    std::fs::write(dir.join("a.rs"), format!("fn {name}() {{}}\n")).unwrap();
+    let ran = codeglance(&dir, &["file", "a.rs"]);
+    let printed = String::from_utf8_lossy(&ran.stdout);
+    let first = printed.lines().next().unwrap();
+    assert!(first.ends_with(" … 14 more"), "{first}");
+}

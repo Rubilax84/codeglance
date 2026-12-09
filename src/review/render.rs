@@ -3,7 +3,7 @@
 //! tested, each file of those once with its lines.
 
 use super::limits::breaches;
-use super::{Place, Row, Shape, Uses};
+use super::{Place, Renamed, Row, Shape, Uses};
 use std::collections::BTreeMap;
 
 /// At most this many definitions are listed: a change past it is better
@@ -21,6 +21,10 @@ Second implementations: codeglance similar --diff";
 /// What a list says when only names were found.
 const NONE_CONFIRMED: &str = "none through an import";
 const BY_NAME: &str = "by name";
+/// What a list says when an import renames the definition: its uses go by
+/// the new name, so none is not nowhere.
+const NONE_BY_ITS_NAME: &str = "none by its own name";
+const RENAMED: &str = "imported as";
 
 pub fn review(rows: &[Row], shapes: &[Shape], reference: &str) -> String {
     if rows.is_empty() {
@@ -130,8 +134,13 @@ fn parts(shape: &Shape) -> String {
 }
 
 /// The uses, then the places that only spell the name under a label of
-/// their own; `none` when there is neither.
+/// their own, then the imports that rename it; `none` when there is none
+/// of them.
 fn uses(label: &str, uses: &Uses, none: &str) -> Vec<String> {
+    let none = match uses.renamed.is_empty() {
+        true => none,
+        false => NONE_BY_ITS_NAME,
+    };
     let mut lines = vec![match uses.by_name.is_empty() {
         true => places(label, &uses.confirmed, none),
         false => places(label, &uses.confirmed, NONE_CONFIRMED),
@@ -140,7 +149,27 @@ fn uses(label: &str, uses: &Uses, none: &str) -> Vec<String> {
         let label = format!("{} {BY_NAME}", label.trim_end());
         lines.push(places(&label, &uses.by_name, none));
     }
+    if !uses.renamed.is_empty() {
+        lines.push(renamed(label, &uses.renamed));
+    }
     lines
+}
+
+/// `used imported as  h in a.py:1, sum in b.ts:3`, at most `FILES_SHOWN`.
+fn renamed(label: &str, renamed: &[Renamed]) -> String {
+    let mut shown: Vec<String> = renamed
+        .iter()
+        .take(FILES_SHOWN)
+        .map(|r| format!("{} in {}:{}", r.alias, r.place.path, r.place.line))
+        .collect();
+    if renamed.len() > FILES_SHOWN {
+        shown.push(format!("… {} more", renamed.len() - FILES_SHOWN));
+    }
+    format!(
+        "{INDENT}{INDENT}{} {RENAMED}  {}",
+        label.trim_end(),
+        shown.join(", ")
+    )
 }
 
 /// `used  3 in 2 files: a.ts:4 Cart.add, 9; b.ts:2`, or what none means.

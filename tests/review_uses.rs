@@ -364,3 +364,77 @@ fn a_language_no_grammar_reads_is_matched_line_by_line_as_names_only() {
     );
     assert!(rows[0].used.confirmed.is_empty());
 }
+
+/// An import that renames the definition is followed no further: the file
+/// uses the new name, so the review says where it was renamed and never
+/// that the definition is used nowhere else.
+#[test]
+fn an_import_that_renames_the_definition_is_named_and_never_nowhere_else() {
+    let repo = changed(
+        &[
+            ("shop/helper.py", "def helper():\n    return 1\n"),
+            ("app/use.py", "from shop.helper import helper as h\n\nh()\n"),
+            (
+                "lib/total.ts",
+                "export function total() {\n  return 1;\n}\n",
+            ),
+            (
+                "web/cart.ts",
+                "import { total as sum } from '../lib/total';\nsum();\n",
+            ),
+            (
+                "web/cart.spec.ts",
+                "import { total as t } from '../lib/total';\nt();\n",
+            ),
+            ("lib/plain.ts", "export function plain() {}\n"),
+            ("web/plain.ts", "import { plain } from '../lib/plain';\n"),
+        ],
+        "shop/helper.py",
+        "def helper():\n    return 2\n",
+    );
+    repo.write(
+        "lib/total.ts",
+        "export function total() {\n  return 2;\n}\n",
+    )
+    .write("lib/plain.ts", "export function plain() { return 1; }\n");
+    let text = review_with(&repo, Outliners::code).review("HEAD").unwrap();
+    for expected in [
+        "  1-3  function  total\n    \
+           used   none by its own name\n    \
+           used imported as  sum in web/cart.ts:1\n    \
+           tests  none by its own name\n    \
+           tests imported as  t in web/cart.spec.ts:1\n",
+        "  1-1  function  plain\n    \
+           used   nowhere else\n    \
+           tests  none names it\n",
+        "  1-2  function  helper\n    \
+           used   none by its own name\n    \
+           used imported as  h in app/use.py:1\n",
+    ] {
+        assert!(text.contains(expected), "{expected}\n---\n{text}");
+    }
+}
+
+/// A name renamed in a file that does not import the definition's module
+/// is another symbol's, and `as` outside an import is a cast.
+#[test]
+fn a_rename_of_another_module_s_name_or_a_cast_is_not_a_rename() {
+    let repo = changed(
+        &[
+            ("lib/total.ts", "export function total() {}\n"),
+            (
+                "web/cart.ts",
+                "import { total as sum } from './other';\nsum();\n",
+            ),
+            (
+                "web/cast.ts",
+                "import { total } from '../lib/total';\nconst f = total as unknown;\n",
+            ),
+        ],
+        "lib/total.ts",
+        "export function total() { return 1; }\n",
+    );
+    let text = review_with(&repo, Outliners::code).review("HEAD").unwrap();
+    assert!(text.contains("    used   1: web/cast.ts:2 f\n"), "{text}");
+    assert!(!text.contains("imported as"), "{text}");
+}

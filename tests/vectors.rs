@@ -1,6 +1,6 @@
 mod support;
 
-use codeglance::cache::{CACHE_DIR, PRUNE_AGE, PRUNE_DAYS, TOOL_DIR};
+use codeglance::cache::{PRUNE_AGE, PRUNE_DAYS};
 use codeglance::chunk::Span;
 use codeglance::vectors::{DiskVectors, FileVectors, MemoryVectors, VectorCache};
 use std::fs::{self, File};
@@ -46,10 +46,7 @@ fn huge_dims() -> Vec<u8> {
 }
 
 fn entry(repo: &TempRepo, sha: &str, space: &str) -> PathBuf {
-    repo.root()
-        .join(CACHE_DIR)
-        .join(TOOL_DIR)
-        .join("vectors-v1")
+    repo.cache_folder("vectors-v1")
         .join(&sha[..2])
         .join(format!("{sha}.{space}.vec"))
 }
@@ -57,7 +54,7 @@ fn entry(repo: &TempRepo, sha: &str, space: &str) -> PathBuf {
 #[test]
 fn vectors_on_disk_are_found_by_blob_and_space_only() {
     let repo = TempRepo::new();
-    let cache = DiskVectors::new(repo.root());
+    let cache = DiskVectors::new(&repo.cache());
     assert_eq!(cache.get(SPACE, SHA), None);
     cache.put(SPACE, SHA, &vectors());
     assert!(entry(&repo, SHA, SPACE).is_file());
@@ -72,14 +69,17 @@ fn vectors_on_disk_are_found_by_blob_and_space_only() {
         None,
         "another space misses"
     );
-    let ignore = repo.root().join(CACHE_DIR).join(".gitignore");
-    assert_eq!(fs::read_to_string(ignore).unwrap(), "*\n");
+    assert!(
+        !entry(&repo, SHA, SPACE).starts_with(repo.root()),
+        "outside it"
+    );
+    assert_eq!(repo.git(&["status", "--porcelain", "--ignored"]), "");
 }
 
 #[test]
 fn a_corrupt_entry_is_a_miss_and_is_written_again() {
     let repo = TempRepo::new();
-    let cache = DiskVectors::new(repo.root());
+    let cache = DiskVectors::new(&repo.cache());
     cache.put(SPACE, SHA, &vectors());
     let path = entry(&repo, SHA, SPACE);
     let good = fs::read(&path).unwrap();
@@ -105,11 +105,14 @@ fn a_corrupt_entry_is_a_miss_and_is_written_again() {
 #[test]
 fn a_key_that_could_name_another_path_is_never_written() {
     let repo = TempRepo::new();
-    let cache = DiskVectors::new(repo.root());
+    let cache = DiskVectors::new(&repo.cache());
     cache.put("../escape", SHA, &vectors());
     cache.put(SPACE, "../../etc/passwd", &vectors());
     cache.put("", SHA, &vectors());
-    assert!(!repo.root().join(CACHE_DIR).exists(), "nothing was written");
+    assert!(
+        !repo.cache().path().unwrap().exists(),
+        "nothing was written"
+    );
     assert_eq!(cache.get("../escape", SHA), None);
 }
 
@@ -142,7 +145,7 @@ fn memory_vectors_hit_and_miss_like_the_disk() {
 #[test]
 fn old_vectors_are_pruned_and_fresh_ones_kept() {
     let repo = TempRepo::new();
-    let cache = DiskVectors::new(repo.root());
+    let cache = DiskVectors::new(&repo.cache());
     cache.put(SPACE, SHA, &vectors());
     cache.put(SPACE, OTHER_SHA, &vectors());
     let old = SystemTime::now() - PRUNE_AGE - Duration::from_secs(60);
@@ -162,7 +165,7 @@ fn old_vectors_are_pruned_and_fresh_ones_kept() {
 #[test]
 fn vectors_that_are_read_are_kept_by_the_prune() {
     let repo = TempRepo::new();
-    let cache = DiskVectors::new(repo.root());
+    let cache = DiskVectors::new(&repo.cache());
     cache.put(SPACE, SHA, &vectors());
     cache.put(SPACE, OTHER_SHA, &vectors());
     let age = |sha: &str| {

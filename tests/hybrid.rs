@@ -144,6 +144,13 @@ fn tests_fixtures_and_stories_are_told_from_code() {
         "apps/shop.e2e.ts",
         "src/split-fixtures.spec-helper.ts",
         "src/db.test-utils.ts",
+        "pkg/orders/orders_test.go",
+        "app/test_orders.py",
+        "app/orders_test.py",
+        "src/main/java/shop/OrdersTest.java",
+        "src/main/java/shop/OrdersTests.java",
+        "Shop/OrdersTest.cs",
+        "Shop/OrdersTests.cs",
     ] {
         assert!(is_test(path), "{path}");
     }
@@ -154,6 +161,15 @@ fn tests_fixtures_and_stories_are_told_from_code() {
         "src/spec.ts",
         "contest/rules.ts",
         "src/inspect-specs.ts",
+        "pkg/orders/orders.go",
+        "pkg/orders/latest.go",
+        "app/latest.py",
+        "app/contest.py",
+        "app/testimony_view.go",
+        "src/main/java/shop/Contest.java",
+        "src/main/java/shop/Latest.java",
+        "Shop/Contests.cs",
+        "Shop/Tests.py.bak",
     ] {
         assert!(!is_test(path), "{path}");
     }

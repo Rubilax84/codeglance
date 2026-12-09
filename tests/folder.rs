@@ -7,20 +7,25 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
-use support::{counting_outlines, git_in};
+use support::{CacheGone, counting_outlines, git_in};
 use tempfile::TempDir;
 
 /// A folder that is no repository, holding the ones the test makes.
 struct TempFolder {
-    _dir: TempDir,
     root: PathBuf,
+    _gone: CacheGone,
+    _dir: TempDir,
 }
 
 impl TempFolder {
     fn new() -> TempFolder {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        TempFolder { _dir: dir, root }
+        TempFolder {
+            _gone: CacheGone::of(&root),
+            root,
+            _dir: dir,
+        }
     }
 
     fn path(&self, path: &str) -> PathBuf {

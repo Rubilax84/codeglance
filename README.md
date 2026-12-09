@@ -407,16 +407,25 @@ Every tool is also a CLI command that prints the same text:
 [Usage stats](#usage-stats); `codeglance board`, `note`, `claim` and
 `release`, see [A board for every agent](#a-board-for-every-agent);
 `codeglance model`, see [Semantic search](#semantic-search)), with
-`--repo <dir>` to look at another repository.
+`--repo <dir>` to look at another repository. A path a command is given is
+relative to the current directory, as in a shell (`codeglance file a.ts`
+in `sub/` reads `sub/a.ts`), and still goes through the guard: one that
+leaves the repository is refused. A `--in` target, a `map` target or a
+claim that names nothing in the current directory is taken as given (a
+project's name, an alias, a path from the root). Run from outside the
+repository (with `--repo`), paths are relative to its root. The MCP
+tools take paths relative to the root.
 
 Over MCP, `list_projects`, `map_project`, `map_file`, `find_symbol`,
 `read_symbol` and `search_code` also take an optional `repo`: the absolute
-path of another local repository (or of a folder of them), so one server
-answers about any repository on the machine instead of the agent falling
-back to grep. A relative path, one with `..`, and one that is no repository
-are refused with a message. The answer's first line is `repo: <path>`, so
+path of a repository at or under the folder the server serves (one of a
+folder of repositories, or one nested in the served repository), so the
+agent asks about it alone instead of falling back to grep. A relative
+path, one with `..`, one that is no repository and one outside the served
+folder (a symlink there that leads out included) are refused with a
+message. The answer's first line is `repo: <path>`, so
 it is never taken for the served repository's; paths stay relative to that
-repository, whose caches are kept in its own `.agent-cache`. Up to four
+repository, whose caches are kept like the served one's (*The cache*). Up to four
 other repositories are kept ready, the least recently used dropped first;
 `search_code` reuses the model the server already loaded. The board's
 tools and `review_diff` stay on the served repository.
@@ -559,6 +568,8 @@ an install may ship them read-only in `<bin>/../share/codeglance/grammars`.
 Hooks and the MCP server never download anything. The security model:
 
 - The binary pins each library's SHA-256 per platform (`grammars.json`, compiled in); an unknown library is never loaded.
+- `add` downloads with the system's `curl` over HTTPS only (redirects too), reading no `.curlrc`, at most 64 MiB and 5 minutes; the model's download is held to 512 MiB and an hour the same way.
+- Only `aarch64-apple-darwin` has a pinned sum in `grammars.json` so far; on any other platform `grammar list` says the grammar is not available there, and `add` refuses it.
 - `add` checks the sum (downloaded or `--from`) before it writes the file, whole, 0644.
 - Before loading, the file must be a regular file (no link), it and its folder owned by you or root and writable by nobody else, and hash to the pinned sum.
 - The grammar's ABI must be one this tree-sitter reads; a refusal is shown in place of the outline.
@@ -615,8 +626,9 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   question's words: identifiers split at case, `_`, `-` and digits,
   common English words dropped, plurals folded). The score shown is
   `cosine z + chunk BM25 / best + 2 x file BM25 / best`, less 1 for tests,
-  specs, stories, fixtures and mocks, so they come after the code they
-  exercise, and less 2 for a chunk of three lines or fewer (a constant, a
+  specs, stories, fixtures and mocks (`*.spec.*`, `*_test.go`,
+  `test_*.py`, `*_test.py`, `*Test.java`, `*Tests.cs`, a `tests/` folder
+  and the like), so they come after the code they exercise, and less 2 for a chunk of three lines or fewer (a constant, a
   type, a one-line constructor: mostly names, close to many questions and
   the answer to few). On 36 plain-language questions about a TypeScript
   monorepo this put the right symbol first 53% of the time (cosine alone:
@@ -631,7 +643,7 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   than on what sorts first; then it ends with `N files not indexed yet:
   run codeglance index`.
 - **The vectors** are kept like the outlines, by blob id and model, in
-  `.agent-cache/codeglance/vectors-v1/` as f16, and the word counts of
+  the repository's cache folder under `vectors-v1/` as f16, and the word counts of
   every chunk in `terms-v1/` (counted without the model, so never left
   for later); both are ranked by brute force (no approximate index). The
   compiled model is kept beside the `.mlpackage` as `.mlmodelc`. The
@@ -715,7 +727,11 @@ one. A method needs its type (`Type::m`, `Type.m`, `Self::m` in its
 is not a use of `Session::new`. Uses in the defining file or a file that
 imports it are listed as `used`; the rest, which may be another symbol of
 the name or a use the import rules cannot follow, after them as `used by
-name`. A language without a grammar is matched by name, as before. A Rust
+name`. An import that renames it (`from shop import helper as h`,
+`import { total as sum }`, `use shop::total as sum`) is not followed: it is
+listed as `used imported as  h in app/use.py:1`, and the definition is
+then `none by its own name`, never `nowhere else`. A language without a
+grammar is matched by name, as before. A Rust
 `#[test]`, or a module under `#[cfg(test)]`, is a test where it stands, and
 is not reviewed itself. It reads every file of code
 once, about a second for 7,000 files and 37 MB, and needs no model; for a
@@ -1019,9 +1035,11 @@ the rest cost a stat each.
 ## The cache
 
 An outline is kept under the git blob id of the content it was read from,
-in `.agent-cache/codeglance/v5/<sha[0..2]>/<sha>.json` at the repository
-root. A changed file has a different blob id, so an entry is never stale
-and there is nothing to invalidate.
+in `~/.cache/codeglance/repos/<key>/v5/<sha[0..2]>/<sha>.json`, where
+`<key>` is the first 16 hex of the sha1 of the repository's canonical path
+(a folder of repositories has one for the folder). A changed file has a
+different blob id, so an entry is never stale and there is nothing to
+invalidate.
 
 - A file git has unchanged in its index is looked up by the id git already
   holds, without being read.
@@ -1029,21 +1047,25 @@ and there is nothing to invalidate.
   parsed.
 - Every call asks git again (`git ls-files -s`, `git status`), so an edit
   made a second ago is seen.
-- `.agent-cache/.gitignore` (`*`) is written when it is missing, so the
-  cache is never committed. Entries neither written nor read for 30 days
-  are removed when the server starts; a read keeps an entry, with at most
-  one write a day. A corrupt entry is a miss and is written again, and so
-  is one the outliners could not have made: a symbol's lines outside the
-  file or out of order, or a name with a control character in it.
+- The cache is the user's, never the repository's: nothing is written
+  into the repository, and nothing it holds is read as the cache. A
+  `.agent-cache` folder older releases wrote there (or one a repository
+  commits, as a folder, symlink or submodule) is ignored and left in
+  place; delete it when you like. Each repository's folder is 0700 and
+  its entries 0600, with a `root` file naming the repository.
+- An entry is written only under the blob id of the bytes it was made
+  from: an index that names a file by another blob's id (a crafted index,
+  a stat git was told to trust) outlines what is on disk and keeps
+  nothing, so no repository - a sibling in a folder of them, or another
+  file of its own - is ever served an entry made from other content.
+- Entries neither written nor read for 30 days are removed when the
+  server starts, and so is the folder of a repository unused that long; a
+  read keeps an entry, with at most one write a day. A corrupt entry is a
+  miss and is written again, and so is one the outliners could not have
+  made: a symbol's lines outside the file or out of order, or a name with
+  a control character in it.
 - An outline outlives a release: it is made again only when the outliners
   read the same source differently.
-- A cache the repository commits - any file or symlink git tracks under
-  `.agent-cache`, or under any spelling the disk takes for it (a disk that
-  ignores case takes `.Agent-Cache` for it) - is neither read nor written,
-  for outlines, vectors and word counts alike, and a symlink anywhere on
-  the way to an entry (`.agent-cache`, `codeglance`, `v5`, a shard, the
-  entry) leaves the cache alone: nothing is read, written or pruned
-  through it.
 
 There are no background threads, no file watcher and no network calls.
 
@@ -1054,7 +1076,8 @@ so every path goes through one guard:
 
 - Only files git tracks, or untracked files git does not ignore, are ever
   read. `.env`, build output and anything else in `.gitignore` are refused.
-- A path is resolved against the repository root and refused if it leaves
+- A path is resolved against the repository root (on the command line,
+  against the current directory inside it) and refused if it leaves
   it (`../`, an absolute path elsewhere, `~/.ssh/...`). Symlinks are never
   followed. In a folder of repositories only the directories right under
   it with a `.git` of their own are read; hidden ones, symlinks and loose
@@ -1078,8 +1101,8 @@ so every path goes through one guard:
   cut at 200 characters.
 - An outline goes 32 symbols deep, and a syntax tree is read 1024 nodes
   deep: a file nested deeper is read down to there, never past the stack.
-- It writes only inside `.agent-cache/codeglance` (and the one
-  `.agent-cache/.gitignore`), the compiled model beside the model, and
+- It writes nothing into a repository: only its caches under
+  `~/.cache/codeglance/repos/` (*The cache*), the compiled model beside the model, and
   the grammars `codeglance grammar add` installs. The only code it loads
   is a grammar library whose SHA-256 the binary pins (*More languages*).
 - `stats` and the hook read a transcript only if it is a `.jsonl` file
@@ -1118,6 +1141,10 @@ so every path goes through one guard:
   entries of the last 14 days, the newest half of that size. The hook keeps
   `board-seen`, `board-self`, `board-told` and `board-place` (the
   session's directory and its repository) in the session's folder.
+- Over MCP, `repo` reaches only repositories at or under the folder the
+  server serves, judged on the real path of the repository that holds what
+  it names: a prompt-injected model cannot point the tools at another
+  repository of the user's.
 - It talks only over stdio.
 
 ## Limits
@@ -1125,6 +1152,10 @@ so every path goes through one guard:
 - An answer is at most 400 lines, then `… N more (narrow the path)`;
   `find_symbol` lists at most 50 definitions, `read_symbol` shows 3 of 120
   lines each, `review` 100 definitions and 5 files of uses for each.
+- Every answer, over MCP and on the command line, has each line cut at
+  400 characters (`… N more`) and the whole cut at 64 KiB on a line's end
+  (`… N more lines past 65536 bytes`), so a minified file or a generated
+  name cannot flood a context.
 - `review` sees what a change adds or rewrites, not what it removes: the
   callers of a deleted function are for the build to find.
 - `review` measures a type's `impl` blocks at the top of a file, not
