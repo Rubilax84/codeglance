@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Line numbers right after an edit are pinned by a test.** An agent
+  reported stale lines after an edit. `tests/fresh_lines.rs` edits a file
+  and calls find_symbol and map_file at once: lines added, an edit that
+  keeps the size and the modification time, uncommitted and over a
+  committed file. Each answers with the lines the file has now, since a
+  changed file's outline is keyed by the hash of its bytes read at that
+  call. No code changed.
 - **`map_file` and `codeglance file` say what a type holds.** A SOLID
   check reads a type whole, and the outline gave it the lines but not the
   size. The line of a class, a struct or an `impl` now ends with its
