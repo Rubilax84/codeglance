@@ -1260,13 +1260,16 @@ whether its cache can be written and is filled yet, whether the semantic
 search model and tokenizer are where `search` looks (`--model`,
 `CODEGLANCE_MODEL`, then `~/.cache/codeglance/coreml`; off macOS search_code
 is not offered), whether Claude Code (`~/.claude.json`, or inside
-`CLAUDE_CONFIG_DIR`), Codex (`config.toml` in `CODEX_HOME` or `~/.codex`)
+`CLAUDE_CONFIG_DIR`: this repository's local scope first, then its
+`.mcp.json`, then the user scope, as Claude Code goes by them), Codex (`config.toml` in `CODEX_HOME` or `~/.codex`)
 and Antigravity (`~/.gemini/config/mcp_config.json`) have a `codeglance`
 server whose program is there and executable (`!` when it is another
 codeglance than the one running `doctor`, compared by path, never run),
 whether their hook files run `codeglance hook`, and this binary's version. Each line is `✓`, `!` (works,
-something is missing) or `✗` (broken), with what to do under it. It reads
-only: no indexing, no model loaded, no network, and of an agent's
+something is missing) or `✗` (broken), with what to do under it. A command run
+through another program is `!` and not checked. It reads only regular
+files of at most 32 MB, so a link a repository holds to a device or a FIFO
+is refused, not read: no indexing, no model loaded, no network, and of an agent's
 configuration only the `codeglance` entry, so no other server or
 environment value is shown. Exit status 1 when a check is `✗`.
 
