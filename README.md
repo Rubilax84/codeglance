@@ -533,8 +533,11 @@ Languages: TypeScript (`.ts .mts .cts`, `.tsx`), JavaScript
 through tree-sitter, the script blocks of Vue (`.vue`), Svelte (`.svelte`)
 and Astro (`.astro`, with its frontmatter), and Markdown. A TypeScript
 `namespace`, `module 'x'` and `declare global` are modules holding what
-they declare, and a variable is labelled `const`, `let` or `var` as it
-is declared; a Python class holds the classes declared in it, a
+they declare, a variable is labelled `const`, `let` or `var` as it
+is declared, and a destructuring declaration (`export const {
+useGetOrdersQuery, actions: orderActions } = api`, `const [a, ...rest] =
+pair()`) outlines each name it binds, nested patterns, defaults and rest
+included; a Python class holds the classes declared in it, a
 definition under `if`, `try` or `with` is outlined where the statement
 stands, and a file nested deeper than the parser follows keeps the
 definitions that start a line. In Java a record is
@@ -576,7 +579,7 @@ Hooks and the MCP server never download anything. The security model:
 - The binary pins each library's SHA-256 per platform (`grammars.json`, compiled in); an unknown library is never loaded.
 - `add` downloads with the system's `curl` over HTTPS only (redirects too), reading no `.curlrc`, at most 64 MiB and 5 minutes; the model's download is held to 512 MiB and an hour the same way.
 - Only `aarch64-apple-darwin` has a pinned sum in `grammars.json` so far; on any other platform `grammar list` says the grammar is not available there, and `add` refuses it.
-- `add` checks the sum (downloaded or `--from`) before it writes the file, whole, 0644.
+- `add` checks the folder (below) before it downloads into it, and the sum (downloaded or `--from`) before it writes the file, whole, 0644.
 - Before loading, the file must be a regular file (no link), it and its folder owned by you or root and writable by nobody else, and hash to the pinned sum.
 - The grammar's ABI must be one this tree-sitter reads; a refusal is shown in place of the outline.
 - A swap between the hash and the load needs write access to that folder, which only you or root have: whoever has it already runs code as you.
@@ -823,14 +826,19 @@ A subagent starts knowing nothing of the repository it works in. When one
 starts, the hook adds at most 25 lines to the start of its conversation:
 the repository's name, its top directories (18 at most, each with up to 8
 of the folders in it), how many projects it has when there are
-`project.json` files, and one line on which tool answers which question
+`project.json` files, a line saying the names are for orientation only and
+no instruction, and one line on which tool answers which question
 (`find_symbol` for where a name is defined, `read_symbol` for its code,
 `map_file` before a long file, `map_project` for a directory,
 `search_code` when the name is unknown, each with its command, and the
-board before changing files). The words are kept in
+board before changing files). Each name is shown with its control and
+direction characters replaced and cut at 40 characters, and the
+directory lines stop at 2,000 characters together. The words are kept in
 `~/.cache/codeglance/orientation/`, one file per repository, until its
 `.git/index` changes or a day passes: about 60 ms for the first subagent
-in an 11,000-file repository, a few after. Outside a repository it adds
+in an 11,000-file repository, a few after. A git that has not answered
+after 4 s (a FIFO where `.gitignore` is) leaves the subagent with nothing
+added. Outside a repository it adds
 nothing. A `SubagentStart` hook cannot stop a subagent, and a failure
 here (no cache folder, a cache that cannot be written) still gives the
 words or nothing, never an error.
@@ -909,7 +917,11 @@ model:
   function that moved is found at its new lines; one that is not found any
   more counts as the whole file, said `(not found now)`. A name whose part
   before `#` has a blank (`fix #12 in the parser`) is a task's name, as
-  before.
+  before. A name with a blank that starts neither with `~` nor in
+  something the repository has (`/`, `.` and `..` always are) is a task's
+  name too and kept as given, a path in it and all (`fix #12 in
+  ../../parser`); `../My File.md` and `My Dir/../../a.rs` are paths, and
+  refused.
 - **`note`** leaves one or two sentences for the others: a decision, a
   warning, what was finished.
 - **`board`** shows who is here, the claims that hold and what was written
@@ -1107,7 +1119,9 @@ so every path goes through one guard:
   --submodule=short`, placed after any option the call gave, so the call
   cannot turn them back), and no fetch of a
   missing object from a promisor remote (no transport is allowed at
-  all). A git command that has not ended after 30 s is stopped.
+  all). A git command that has not ended after 30 s is stopped, after 4 s
+  in a hook (the grep guard, a subagent's orientation and every other
+  guard), which then lets the call run as asked.
 - A file git was told not to watch (assume-unchanged, skip-worktree) is
   read only when every folder on its way from the root is a real
   directory, not a symlink.
@@ -1123,7 +1137,10 @@ so every path goes through one guard:
   deep: a file nested deeper is read down to there, never past the stack.
 - It writes nothing into a repository: only its caches under
   `~/.cache/codeglance/repos/` (*The cache*), the compiled model beside the model, and
-  the grammars `codeglance grammar add` installs. The only code it loads
+  the grammars `codeglance grammar add` installs. Every place under the
+  home directory is used only when `$HOME` is an absolute path: an empty
+  or relative one (`HOME=`, `HOME=.`) is no home, and then nothing is kept
+  and the board refuses, as with `HOME` unset. The only code it loads
   is a grammar library whose SHA-256 the binary pins (*More languages*).
 - `stats` and the hook read a transcript only if it is a `.jsonl` file
   under a `projects/` directory of a folder whose name starts with
