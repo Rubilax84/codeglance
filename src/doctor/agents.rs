@@ -40,20 +40,23 @@ pub struct Places {
     pub codex_home: Option<OsString>,
 }
 
-/// One agent's file of MCP servers, and where codeglance's entry may be
-/// in it: each path of keys leads to a table of servers by name.
+/// One place an agent may register codeglance's server: a file, and the
+/// path of keys to a table of servers by name in it.
 #[derive(Debug, Clone)]
-pub struct ServersFile {
+pub struct ServersPlace {
+    pub scope: &'static str,
     pub path: PathBuf,
     pub format: Format,
-    pub tables: Vec<(String, Vec<String>)>,
+    pub keys: Vec<String>,
 }
 
 /// What one agent keeps where, and how a person sets each up.
 #[derive(Debug, Clone)]
 pub struct Agent {
     pub name: &'static str,
-    pub servers: Option<ServersFile>,
+    /// Where its server may be registered, the one the agent goes by
+    /// first; empty when none can be told.
+    pub servers: Vec<ServersPlace>,
     /// Its hook files, the global one first; empty when none can be told.
     pub hooks: Vec<PathBuf>,
     pub add_server: &'static str,
@@ -62,6 +65,9 @@ pub struct Agent {
 
 const USER_SCOPE: &str = "user scope";
 const LOCAL_SCOPE: &str = "local scope of this repository";
+const PROJECT_SCOPE: &str = "project scope";
+/// Claude Code's servers of one repository, committed in it.
+const CLAUDE_PROJECT_SERVERS: &str = ".mcp.json";
 const EVERY_FOLDER: &str = "every folder";
 
 impl Places {
@@ -74,22 +80,29 @@ impl Places {
     fn claude(&self, root: Option<&Path>) -> Agent {
         let config = config_dir_of(self.claude_config.clone(), self.home.clone());
         let usual = self.home.as_ref().map(|home| home.join(DEFAULT_CONFIG));
-        let servers = config.as_ref().map(|config| {
-            let account = match (&usual, &self.home) {
-                (Some(usual), Some(home)) if usual == config => home.join(CLAUDE_ACCOUNT),
-                _ => config.join(CLAUDE_ACCOUNT),
-            };
-            let mut tables = vec![(USER_SCOPE.to_owned(), vec![CLAUDE_SERVERS.to_owned()])];
-            if let Some(root) = root {
-                let keys = [CLAUDE_PROJECTS, &root.to_string_lossy(), CLAUDE_SERVERS];
-                tables.push((LOCAL_SCOPE.to_owned(), keys.map(str::to_owned).into()));
-            }
-            ServersFile {
-                path: account,
-                format: Format::Json,
-                tables,
-            }
+        let account = config.as_ref().map(|config| match (&usual, &self.home) {
+            (Some(usual), Some(home)) if usual == config => home.join(CLAUDE_ACCOUNT),
+            _ => config.join(CLAUDE_ACCOUNT),
         });
+        let json = |scope, path: &Path, keys: &[&str]| ServersPlace {
+            scope,
+            path: path.to_path_buf(),
+            format: Format::Json,
+            keys: keys.iter().map(|key| key.to_string()).collect(),
+        };
+        // Claude Code goes by the local scope, then the project's, then the user's.
+        let mut servers = Vec::new();
+        if let (Some(account), Some(root)) = (&account, root) {
+            let keys = [CLAUDE_PROJECTS, &root.to_string_lossy(), CLAUDE_SERVERS];
+            servers.push(json(LOCAL_SCOPE, account, &keys));
+        }
+        if let Some(root) = root {
+            let file = root.join(CLAUDE_PROJECT_SERVERS);
+            servers.push(json(PROJECT_SCOPE, &file, &[CLAUDE_SERVERS]));
+        }
+        if let Some(account) = &account {
+            servers.push(json(USER_SCOPE, account, &[CLAUDE_SERVERS]));
+        }
         let global = config.map(|config| config.join(CLAUDE_SETTINGS));
         let project = root.map(|root| root.join(DEFAULT_CONFIG).join(CLAUDE_SETTINGS));
         Agent {
@@ -106,11 +119,15 @@ impl Places {
         let home = named
             .map(PathBuf::from)
             .or_else(|| self.home.as_ref().map(|home| home.join(CODEX_DEFAULT)));
-        let servers = home.as_ref().map(|home| ServersFile {
-            path: home.join(CODEX_CONFIG),
-            format: Format::Toml,
-            tables: vec![(USER_SCOPE.to_owned(), vec![CODEX_SERVERS.to_owned()])],
-        });
+        let servers: Vec<ServersPlace> = home
+            .iter()
+            .map(|home| ServersPlace {
+                scope: USER_SCOPE,
+                path: home.join(CODEX_CONFIG),
+                format: Format::Toml,
+                keys: vec![CODEX_SERVERS.to_owned()],
+            })
+            .collect();
         let global = home.map(|home| home.join(CODEX_HOOKS));
         let project = root.map(|root| root.join(CODEX_DEFAULT).join(CODEX_HOOKS));
         Agent {
@@ -123,16 +140,17 @@ impl Places {
     }
 
     fn antigravity(&self, root: Option<&Path>) -> Agent {
-        let servers = self.home.as_ref().map(|home| ServersFile {
+        let servers = self.home.iter().map(|home| ServersPlace {
+            scope: EVERY_FOLDER,
             path: home.join(AGY_SERVERS),
             format: Format::Json,
-            tables: vec![(EVERY_FOLDER.to_owned(), vec![CLAUDE_SERVERS.to_owned()])],
+            keys: vec![CLAUDE_SERVERS.to_owned()],
         });
         let global = self.home.as_ref().map(|home| home.join(AGY_HOOKS));
         let project = root.map(|root| root.join(AGY_WORKSPACE_HOOKS));
         Agent {
             name: "Antigravity",
-            servers,
+            servers: servers.collect(),
             hooks: global.into_iter().chain(project).collect(),
             add_server: "agy mcp add codeglance -- codeglance serve",
             add_hooks: "add `codeglance hook` to ~/.gemini/config/hooks.json (README: Antigravity)",
@@ -154,7 +172,7 @@ mod tests {
 
     fn paths(agent: &Agent) -> (Option<PathBuf>, Vec<PathBuf>) {
         (
-            agent.servers.as_ref().map(|file| file.path.clone()),
+            agent.servers.last().map(|place| place.path.clone()),
             agent.hooks.clone(),
         )
     }
@@ -201,8 +219,21 @@ mod tests {
                 vec![p("/c/settings.json"), p("/r/.claude/settings.json")]
             )
         );
-        let local = &claude.servers.unwrap().tables[1].1;
-        assert_eq!(local, &["projects", "/r", "mcpServers"]);
+        let order: Vec<_> = claude
+            .servers
+            .iter()
+            .map(|place| (place.scope, place.path.clone()))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (LOCAL_SCOPE, p("/c/.claude.json")),
+                (PROJECT_SCOPE, p("/r/.mcp.json")),
+                (USER_SCOPE, p("/c/.claude.json")),
+            ],
+            "the local scope wins, then the project's"
+        );
+        assert_eq!(claude.servers[0].keys, ["projects", "/r", "mcpServers"]);
         assert_eq!(
             paths(&codex),
             (
@@ -216,10 +247,7 @@ mod tests {
     #[test]
     fn claude_config_set_to_the_usual_folder_keeps_the_usual_account_file() {
         let claude = places(Some("/h/.claude"), None).agents(None).remove(0);
-        assert_eq!(
-            claude.servers.unwrap().path,
-            PathBuf::from("/h/.claude.json")
-        );
+        assert_eq!(claude.servers[0].path, PathBuf::from("/h/.claude.json"));
     }
 
     #[test]
@@ -228,7 +256,7 @@ mod tests {
         let [claude, codex, agy] = none.agents(None).try_into().unwrap();
         for agent in [&claude, &codex, &agy] {
             assert!(
-                agent.servers.is_none() && agent.hooks.is_empty(),
+                agent.servers.is_empty() && agent.hooks.is_empty(),
                 "{}",
                 agent.name
             );
@@ -238,11 +266,8 @@ mod tests {
             ..places(Some("/c"), Some("/x"))
         };
         let [claude, codex, agy] = named.agents(None).try_into().unwrap();
-        assert_eq!(
-            claude.servers.unwrap().path,
-            PathBuf::from("/c/.claude.json")
-        );
-        assert_eq!(codex.servers.unwrap().path, PathBuf::from("/x/config.toml"));
-        assert!(agy.servers.is_none());
+        assert_eq!(claude.servers[0].path, PathBuf::from("/c/.claude.json"));
+        assert_eq!(codex.servers[0].path, PathBuf::from("/x/config.toml"));
+        assert!(agy.servers.is_empty());
     }
 }

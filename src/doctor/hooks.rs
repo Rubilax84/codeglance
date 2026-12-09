@@ -51,12 +51,12 @@ impl Probe for HookProbe {
             let shown = self.shown(file);
             match read(file, Format::Json) {
                 Read::Missing => {}
-                Read::Unreadable(why) => {
-                    let hint = format!("make {shown} readable by you");
-                    return Check::fail(name, format!("{shown} cannot be read: {why}"), hint);
-                }
-                Read::Malformed(why) => {
-                    return Check::fail(name, format!("{shown} is {why}"), format!("fix {shown}"));
+                Read::Broken(broken) => {
+                    return Check::fail(
+                        name,
+                        format!("{shown} {}", broken.why),
+                        broken.hint(&shown),
+                    );
                 }
                 Read::Parsed(value) => {
                     let commands = hook_commands(&value);
@@ -97,11 +97,14 @@ fn hook_commands(value: &Value) -> Vec<&str> {
     }
 }
 
-/// `codeglance hook`, the program by its name or a path to it.
+/// `codeglance hook` as two words side by side anywhere in `command`,
+/// codeglance by its name or a path to it, so a wrapper running it counts.
 fn is_hook(command: &str) -> bool {
-    let mut words = command.split_whitespace();
-    let program = words.next().map(Path::new).and_then(Path::file_name);
-    program.is_some_and(|name| name == SERVER) && words.next() == Some(HOOK_WORD)
+    let words: Vec<&str> = command.split_whitespace().collect();
+    words.windows(2).any(|pair| {
+        let program = Path::new(pair[0]).file_name();
+        program.is_some_and(|name| name == SERVER) && pair[1] == HOOK_WORD
+    })
 }
 
 #[cfg(all(test, unix))]
@@ -180,6 +183,38 @@ mod tests {
             check
                 .detail
                 .ends_with("runs another codeglance than this one (~/dev/codeglance)"),
+            "{}",
+            check.detail
+        );
+    }
+
+    #[test]
+    fn a_hook_run_through_another_program_is_a_warning_not_checked() {
+        let home = tempfile::tempdir().unwrap();
+        runnable(&home.path().join("bin/envai"), 0o755);
+        let hook = "envai run -- codeglance hook --as x";
+        write(&home.path().join(".claude/settings.json"), &settings(hook));
+        let check = check(home.path(), 0, None);
+        assert_eq!(check.state, State::Warn, "{check:?}");
+        assert!(
+            check
+                .detail
+                .ends_with("runs through ~/bin/envai, not checked"),
+            "{}",
+            check.detail
+        );
+    }
+
+    #[test]
+    fn a_device_where_the_repository_s_hooks_go_is_a_failure_not_a_hang() {
+        let (home, repo) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        fs::create_dir_all(repo.path().join(".claude")).unwrap();
+        let file = repo.path().join(".claude/settings.json");
+        std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
+        let check = check(home.path(), 0, Some(repo.path()));
+        assert_eq!(check.state, State::Fail, "{check:?}");
+        assert!(
+            check.detail.ends_with("is not a regular file"),
             "{}",
             check.detail
         );
@@ -288,7 +323,9 @@ mod tests {
     fn only_codeglance_hook_is_codeglance_s_hook() {
         assert!(is_hook("codeglance hook"));
         assert!(is_hook("/opt/bin/codeglance hook"));
+        assert!(is_hook("envai run -- codeglance hook"));
         assert!(!is_hook("codeglance serve"));
+        assert!(!is_hook("codeglance x hook"));
         assert!(!is_hook("notcodeglance hook"));
         assert!(!is_hook("codeglance"));
         assert!(!is_hook(""));

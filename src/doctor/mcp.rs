@@ -3,11 +3,13 @@
 //! the other servers of the file and every environment in it stay unread
 //! and unsaid.
 
-use super::agents::{Agent, ServersFile};
+use super::agents::{Agent, ServersPlace};
 use super::json_file::{Read, read};
 use super::runs::Lookup;
 use super::{Check, Probe};
+use crate::shown::echoed;
 use serde_json::Value;
+use std::path::PathBuf;
 
 /// The server's name in every agent's configuration.
 pub const SERVER: &str = "codeglance";
@@ -15,36 +17,69 @@ const COMMAND: &str = "command";
 
 pub struct McpProbe {
     name: String,
-    file: Option<ServersFile>,
+    places: Vec<ServersPlace>,
     add: &'static str,
     lookup: Lookup,
+}
+
+/// codeglance's entry, where it was found.
+struct Found {
+    scope: &'static str,
+    file: String,
+    entry: Value,
+}
+
+impl Found {
+    /// The program its command runs, the first word alone.
+    fn program(&self) -> Option<&str> {
+        let command = self.entry.get(COMMAND).and_then(Value::as_str)?;
+        command.split_whitespace().next()
+    }
 }
 
 impl McpProbe {
     pub fn new(agent: &Agent, lookup: Lookup) -> McpProbe {
         McpProbe {
             name: format!("{} server", agent.name),
-            file: agent.servers.clone(),
+            places: agent.servers.clone(),
             add: agent.add_server,
             lookup,
         }
     }
 
-    fn shown(&self, path: &std::path::Path) -> String {
-        self.lookup.shown(path)
+    /// Each distinct file of the places, read once, in order; the first
+    /// that cannot be read as the failed check.
+    fn files(&self) -> Result<Vec<(PathBuf, Option<Value>)>, Check> {
+        let mut files: Vec<(PathBuf, Option<Value>)> = Vec::new();
+        for place in &self.places {
+            if files.iter().any(|(path, _)| *path == place.path) {
+                continue;
+            }
+            let value = match read(&place.path, place.format) {
+                Read::Missing => None,
+                Read::Parsed(value) => Some(value),
+                Read::Broken(broken) => {
+                    let shown = self.lookup.shown(&place.path);
+                    let detail = format!("{shown} {}", broken.why);
+                    return Err(Check::fail(&self.name, detail, broken.hint(&shown)));
+                }
+            };
+            files.push((place.path.clone(), value));
+        }
+        Ok(files)
     }
 
-    /// The check of codeglance's `entry`, found under `scope` of `file`.
-    fn of_entry(&self, file: &str, scope: &str, entry: &Value) -> Check {
-        let name = &self.name;
-        let Some(command) = entry.get(COMMAND).and_then(Value::as_str) else {
+    /// The check of codeglance's entry the agent goes by.
+    fn of_entry(&self, found: &Found) -> Check {
+        let (name, file) = (&self.name, &found.file);
+        let Some(command) = found.entry.get(COMMAND).and_then(Value::as_str) else {
             return Check::fail(
                 name,
                 format!("codeglance's entry in {file} names no command"),
                 format!("remove it, then: {}", self.add),
             );
         };
-        let context = format!("registered ({scope}) in {file}");
+        let context = format!("registered ({}) in {file}", found.scope);
         self.lookup.check(name, &context, command)
     }
 }
@@ -52,38 +87,59 @@ impl McpProbe {
 impl Probe for McpProbe {
     fn check(&self) -> Check {
         let name = &self.name;
-        let Some(file) = &self.file else {
+        if self.places.is_empty() {
             return Check::warn(
                 name,
                 "unknown: no home directory to find its configuration under",
                 "set HOME to your home directory",
             );
-        };
-        let shown = self.shown(&file.path);
-        let value = match read(&file.path, file.format) {
-            Read::Parsed(value) => value,
-            Read::Missing => {
-                return Check::warn(name, format!("not registered: no {shown}"), self.add);
-            }
-            Read::Unreadable(why) => {
-                return Check::fail(
-                    name,
-                    format!("{shown} cannot be read: {why}"),
-                    format!("make {shown} readable by you"),
-                );
-            }
-            Read::Malformed(why) => {
-                return Check::fail(name, format!("{shown} is {why}"), format!("fix {shown}"));
-            }
-        };
-        let found = file.tables.iter().find_map(|(scope, keys)| {
-            let table = keys.iter().try_fold(&value, |at, key| at.get(key))?;
-            table.get(SERVER).map(|entry| (scope, entry))
-        });
-        match found {
-            Some((scope, entry)) => self.of_entry(&shown, scope, entry),
-            None => Check::warn(name, format!("not registered in {shown}"), self.add),
         }
+        let files = match self.files() {
+            Ok(files) => files,
+            Err(failed) => return failed,
+        };
+        let found: Vec<Found> = self
+            .places
+            .iter()
+            .filter_map(|place| {
+                let (_, value) = files.iter().find(|(path, _)| *path == place.path)?;
+                let table = place
+                    .keys
+                    .iter()
+                    .try_fold(value.as_ref()?, |at, key| at.get(key))?;
+                Some(Found {
+                    scope: place.scope,
+                    file: self.lookup.shown(&place.path),
+                    entry: table.get(SERVER)?.clone(),
+                })
+            })
+            .collect();
+        let Some(first) = found.first() else {
+            let there: Vec<String> = files
+                .iter()
+                .filter(|(_, value)| value.is_some())
+                .map(|(path, _)| self.lookup.shown(path))
+                .collect();
+            let detail = match there.is_empty() {
+                true => format!("not registered: no {}", self.lookup.shown(&files[0].0)),
+                false => format!("not registered in {}", there.join(", ")),
+            };
+            return Check::warn(name, detail, self.add);
+        };
+        let mut check = self.of_entry(first);
+        let overridden = found[1..]
+            .iter()
+            .find(|other| other.program() != first.program());
+        if let Some(other) = overridden {
+            let program = other
+                .program()
+                .map_or("no command".into(), |p| format!("`{}`", echoed(p)));
+            check.detail.push_str(&format!(
+                "; it overrides the {} entry in {}, which runs {program}",
+                other.scope, other.file
+            ));
+        }
+        check
     }
 }
 
@@ -184,6 +240,73 @@ mod tests {
             "{}",
             check.detail
         );
+    }
+
+    #[test]
+    fn the_local_scope_wins_over_the_user_s_and_both_are_said_when_they_differ() {
+        let home = Home::new();
+        let dev = home.write("dev/codeglance", "");
+        fs::set_permissions(&dev, fs::Permissions::from_mode(0o755)).unwrap();
+        let root = Path::new("/r");
+        let text = |local: &str| {
+            json!({
+                "mcpServers": {SERVER: {"command": SERVER}},
+                "projects": {"/r": {"mcpServers": {SERVER: {"command": local}}}},
+            })
+            .to_string()
+        };
+        home.write(".claude.json", &text(dev.to_str().unwrap()));
+        let check = home.check(0, Some(root));
+        assert_eq!(check.state, State::Warn, "{check:?}");
+        assert_eq!(
+            check.detail,
+            "registered (local scope of this repository) in ~/.claude.json: runs another \
+             codeglance than this one (~/dev/codeglance); it overrides the user scope entry \
+             in ~/.claude.json, which runs `codeglance`"
+        );
+        home.write(".claude.json", &text(SERVER));
+        let same = home.check(0, Some(root));
+        assert_eq!(same.state, State::Ok, "{same:?}");
+        assert!(!same.detail.contains("overrides"), "{}", same.detail);
+    }
+
+    #[test]
+    fn the_repository_s_mcp_json_wins_over_the_user_scope() {
+        let home = Home::new();
+        let repo = tempfile::tempdir().unwrap();
+        home.write(
+            ".claude.json",
+            &claude(json!({SERVER: {"command": "/gone/codeglance"}})),
+        );
+        let project = json!({"mcpServers": {SERVER: {"command": SERVER}}});
+        fs::write(repo.path().join(".mcp.json"), project.to_string()).unwrap();
+        let check = home.check(0, Some(repo.path()));
+        assert_eq!(check.state, State::Ok, "{check:?}");
+        assert!(
+            check.detail.starts_with("registered (project scope) in "),
+            "{}",
+            check.detail
+        );
+        assert!(
+            check.detail.ends_with("which runs `/gone/codeglance`"),
+            "{}",
+            check.detail
+        );
+    }
+
+    #[test]
+    fn a_device_where_the_repository_s_mcp_json_goes_is_a_failure_not_a_hang() {
+        let home = Home::new();
+        let repo = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/dev/zero", repo.path().join(".mcp.json")).unwrap();
+        let check = home.check(0, Some(repo.path()));
+        assert_eq!(check.state, State::Fail, "{check:?}");
+        assert!(
+            check.detail.ends_with(".mcp.json is not a regular file"),
+            "{}",
+            check.detail
+        );
+        assert!(check.hint.unwrap().starts_with("put a regular file at"));
     }
 
     #[test]

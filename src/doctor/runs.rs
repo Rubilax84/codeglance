@@ -5,6 +5,7 @@
 //! path alone. The other program is never run.
 
 use super::Check;
+use super::mcp::SERVER;
 use super::shown_path::shown_path;
 use crate::program::{Located, locate};
 use crate::shown::echoed;
@@ -29,11 +30,19 @@ impl Lookup {
         shown_path(path, self.home.as_deref())
     }
 
-    /// The check `name` of `command`, what was found of it said first as
-    /// `context`: fine when it runs this binary, a warning when it runs
-    /// another codeglance, a failure when it would not run.
+    /// The check `name` of `command` (its first word is the program, and
+    /// only that is ever shown: the rest may be arguments), what was found
+    /// of it said first as `context`: fine when it runs this binary, a
+    /// warning when it runs another codeglance or goes through another
+    /// program, a failure when it would not run.
     pub fn check(&self, name: &str, context: &str, command: &str) -> Check {
-        match locate(command, self.path.as_deref()) {
+        let program = command.split_whitespace().next().unwrap_or_default();
+        match locate(program, self.path.as_deref()) {
+            Located::Runnable(file) if !is_codeglance(&file) => Check::warn(
+                name,
+                format!("{context}: runs through {}, not checked", self.shown(&file)),
+                "check that the program it runs through starts this codeglance",
+            ),
             Located::Runnable(file) if self.is_this(&file) => {
                 Check::ok(name, format!("{context}: runs {}", self.shown(&file)))
             }
@@ -54,7 +63,7 @@ impl Lookup {
                 name,
                 format!(
                     "{context}, but `{}` is not found (as a path, or on PATH)",
-                    echoed(command)
+                    echoed(program)
                 ),
                 "install codeglance (README: Install), or register it by its full path",
             ),
@@ -69,6 +78,11 @@ impl Lookup {
             .as_deref()
             .is_none_or(|this| real(this) == real(file))
     }
+}
+
+/// Whether `file` is a codeglance by its name; a wrapper is not.
+fn is_codeglance(file: &Path) -> bool {
+    file.file_name().is_some_and(|name| name == SERVER)
 }
 
 #[cfg(all(test, unix))]
@@ -117,5 +131,31 @@ mod tests {
         };
         let check = untold.check("x", "found", other.to_str().unwrap());
         assert_eq!(check.state, State::Ok, "nothing to compare with");
+    }
+
+    #[test]
+    fn a_wrapper_is_a_warning_and_only_the_program_is_ever_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (this, wrapper) = (dir.path().join("a/codeglance"), dir.path().join("a/envai"));
+        runnable(&this);
+        runnable(&wrapper);
+        let lookup = Lookup {
+            path: Some(this.parent().unwrap().into()),
+            home: Some(dir.path().to_path_buf()),
+            this: Some(this),
+        };
+        let through = lookup.check("x", "found", "envai run codeglance hook");
+        assert_eq!(through.state, State::Warn, "{through:?}");
+        assert_eq!(through.detail, "found: runs through ~/a/envai, not checked");
+        let args = lookup.check("x", "found", "codeglance serve --token value-not-shown");
+        assert_eq!(args.state, State::Ok, "{args:?}");
+        let gone = lookup.check("x", "found", "/gone/codeglance --token value-not-shown");
+        assert_eq!(gone.state, State::Fail);
+        assert!(!format!("{gone:?}").contains("value-not-shown"), "{gone:?}");
+        assert!(
+            gone.detail.contains("`/gone/codeglance` is not found"),
+            "{}",
+            gone.detail
+        );
     }
 }
