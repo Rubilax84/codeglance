@@ -3,14 +3,14 @@
 //! beside it (an ignored secret, a folder's other files) is ever touched.
 
 use super::real_dirs::is_regular_file;
-use super::{Blob, Repo, RepoSource};
+use super::{Blob, Repo, RepoPath, RepoSource};
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub struct LoneFile {
     dir: PathBuf,
-    name: String,
+    name: RepoPath,
 }
 
 impl LoneFile {
@@ -22,13 +22,13 @@ impl LoneFile {
         }
         Some(LoneFile {
             dir: path.parent()?.to_path_buf(),
-            name: path.file_name()?.to_str()?.to_owned(),
+            name: RepoPath::new(path.file_name()?.to_str()?.to_owned()).ok()?,
         })
     }
 
     /// The path the file is asked for by, its name.
     pub fn name(&self) -> &str {
-        &self.name
+        self.name.as_str()
     }
 }
 

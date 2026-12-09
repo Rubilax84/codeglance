@@ -82,11 +82,12 @@ fn a_long_name_that_resolves_but_cannot_be_read_is_echoed_cut_short() {
         .write(".gitignore", "ignored-*\n")
         .write(&format!("ignored-{}", long_name()), "x\n");
     repo.write(&deep, "export function deep() {}\n").commit();
-    // Known to git, then swapped for a link: no longer a regular file.
+    // Known to git, then swapped for a link: no longer a regular file, and
+    // answered as unreadable, its name not repeated.
     std::fs::remove_file(repo.root().join(&deep)).unwrap();
     std::os::unix::fs::symlink("../a.ts", repo.root().join(&deep)).unwrap();
     let (tools, _) = repo.tools();
-    assert_echoed(tools.map_file(&deep).unwrap_err());
+    assert!(tools.map_file(&deep).unwrap().starts_with("unreadable"));
     assert_echoed(tools.map_file(&"./".repeat(ECHO_CHARS)).unwrap_err());
 
     let outside = tempfile::tempdir().unwrap();

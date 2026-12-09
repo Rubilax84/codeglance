@@ -1,5 +1,5 @@
 {
-  "version": "outliners-4",
+  "version": "outliners-5",
   "outlines": {
     "Sample.java": {
       "parsed_as": "java",
@@ -603,7 +603,7 @@
     },
     "sample.ts": {
       "parsed_as": "typescript",
-      "lines": 21,
+      "lines": 23,
       "symbols": [
         {
           "kind": "interface",
@@ -735,20 +735,47 @@
           "children": []
         },
         {
+          "kind": "let",
+          "name": "count",
+          "exported": true,
+          "decorator": null,
+          "start_line": 20,
+          "end_line": 20,
+          "children": []
+        },
+        {
+          "kind": "let",
+          "name": "step",
+          "exported": true,
+          "decorator": null,
+          "start_line": 20,
+          "end_line": 20,
+          "children": []
+        },
+        {
+          "kind": "var",
+          "name": "legacy",
+          "exported": false,
+          "decorator": null,
+          "start_line": 21,
+          "end_line": 21,
+          "children": []
+        },
+        {
           "kind": "module",
           "name": "m",
           "exported": false,
           "decorator": null,
-          "start_line": 20,
-          "end_line": 20,
+          "start_line": 22,
+          "end_line": 22,
           "children": [
             {
               "kind": "function",
               "name": "f",
               "exported": true,
               "decorator": null,
-              "start_line": 20,
-              "end_line": 20,
+              "start_line": 22,
+              "end_line": 22,
               "children": []
             }
           ]
@@ -758,16 +785,16 @@
           "name": "Space",
           "exported": false,
           "decorator": null,
-          "start_line": 21,
-          "end_line": 21,
+          "start_line": 23,
+          "end_line": 23,
           "children": [
             {
               "kind": "const",
               "name": "a",
               "exported": true,
               "decorator": null,
-              "start_line": 21,
-              "end_line": 21,
+              "start_line": 23,
+              "end_line": 23,
               "children": []
             }
           ]

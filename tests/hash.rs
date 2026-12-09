@@ -59,7 +59,15 @@ fn a_file_s_blob_id_read_in_chunks_is_git_s_and_that_of_its_bytes() {
         let file = dir.path().join(format!("sample{index}"));
         fs::write(&file, bytes).unwrap();
         let expected = git_in(dir.path(), &["hash-object", file.to_str().unwrap()]);
-        assert_eq!(blob_sha1_file(&file).unwrap(), expected.trim(), "{index}");
-        assert_eq!(blob_sha1_file(&file).unwrap(), blob_sha1(bytes), "{index}");
+        assert_eq!(
+            blob_sha1_file(fs::File::open(&file).unwrap()).unwrap(),
+            expected.trim(),
+            "{index}"
+        );
+        assert_eq!(
+            blob_sha1_file(fs::File::open(&file).unwrap()).unwrap(),
+            blob_sha1(bytes),
+            "{index}"
+        );
     }
 }

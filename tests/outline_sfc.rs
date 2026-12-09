@@ -87,7 +87,7 @@ fn svelte_multi_line_opening_tag_and_two_script_blocks() {
         flat_outline(&Sfc::svelte(), source),
         [
             "export const KEY 5-5",
-            "export const name 9-9",
+            "export let name 9-9",
             "function greet 11-13"
         ]
     );

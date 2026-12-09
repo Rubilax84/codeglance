@@ -35,6 +35,8 @@ export abstract class Shop<T> extends Base implements Cart {
 }
 export default function () {}
 const twice = (n: number) => n * 2;
+export let count = 0, step = 1;
+var legacy = 2;
 declare module 'm' { export function f(): void; }
 namespace Space { export const a = 1; }
 "#;

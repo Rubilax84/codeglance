@@ -63,4 +63,5 @@ pub mod stats;
 pub mod store;
 pub mod tools;
 pub mod transcript;
+pub mod unsearched;
 pub mod vectors;

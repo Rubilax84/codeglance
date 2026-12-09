@@ -19,6 +19,8 @@ const STAT_WIDTH: &str = "--stat=200,160";
 /// Paths from the top level whatever `diff.relative` says, so each can be
 /// named from the event's cwd.
 const FROM_TOP_LEVEL: &str = "--no-relative";
+/// No commit header before the stat of a `git show`.
+const NO_HEADER: &str = "--format=";
 
 /// The files a large diff changes, and how much.
 #[derive(Debug, PartialEq, Eq)]
@@ -102,16 +104,23 @@ impl Measurer {
 
     /// The call's own revisions with `output` asked of it instead of a patch.
     fn git(&self, diff: &GitDiff, output: &[&str]) -> Option<String> {
-        // Ours first: git refuses an option after a path.
+        process::output(self.git_command(diff, output)?, GIT_TIMEOUT)
+    }
+
+    /// The neutral options come after the call's own, so where the two name
+    /// the same option, git takes ours, the last. The call names no path
+    /// (`command` leaves such a call alone), so nothing it gave would turn
+    /// an option after it into a path.
+    fn git_command(&self, diff: &GitDiff, output: &[&str]) -> Option<Command> {
         let mut git = neutral_git::command(&self.git, &diff.dir).ok()?;
         git.arg(diff.subcommand.name())
             .args(output)
+            .args(diff.measured_args())
             .args(DIFF_OPTIONS);
         if diff.subcommand == Subcommand::Show {
-            git.arg("--format=");
+            git.arg(NO_HEADER);
         }
-        git.args(diff.measured_args());
-        process::output(git, GIT_TIMEOUT)
+        Some(git)
     }
 
     fn pr_overview(&self, diff: &PrDiff, limit: usize) -> Option<Overview> {
@@ -172,4 +181,41 @@ fn changed_lines(shortstat: &str) -> Option<usize> {
     changes
         .map(|part| part.split_whitespace().next()?.parse::<usize>().ok())
         .sum::<Option<usize>>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// The call's own options would override the neutral ones if they came
+    /// after them: git takes the last of an option given twice.
+    #[test]
+    fn the_neutral_options_come_after_the_call_s_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let init = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let measurer = Measurer::standard();
+        for subcommand in [Subcommand::Diff, Subcommand::Show] {
+            let diff = GitDiff {
+                dir: dir.path().to_path_buf(),
+                subcommand,
+                args: vec!["-w".into(), "HEAD".into()],
+            };
+            let git = measurer.git_command(&diff, &["--shortstat"]).unwrap();
+            let args: Vec<&str> = git.get_args().filter_map(|arg| arg.to_str()).collect();
+            let call = args.iter().position(|arg| *arg == "HEAD").unwrap();
+            let neutral = args
+                .windows(DIFF_OPTIONS.len())
+                .position(|window| window == DIFF_OPTIONS)
+                .unwrap();
+            assert!(neutral > call, "{args:?}");
+            assert_eq!(git.get_current_dir(), None, "-C names the folder");
+            assert!(args.contains(&Path::new(dir.path()).to_str().unwrap()));
+        }
+    }
 }

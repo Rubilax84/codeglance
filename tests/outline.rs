@@ -87,9 +87,28 @@ fn an_exported_arrow_function_or_top_level_let_is_not_listed() {
         flat(&TypeScript, source),
         [
             "export const toTotal 1-2",
-            "const counter 3-3",
+            "let counter 3-3",
             "const a 4-4",
             "const b 4-4",
+        ]
+    );
+}
+
+/// A variable is labelled by the keyword it is declared with, one or
+/// several on a line alike.
+#[test]
+fn a_variable_is_labelled_let_var_or_const_as_written() {
+    let source = "export let v = 1, w = 2;\nexport var x = 3;\nvar y = 4, z = 5;\nexport const c = 6;\nexport let only = 7;\n";
+    assert_eq!(
+        flat(&TypeScript, source),
+        [
+            "export let v 1-1",
+            "export let w 1-1",
+            "export var x 2-2",
+            "var y 3-3",
+            "var z 3-3",
+            "export const c 4-4",
+            "export let only 5-5",
         ]
     );
 }

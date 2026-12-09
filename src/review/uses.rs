@@ -9,6 +9,7 @@
 use super::access::{Access, access};
 use super::alias::renamed;
 use super::by_lines;
+use super::default_import::{DefaultImport, default_import};
 use crate::outline::{Symbol, SymbolKind};
 use crate::outlines::Outlines;
 use crate::regions::{CodeRegions, Regions, Source};
@@ -63,6 +64,8 @@ pub struct Facts {
     pub path_words: BTreeSet<String>,
     /// The modules it names by a string.
     pub sources: Vec<Source>,
+    /// Its imports of a module's default export, under names of its own.
+    pub default_imports: Vec<DefaultImport>,
 }
 
 /// Each name with every time it stands in code, and each file it stands in.
@@ -117,7 +120,12 @@ pub fn find(
             Some(regions) => in_code(&text, regions, &spelled),
             None => by_lines::spots(&text, &starts, &spelled),
         };
-        if here.is_empty() {
+        // A module's name stands in an import's string: the file is kept
+        // for the name that import gives its default export.
+        let in_import = file
+            .as_ref()
+            .is_some_and(|regions| spelled.iter().any(|(at, _)| regions.is_import(*at)));
+        if here.is_empty() && !in_import {
             continue;
         }
         let symbols = outlines.of(repo, path)?.symbols;
@@ -146,7 +154,7 @@ pub fn find(
         }
         found
             .files
-            .insert(path.to_owned(), facts(&text, file, &symbols));
+            .insert(path.to_owned(), facts(&text, &starts, file, &symbols));
     }
     Ok(found)
 }
@@ -183,7 +191,7 @@ fn in_code<'t>(text: &str, regions: &Regions, spelled: &[(usize, &'t str)]) -> V
         .collect()
 }
 
-fn facts(text: &str, regions: Option<Regions>, symbols: &[Symbol]) -> Facts {
+fn facts(text: &str, starts: &[usize], regions: Option<Regions>, symbols: &[Symbol]) -> Facts {
     let mut declares: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     for symbol in symbols.iter().filter(|s| s.kind != SymbolKind::Impl) {
         let line = symbol.name_line.unwrap_or(symbol.start_line);
@@ -208,6 +216,10 @@ fn facts(text: &str, regions: Option<Regions>, symbols: &[Symbol]) -> Facts {
         .map(|(_, name)| name.to_owned())
         .collect();
     for range in &regions.imports {
+        let line = line_of(starts, range.start);
+        facts
+            .default_imports
+            .extend(default_import(&text[range.clone()], line));
         let words = words(&text[range.clone()]).map(|(at, word)| (range.start + at, word));
         for (_, word) in words.filter(|(at, _)| !regions.is_prose(*at)) {
             facts.imported_words.insert(word.to_owned());

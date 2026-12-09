@@ -93,6 +93,19 @@ pub fn claims_of<'a>(claims: &'a [Entry], file: &str, reader: Option<&str>) -> V
         .collect()
 }
 
+/// Whether `reader` holds an open claim that a release of `name` ends.
+pub fn holds_claim(claims: &[Entry], reader: &str, name: &str) -> bool {
+    claims
+        .iter()
+        .filter(|claim| claim.by == reader)
+        .any(|claim| {
+            claim
+                .files
+                .iter()
+                .any(|file| released_by(&[name.to_owned()], file))
+        })
+}
+
 /// `codex 5120 (12 min), claude-code 4410 · session 1a2b3c4d (2 h)`: who
 /// is here, in which session when its hook told, and for how long, the
 /// longest first.

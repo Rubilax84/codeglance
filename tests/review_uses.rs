@@ -438,3 +438,82 @@ fn a_rename_of_another_module_s_name_or_a_cast_is_not_a_rename() {
     assert!(text.contains("    used   1: web/cast.ts:2 f\n"), "{text}");
     assert!(!text.contains("imported as"), "{text}");
 }
+
+/// A module's default export is used under whatever name each import gives
+/// it: a call, JSX and a test's import are named as renames, and the
+/// definition is never reported as used nowhere. A default import of
+/// another module, or of the module by a file that does not reach it, is
+/// not one; nor is a named import of a function that is no default.
+#[test]
+fn a_default_export_is_named_under_each_name_an_import_gives_it() {
+    let repo = changed(
+        &[
+            (
+                "src/d1.tsx",
+                "export default function widget() {\n  return 1;\n}\n",
+            ),
+            (
+                "src/page.ts",
+                "import Widget from './d1';\nimport Helper from './helper';\nWidget();\n",
+            ),
+            ("src/helper.ts", "export default function helper() {}\n"),
+            (
+                "src/d2.ts",
+                "export default function render() {}\nexport class View {\n  render() {}\n}\n",
+            ),
+            ("src/screen.ts", "import Draw from './d2';\nDraw();\n"),
+            (
+                "src/view.tsx",
+                "import MyWidget, { x } from './d1';\nconst v = <MyWidget />;\n",
+            ),
+            ("src/d1.spec.ts", "import W from './d1';\nW();\n"),
+            (
+                "src/other.ts",
+                "import Widget from './lib/d1';\nWidget();\n",
+            ),
+            (
+                "src/cart/index.ts",
+                "function cart() {}\nexport default cart;\n",
+            ),
+            ("src/shop.ts", "import Cart from './cart';\nCart();\n"),
+            (
+                "src/named.ts",
+                "export function named() {}\nexport default 1;\n",
+            ),
+            ("src/uses.ts", "import N from './named';\nN();\n"),
+        ],
+        "src/d1.tsx",
+        "export default function widget() {\n  return 2;\n}\n",
+    );
+    repo.write(
+        "src/d2.ts",
+        "export default function render() {}\nexport class View {\n  render() { return 1; }\n}\n",
+    )
+    .write(
+        "src/cart/index.ts",
+        "function cart() { return 1; }\nexport default cart;\n",
+    )
+    .write(
+        "src/named.ts",
+        "export function named() { return 1; }\nexport default 1;\n",
+    );
+    let text = review_with(&repo, Outliners::code).review("HEAD").unwrap();
+    for expected in [
+        "  1-3  function  widget\n    \
+           used   none by its own name\n    \
+           used imported as  Widget in src/page.ts:1, MyWidget in src/view.tsx:1\n    \
+           tests  none by its own name\n    \
+           tests imported as  W in src/d1.spec.ts:1\n",
+        "  1-1  function  cart\n    \
+           used   1: src/cart/index.ts:2\n    \
+           used imported as  Cart in src/shop.ts:1\n",
+        "  1-1  function  named\n    \
+           used   nowhere else\n",
+        "  3-3  method  View.render\n    \
+           used   nowhere else\n",
+    ] {
+        assert!(text.contains(expected), "{expected}\n---\n{text}");
+    }
+    assert!(!text.contains("other.ts"), "{text}");
+    assert!(!text.contains("Helper") && !text.contains("Draw"), "{text}");
+}

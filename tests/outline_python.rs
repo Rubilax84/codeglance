@@ -223,3 +223,50 @@ fn classes_and_blocks_nested_past_the_limit_are_outlined_down_to_it() {
         nested("if x:", MOST_NESTED + 1) + &"    ".repeat(MOST_NESTED + 1) + "def f(): pass\n";
     assert_eq!(levels(too_deep), 0, "past it");
 }
+
+/// `def`s nested deeper than the parser follows: it gives a tree of errors,
+/// with one nested `def` deep inside whole. The outermost definitions are
+/// kept, each to the next, and none nested inside is listed as top-level.
+#[test]
+fn past_the_parser_s_nesting_the_outer_definitions_are_kept() {
+    let mut source = String::from("@cache\ndef first():\n    pass\n\n");
+    for level in 0..900 {
+        source.push_str(&format!("{}def f{level}():\n", " ".repeat(level)));
+    }
+    source.push_str(&format!("{}pass\n", " ".repeat(900)));
+    source.push_str("def after():\n    pass\n\nclass Late:\n    def m(self):\n        pass\n");
+    assert_eq!(
+        flat_outline(&Python, &source),
+        [
+            "export @cache function first 1-3 (name at 2)",
+            "export function f0 5-905",
+            "export function after 906-907",
+            "export class Late 909-911",
+            "  export method m 910-911",
+        ]
+    );
+}
+
+/// The last definition left in pieces runs to the file's last line.
+#[test]
+fn a_definition_past_the_parser_s_nesting_ends_on_the_last_line() {
+    let mut source = String::new();
+    for level in 0..900 {
+        source.push_str(&format!("{}def f{level}():\n", " ".repeat(level)));
+    }
+    source.push_str(&format!("{}pass\n", " ".repeat(900)));
+    assert_eq!(flat_outline(&Python, &source), ["export function f0 1-901"]);
+    let unended = source.trim_end();
+    assert_eq!(flat_outline(&Python, unended), ["export function f0 1-901"]);
+}
+
+/// A broken file the parser still reads as a module is outlined as before.
+#[test]
+fn a_file_the_parser_reads_has_no_recovered_definitions() {
+    let source = "def ok():\n    pass\n\ndef broken(:\n    pass\n";
+    let outline = flat_outline(&Python, source);
+    assert!(
+        outline.contains(&"export function ok 1-2".to_owned()),
+        "{outline:?}"
+    );
+}

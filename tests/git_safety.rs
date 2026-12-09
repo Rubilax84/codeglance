@@ -146,7 +146,7 @@ fn a_scan_runs_no_program_the_repository_configures() {
 fn a_diff_against_the_working_tree_runs_no_filter() {
     let trapped = Trapped::new();
     trapped.armed();
-    let hunks = codeglance::diff::since(trapped.repo.root(), "HEAD").unwrap();
+    let hunks = codeglance::diff::since(&trapped.repo.scan(), "HEAD").unwrap();
     assert!(hunks.contains_key("src/cart.ts"), "{hunks:?}");
     assert_eq!(trapped.ran(), Vec::<String>::new());
 }
@@ -232,11 +232,26 @@ fn a_diff_beside_a_submodule_runs_nothing_its_config_names() {
     assert!(mark.exists(), "git itself runs it");
     std::fs::remove_file(&mark).unwrap();
     let home = tempfile::tempdir().unwrap();
-    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
-        "cwd": repo.root(), "transcript_path": "/p/session-1.jsonl",
-        "tool_input": {"command": "git diff"}});
-    assert_eq!(hook_at_home(&event, home.path()), "");
-    assert!(!mark.exists());
+    // The call's own submodule options, each form git takes: the neutral
+    // ones must win, or the call be left alone without git run.
+    for command in [
+        "git diff",
+        "git diff HEAD",
+        "git diff --ignore-submodules=none HEAD",
+        "git diff --ignore-submodules=untracked",
+        "git diff --ignore-submodules none",
+        "git diff --ignore-submodules",
+        "git diff --submodule=diff",
+        "git diff --submodule diff",
+        "git diff --submodule",
+        "git show --ignore-submodules=none HEAD",
+    ] {
+        let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "cwd": repo.root(), "transcript_path": "/p/session-1.jsonl",
+            "tool_input": {"command": command}});
+        assert_eq!(hook_at_home(&event, home.path()), "", "{command}");
+        assert!(!mark.exists(), "{command}");
+    }
 }
 
 /// A commit's signature is checked by the program the repository names
@@ -448,7 +463,8 @@ fn a_missing_object_is_never_fetched_from_a_promisor_remote() {
     std::fs::remove_file(&mark).unwrap();
     let (tools, _) = repo.tools();
     let _ = tools.map_file("main.rs");
-    let _ = codeglance::diff::since(repo.root(), "HEAD");
+    let scanned = codeglance::repo::Repo::scan(repo.root().to_path_buf());
+    let _ = scanned.map(|scanned| codeglance::diff::since(&scanned, "HEAD"));
     hook(
         json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": repo.root(),
         "tool_input": {"command": "grep -rn 'fn main' ."}}),
@@ -477,7 +493,7 @@ fn a_refreshed_index_runs_no_hook_the_repository_holds() {
     assert!(mark.exists(), "git itself runs it");
     std::fs::remove_file(&mark).unwrap();
     stat_dirty();
-    codeglance::diff::since(repo.root(), "HEAD").unwrap();
+    codeglance::diff::since(&repo.scan(), "HEAD").unwrap();
     let (tools, _) = repo.tools();
     tools.map_file("main.rs").unwrap();
     assert!(!mark.exists());
@@ -518,7 +534,7 @@ fn a_moved_submodule_is_not_diffed_with_its_external_diff() {
     plain_git(repo.root(), &["diff", "HEAD"]);
     assert!(mark.exists(), "git itself runs it");
     std::fs::remove_file(&mark).unwrap();
-    let hunks = codeglance::diff::since(repo.root(), "HEAD").unwrap();
+    let hunks = codeglance::diff::since(&repo.scan(), "HEAD").unwrap();
     assert!(
         hunks.contains_key("sub"),
         "the move is still seen: {hunks:?}"
@@ -568,5 +584,116 @@ fn an_exported_git_dir_work_tree_or_index_is_not_followed() {
             map.contains("src/a.ts") && !map.contains("b.ts"),
             "{name}: {map}"
         );
+    }
+}
+
+/// A version 2 index naming each of `paths`, written by hand: git checks a
+/// path when it adds one, never when it reads an index it finds, so a
+/// downloaded repository can hold one naming anything.
+fn crafted_index(root: &std::path::Path, paths: &[&str]) {
+    let mut names: Vec<&[u8]> = paths.iter().map(|path| path.as_bytes()).collect();
+    names.sort();
+    let mut index = b"DIRC".to_vec();
+    index.extend(2u32.to_be_bytes());
+    index.extend((names.len() as u32).to_be_bytes());
+    for name in names {
+        let start = index.len();
+        // ctime, mtime, dev, ino: nothing git compares with will match.
+        index.extend([0u8; 24]);
+        index.extend(0o100644u32.to_be_bytes());
+        index.extend([0u8; 12]); // uid, gid, size
+        index.extend(sha1_smol::Sha1::from(name).digest().bytes());
+        index.extend((name.len().min(0xfff) as u16).to_be_bytes());
+        index.extend(name);
+        let padding = 8 - (index.len() - start) % 8;
+        index.extend(std::iter::repeat_n(0u8, padding));
+    }
+    let checksum = sha1_smol::Sha1::from(&index).digest().bytes();
+    index.extend(checksum);
+    std::fs::write(root.join(".git/index"), index).unwrap();
+}
+
+/// What a path from git may never be: one that climbs out, starts at the
+/// root, holds an empty or a `.` part, or opens the git folder in any
+/// letter case. Each crafted entry names a file that is there to read,
+/// holding a secret; none is listed, outlined, found or read, by the CLI,
+/// over MCP or in a refused grep, and the rest is answered.
+#[test]
+fn a_crafted_index_never_names_a_file_outside_the_root() {
+    const SECRET: &str = "SECRET_VALUE";
+    let repo = TempRepo::new();
+    // `in` is ignored: only the crafted entries name what is in it.
+    repo.write("ok.ts", "export function inside() {}\n")
+        .write(".gitignore", "in/\n")
+        .commit();
+    let outside = tempfile::tempdir_in(repo.root().parent().unwrap()).unwrap();
+    let secret = |n: usize| format!("export function secret{n}() {{ return \"{SECRET}\"; }}\n");
+    std::fs::write(outside.path().join("a.ts"), secret(1)).unwrap();
+    repo.write(".git/x/b.ts", &secret(2))
+        .write("in/c.ts", &secret(3));
+    let away = outside.path().file_name().unwrap().to_str().unwrap();
+    let climbing = format!("../{away}/a.ts");
+    let deeper = format!("in/../../{away}/a.ts");
+    let absolute = outside.path().join("a.ts").display().to_string();
+    let crafted = [
+        climbing.as_str(),
+        deeper.as_str(),
+        absolute.as_str(),
+        ".git/x/b.ts",
+        ".GIT/x/b.ts",
+        "in/.Git/../c.ts",
+        "./in/c.ts",
+        "in//c.ts",
+    ];
+    let mut paths = crafted.to_vec();
+    paths.extend(["ok.ts", ".gitignore"]);
+    crafted_index(repo.root(), &paths);
+    std::fs::create_dir_all(repo.root().join("in/.Git")).unwrap();
+    let listed = repo.git(&["ls-files"]);
+    for path in crafted {
+        assert!(listed.contains(path), "git lists {path}: {listed}");
+    }
+    let leaked =
+        |answer: &str| crafted.iter().any(|path| answer.contains(path)) || answer.contains(SECRET);
+
+    let home = tempfile::tempdir().unwrap();
+    let cli = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(args)
+            .current_dir(repo.root())
+            .env("HOME", home.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let map = cli(&["map", "."]);
+    assert!(map.contains("ok.ts") && !leaked(&map), "{map}");
+    for command in ["find", "read"] {
+        let answer = cli(&[command, "secret"]);
+        assert_eq!(answer.trim(), "no definition of `secret`", "{command}");
+    }
+
+    let mut client = support::mcp_client::Client::start(&repo);
+    client.initialize();
+    for (id, tool, arguments) in [
+        (2, "find_symbol", json!({"name": "secret"})),
+        (3, "read_symbol", json!({"name": "secret1"})),
+        (4, "map_project", json!({"target": "."})),
+    ] {
+        let (_, answer) = client.call(id, tool, arguments);
+        assert!(!leaked(&answer), "{tool}: {answer}");
+    }
+    client.finish();
+
+    for command in [
+        "grep -rn 'function secret1' .",
+        "grep -rn -A3 'function secret2' .",
+    ] {
+        let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "cwd": repo.root(), "transcript_path": "/p/session-1.jsonl",
+            "tool_input": {"command": command}});
+        let answer = hook_at_home(&event, home.path());
+        assert!(!leaked(&answer), "{command}: {answer}");
     }
 }

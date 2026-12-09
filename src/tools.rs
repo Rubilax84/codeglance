@@ -12,6 +12,7 @@ use crate::render::{self, MAX_LINES};
 use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
 use crate::shown::echoed;
+use crate::unsearched::Unsearched;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -101,14 +102,16 @@ impl Tools {
     pub fn find_symbol(&self, name: &str, target: Option<&str>) -> Result<String> {
         let name = asked(name)?;
         let repo = self.scan()?;
-        let (kept, total) = find::rank(name, self.definitions(&repo, name, target)?);
-        Ok(render::definitions(name, &kept, total))
+        let (found, unsearched) = self.definitions(&repo, name, target)?;
+        let (kept, total) = find::rank(name, found);
+        Ok(unsearched.after(render::definitions(name, &kept, total)))
     }
 
     /// The definitions `question` takes (named `name`, or starting with it,
     /// and one of its kinds) in the files of `target` in `repo` that
     /// `keeps` takes; unknown when one of those files is source the tools
-    /// do not outline that names it, which may define it too.
+    /// do not outline that names it, which may define it too, or code too
+    /// large to outline or unreadable.
     pub fn exact_definitions(
         &self,
         repo: &Repo,
@@ -123,8 +126,11 @@ impl Tools {
         if repo.hides_any() || self.other_code_may_define(repo, &paths, name, question.kinds) {
             return Ok(Exact::Unknown);
         }
-        let exact: Vec<Definition> = self
-            .definitions_among(repo, name, paths)?
+        let (found, unsearched) = self.definitions_among(repo, name, paths)?;
+        if !unsearched.is_empty() {
+            return Ok(Exact::Unknown);
+        }
+        let exact: Vec<Definition> = found
             .into_iter()
             .filter(|definition| question.takes(definition))
             .collect();
@@ -151,13 +157,13 @@ impl Tools {
     pub fn read_symbol_in(&self, repo: &Repo, name: &str, target: Option<&str>) -> Result<String> {
         let asked = asked(name)?;
         let wanted = Wanted::parse(asked);
-        let (exact, others): (Vec<_>, Vec<_>) = self
-            .definitions(repo, wanted.name, target)?
+        let (found, unsearched) = self.definitions(repo, wanted.name, target)?;
+        let (exact, others): (Vec<_>, Vec<_>) = found
             .into_iter()
             .partition(|definition| wanted.is(definition));
         if exact.is_empty() {
             let (kept, total) = find::rank(wanted.name, others);
-            return Ok(render::no_exact(asked, wanted.name, &kept, total));
+            return Ok(unsearched.after(render::no_exact(asked, wanted.name, &kept, total)));
         }
         let (mut exact, total) = find::rank(wanted.name, exact);
         let hidden = exact.split_off(READ_MAX.min(exact.len()));
@@ -167,7 +173,7 @@ impl Tools {
             bodies.push(Body::cut(definition, &source));
         }
         let left = total - bodies.len();
-        Ok(render::bodies(&bodies, &hidden, left))
+        Ok(unsearched.after(render::bodies(&bodies, &hidden, left)))
     }
 
     /// Whether one of `paths` is source in a language the tools do not
@@ -200,33 +206,42 @@ impl Tools {
     }
 
     /// Every definition whose name starts with `name`, from the outlines of
-    /// the code files of `target`.
+    /// the code files of `target`, and the files among them not read.
     fn definitions(
         &self,
         repo: &Repo,
         name: &str,
         target: Option<&str>,
-    ) -> Result<Vec<Definition>> {
+    ) -> Result<(Vec<Definition>, Unsearched)> {
         self.definitions_among(repo, name, scope::paths(repo, target)?)
     }
 
     /// Every definition whose name starts with `name`, from the outlines of
-    /// the code files among `paths`, through the same cache; a document is
-    /// not opened.
+    /// the code files among `paths`, through the same cache, and those of
+    /// them too large to outline or unreadable; a document is not opened.
     fn definitions_among(
         &self,
         repo: &Repo,
         name: &str,
         paths: Vec<String>,
-    ) -> Result<Vec<Definition>> {
+    ) -> Result<(Vec<Definition>, Unsearched)> {
         let code: Vec<String> = paths
             .into_iter()
             .filter(|path| self.outlines.defines(path))
             .collect();
         let found = self.outlines.each(repo, &code, |path, outline| {
-            find::matches(name, path, &outline.symbols)
+            (
+                find::matches(name, path, &outline.symbols),
+                outline.parsed_as,
+            )
         })?;
-        Ok(found.into_iter().flatten().collect())
+        let mut definitions = Vec::new();
+        let mut unsearched = Unsearched::default();
+        for (path, (matched, parsed_as)) in code.iter().zip(found) {
+            definitions.extend(matched);
+            unsearched.note(path, &parsed_as);
+        }
+        Ok((definitions, unsearched))
     }
 
     /// The repository as git has it now, for questions asked of it

@@ -31,10 +31,13 @@ const NEUTRAL: &[&str] = &[
     "core.hooksPath=/dev/null",
 ];
 /// After a subcommand that prints a diff (`diff`, `show`): no external diff
-/// and no text conversion, whatever the attributes name, and no look into a
-/// submodule's working tree or history, either of which starts git there
-/// under the submodule's own config (`diff.submodule=diff` would diff it
-/// with its `diff.external`).
+/// and no text conversion, whatever the attributes name, and no git started
+/// in a submodule. Asking whether one is dirty starts git in it, under its
+/// own config, whose filters were never listed here, and showing its
+/// history or diff (`diff.submodule=diff`) runs its `diff.external`. With
+/// `dirty` git only reads which commit a submodule is at, as it does with
+/// `all` too, and a moved one is still seen. Placed after anything a caller
+/// gave, so these win.
 pub const DIFF_OPTIONS: &[&str] = &[
     "--no-ext-diff",
     "--no-textconv",

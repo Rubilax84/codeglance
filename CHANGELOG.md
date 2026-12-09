@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+- **A path git lists reaches the disk only once checked.** A hand-written
+  `.git/index` can name `../outside/a.ts`, an absolute path or
+  `.git/config`, and git lists it as tracked: `map`, `find`, `read`, the
+  MCP tools and the grep guard read and printed files outside the
+  repository. Every path from git is now a `RepoPath`, whose only
+  constructor refuses anything but plain names (no `..`, `.`, empty part,
+  leading `/`, or `.git` in any letter case); the repository keys its
+  files by it and the one way to a file on disk takes it. A refused entry
+  is set aside unread. A known file is opened with `O_NOFOLLOW`, without
+  waiting, and judged by the opened handle, so a symlink or FIFO swapped in
+  after the scan is not read.
+- **The diff guard's neutral options win.** `git diff
+  --ignore-submodules=none HEAD` was measured with the call's option after
+  the guard's `--ignore-submodules=dirty`, so git asked a dirty submodule
+  for its status, running the clean filter its config names, before the
+  call was approved. The neutral options now come after the call's own,
+  and a call naming `--ignore-submodules` or `--submodule` is left to run
+  unmeasured.
+- **One unreadable file no longer fails every answer.** A tracked file
+  replaced by a symlink or a FIFO, or of mode 000, made `map`, `find`,
+  `read`, search and `review` fail whole. It is now listed as
+  `unreadable`, left out of the diff a review reads, and named on a closing
+  `not read:` line of `find`, `read` and `review`, which names files over
+  1 MiB too: a definition in one of those was answered as `no definition`.
+- **`review` names a default export's imports.** `export default function
+  widget()` used as `import Widget from './d1'` and `<Widget />` was
+  reported as used nowhere; each default import of its module is now
+  listed as `imported as  Widget in src/page.ts:1`.
+- **A variable is labelled as declared.** `export let v = 1, w = 2` was
+  outlined as two `const`s; `let` and `var` are now their own kinds.
+- **A Python file nested past the parser keeps its outer definitions.**
+  900 nested `def`s listed the 390th as top-level and `find f0` found
+  nothing; the definitions that start a line are now kept.
+- **The board.** A claim through a symlink out of the repository is
+  refused, and `release` of a path never claimed says so instead of
+  `Released`.
+
 - **git is run on the folder asked about, whatever the environment
   says.** An exported `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
   `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`,

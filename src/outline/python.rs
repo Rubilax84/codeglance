@@ -2,7 +2,9 @@
 //! methods and classes inside a class, decorators shown like Rust
 //! attributes, and module-level UPPER_CASE constants - also those under an
 //! `if`, `try` or `with` (`if TYPE_CHECKING:`, `try: import`), as far in as
-//! `MOST_NESTED`. A leading `_` keeps a name private.
+//! `MOST_NESTED`. A leading `_` keeps a name private. A file nested deeper
+//! than the parser follows is a tree of errors: its outermost definitions
+//! are still read from it, never one nested inside as if it were top-level.
 
 use super::nodes::{clip_decorator, joined, named_children, node_symbol, parse, text};
 use super::{Outliner, Symbol, SymbolKind, extension};
@@ -22,6 +24,10 @@ const COMPOUND: &[&str] = &[
     "finally_clause",
     "with_statement",
 ];
+/// What the parser makes of a file it cannot fit in a tree.
+const ERROR: &str = "ERROR";
+/// The keywords that open a definition, in a tree of errors.
+const OPENS: &[(&str, SymbolKind)] = &[("def", SymbolKind::Function), ("class", SymbolKind::Class)];
 
 pub struct Python;
 
@@ -37,7 +43,11 @@ impl Outliner for Python {
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(walker.block(tree.root_node(), Within::Module, Depth::top()))
+        let root = tree.root_node();
+        Ok(match root.kind() {
+            ERROR => walker.recovered(root),
+            _ => walker.block(root, Within::Module, Depth::top()),
+        })
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_python::LANGUAGE))
@@ -72,6 +82,44 @@ impl Walker<'_> {
             _ => None,
         };
         one.into_iter().collect()
+    }
+
+    /// The outermost definitions of a file the parser could not fit in a
+    /// tree: what starts a line is read as at the top; a `def` or `class`
+    /// the parser left in pieces runs to the next such line. One nested
+    /// inside is an error's part like any other and is left out.
+    fn recovered(&self, error: Node) -> Vec<Symbol> {
+        let mut cursor = error.walk();
+        let top: Vec<Node> = error
+            .children(&mut cursor)
+            .filter(|part| part.start_position().column == 0)
+            .collect();
+        let ends = top
+            .iter()
+            .skip(1)
+            .map(|next| next.start_position().row)
+            .chain(std::iter::once(last_line(error)));
+        let mut cursor = error.walk();
+        let parts: Vec<Node> = error.children(&mut cursor).collect();
+        top.iter()
+            .zip(ends)
+            .flat_map(|(part, end_line)| match part.is_named() {
+                true => self.statement(*part, Within::Module, Depth::top()),
+                false => self.opened(*part, &parts, end_line).into_iter().collect(),
+            })
+            .collect()
+    }
+
+    /// The definition the keyword `keyword` opens, named by the part right
+    /// after it among `parts`, up to `end_line`.
+    fn opened(&self, keyword: Node, parts: &[Node], end_line: usize) -> Option<Symbol> {
+        let (_, kind) = OPENS.iter().find(|(opens, _)| *opens == keyword.kind())?;
+        let at = parts.iter().position(|part| *part == keyword)?;
+        let name = parts.get(at + 1).filter(|n| n.kind() == "identifier")?;
+        let name = text(*name, self.source);
+        let mut symbol = node_symbol(*kind, name, keyword, !name.starts_with('_'));
+        symbol.end_line = end_line;
+        Some(symbol)
     }
 
     /// What the blocks and clauses of an `if`, `try` or `with` declare.
@@ -158,6 +206,12 @@ impl Walker<'_> {
         symbol.children = children;
         Some(symbol)
     }
+}
+
+/// The last line `node` holds: not the one after a final newline.
+fn last_line(node: Node) -> usize {
+    let end = node.end_position();
+    end.row + usize::from(end.column > 0)
 }
 
 fn is_upper_case(name: &str) -> bool {

@@ -20,12 +20,11 @@ pub fn blob_sha1(bytes: &[u8]) -> String {
     hasher.digest().to_string()
 }
 
-/// The git blob id of the file `path`, read a chunk at a time, so a file
+/// The git blob id of the open `file`, read a chunk at a time, so a file
 /// of any length is hashed in the memory of one chunk. An error when it
 /// does not hold the length it had when it was opened: it changed while
 /// it was read, and the id would be of neither content.
-pub fn blob_sha1_file(path: &Path) -> io::Result<String> {
-    let file = File::open(path)?;
+pub fn blob_sha1_file(file: File) -> io::Result<String> {
     let len = file.metadata()?.len();
     blob_sha1_of(file, len)
 }

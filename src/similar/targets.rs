@@ -52,7 +52,7 @@ pub fn collect(
     let mut targets = Vec::new();
     match changes {
         Changes::Since(reference) => {
-            for (path, lines) in diff::since(repo.root(), reference)? {
+            for (path, lines) in diff::since(repo, reference)? {
                 if repo.blob(&path).is_some() && probed(&path, reads) {
                     targets.push(known(path, Some(lines)));
                 }

@@ -9,8 +9,8 @@ use super::presence::{MarkGuard, alive};
 use super::recall::envai_on_path;
 use super::store::Board;
 use super::view::{
-    MICROS_PER_MINUTE, claims_of, latest, look_since, newest, news, open_claims, render, shown,
-    you_are,
+    MICROS_PER_MINUTE, claims_of, holds_claim, latest, look_since, newest, news, open_claims,
+    render, shown, you_are,
 };
 use anyhow::Result;
 use std::path::PathBuf;
@@ -185,18 +185,37 @@ impl Seat {
         Ok(answer)
     }
 
-    /// Releases the seat's claims of `given`, of all of them when empty.
+    /// Releases the seat's claims of `given`, of all of them when empty;
+    /// what it holds no claim of is said so, and nothing is written for it.
     pub fn release(&self, given: &[String], now: u64) -> Result<String> {
         let name = self.name();
         let files = claimed(&self.root, given)?;
-        let release =
-            Entry::release(&name, files.clone(), now).with_session(self.session().as_deref());
-        self.board.append(&release, &self.root)?;
-        let what = match files.is_empty() {
-            true => "all your claims".to_owned(),
-            false => files.join(", "),
-        };
-        Ok(format!("{}\nReleased {what}.", you_are(&name)))
+        let claims = open_claims(&self.board.entries(), now, alive);
+        let (held, unheld): (Vec<String>, Vec<String>) = files
+            .into_iter()
+            .partition(|file| holds_claim(&claims, &name, file));
+        let any_held = claims.iter().any(|claim| claim.by == name);
+        let mut answer = you_are(&name);
+        match (held.is_empty(), unheld.is_empty()) {
+            (true, true) if !any_held => answer.push_str("\nYou hold no claims: nothing released."),
+            (true, false) => {}
+            _ => {
+                let release = Entry::release(&name, held.clone(), now)
+                    .with_session(self.session().as_deref());
+                self.board.append(&release, &self.root)?;
+                answer.push_str(&match held.is_empty() {
+                    true => "\nReleased all your claims.".to_owned(),
+                    false => format!("\nReleased {}.", held.join(", ")),
+                });
+            }
+        }
+        if !unheld.is_empty() {
+            answer.push_str(&format!(
+                "\nYou hold no claim of {}: nothing released for it.",
+                unheld.join(", ")
+            ));
+        }
+        Ok(answer)
     }
 }
 
@@ -393,5 +412,58 @@ mod tests {
         );
         assert!(!other.look(8 * MIN).contains("Claimed:"));
         assert!(me.release(&["../x".to_owned()], 9 * MIN).is_err());
+    }
+
+    /// A release says which of the names given the seat held no claim of,
+    /// and writes nothing for them; with none named and none held, it says
+    /// that nothing was released.
+    #[test]
+    fn a_release_of_what_was_never_claimed_says_so() {
+        let repo = Repo::new();
+        let me = repo.named("me");
+        let written = || repo.board().entries().len();
+        let none = me.release(&[], MIN).unwrap();
+        assert!(
+            none.ends_with("You hold no claims: nothing released."),
+            "{none}"
+        );
+        assert_eq!(written(), 0);
+        repo.named("other")
+            .claim(&["z.rs".to_owned()], "", None, MIN)
+            .unwrap();
+        me.claim(
+            &["x.rs".to_owned(), "src/a.rs#Cart".to_owned()],
+            "",
+            None,
+            MIN,
+        )
+        .unwrap();
+        let before = written();
+        let never = me.release(&["z.rs".to_owned()], 2 * MIN).unwrap();
+        assert!(
+            never.ends_with("You hold no claim of z.rs: nothing released for it."),
+            "{never}"
+        );
+        assert!(!never.contains("Released"), "{never}");
+        assert_eq!(written(), before, "nothing is written");
+        let mixed = me
+            .release(&["x.rs".to_owned(), "y.rs".to_owned()], 3 * MIN)
+            .unwrap();
+        assert!(
+            mixed.ends_with("Released x.rs.\nYou hold no claim of y.rs: nothing released for it."),
+            "{mixed}"
+        );
+        let file = me.release(&["src/a.rs".to_owned()], 4 * MIN).unwrap();
+        assert!(
+            file.ends_with("Released src/a.rs."),
+            "a file releases its symbols: {file}"
+        );
+        let again = me.release(&["x.rs".to_owned()], 5 * MIN).unwrap();
+        assert!(again.contains("You hold no claim of x.rs"), "{again}");
+        let all = me.release(&[], 6 * MIN).unwrap();
+        assert!(
+            all.ends_with("You hold no claims: nothing released."),
+            "{all}"
+        );
     }
 }
