@@ -533,9 +533,11 @@ Languages: TypeScript (`.ts .mts .cts`, `.tsx`), JavaScript
 through tree-sitter, the script blocks of Vue (`.vue`), Svelte (`.svelte`)
 and Astro (`.astro`, with its frontmatter), and Markdown. A TypeScript
 `namespace`, `module 'x'` and `declare global` are modules holding what
-they declare; a Python class holds the classes declared in it, and a
+they declare, and a variable is labelled `const`, `let` or `var` as it
+is declared; a Python class holds the classes declared in it, a
 definition under `if`, `try` or `with` is outlined where the statement
-stands. In Java a record is
+stands, and a file nested deeper than the parser follows keeps the
+definitions that start a line. In Java a record is
 a class, an annotation type an interface, a `static final` field a constant
 and `public` is `export`. A script block is read as TypeScript with
 `lang="ts"` (always in Astro), otherwise as JavaScript; a `</script` inside
@@ -734,7 +736,11 @@ the name or a use the import rules cannot follow, after them as `used by
 name`. An import that renames it (`from shop import helper as h`,
 `import { total as sum }`, `use shop::total as sum`) is not followed: it is
 listed as `used imported as  h in app/use.py:1`, and the definition is
-then `none by its own name`, never `nowhere else`. A language without a
+then `none by its own name`, never `nowhere else`. A JavaScript or
+TypeScript default export is listed the same way under each name a default
+import of its module gives it (`import Widget from './widget'` as
+`imported as  Widget in src/page.ts:1`), the module told by its file's
+name, or its folder's for an `index` file. A language without a
 grammar is matched by name, as before. A Rust
 `#[test]`, or a module under `#[cfg(test)]`, is a test where it stands, and
 is not reviewed itself. It reads every file of code
@@ -890,7 +896,9 @@ model:
   name), with why. A claim holds for 120 minutes (at most 480) and ends
   sooner when its agent releases it or its server ends. Whoever claims a
   file someone else holds is told who, and asked to agree first. Nothing is
-  locked: a claim is a word to the others, not a lock.
+  locked: a claim is a word to the others, not a lock. A path that leaves
+  the repository, by `..` or through a symlink, is refused; a release names
+  what its agent held no claim of instead of saying it released it.
 - **A symbol of a file** is claimed as `path#Symbol`, named as
   `read_symbol` names it: `src/cart.ts#Cart.total`, `src/lib.rs#Parser.parse`
   (or `Parser::parse`); the symbol is letters, digits and `_ . : $`, at most
@@ -1084,13 +1092,20 @@ so every path goes through one guard:
 - A path is resolved against the repository root (on the command line,
   against the current directory inside it) and refused if it leaves
   it (`../`, an absolute path elsewhere, `~/.ssh/...`). Symlinks are never
-  followed. In a folder of repositories only the directories right under
+  followed: a known file is opened with `O_NOFOLLOW` and judged by the
+  opened handle, so one swapped for a symlink or a FIFO after it was looked
+  at is not read. A path git itself lists is used only when every part of
+  it is a plain name (no `..`, `.`, empty part, leading `/` or `.git` in
+  any letter case), so a hand-written index naming `../outside/a.ts` or
+  `.git/config` reads nothing: such an entry is set aside unread. In a folder of repositories only the directories right under
   it with a `.git` of their own are read; hidden ones, symlinks and loose
   files in the folder are not.
 - `git` is run with argument lists, never through a shell, and runs
   nothing the repository's own config names: no file system monitor,
   filter, external diff, text conversion, signature program, pager or
-  hook, no submodule diffed under its own config, and no fetch of a
+  hook, no submodule entered (`--ignore-submodules=dirty
+  --submodule=short`, placed after any option the call gave, so the call
+  cannot turn them back), and no fetch of a
   missing object from a promisor remote (no transport is allowed at
   all). A git command that has not ended after 30 s is stopped.
 - A file git was told not to watch (assume-unchanged, skip-worktree) is
@@ -1177,7 +1192,12 @@ so every path goes through one guard:
   it was written.
 - A file over 1 MiB is listed as `large` and never read: no outline, no
   line count, no chunks for search; a changed one is still hashed for its
-  blob id, a chunk at a time.
+  blob id, a chunk at a time. A known file that cannot be read now
+  (replaced by a symlink or a FIFO, or mode 000) is listed as `unreadable`
+  and left out of the diff a review reads. `find_symbol`, `read_symbol`
+  and `review` end with a line naming either kind (`not read: 2 over 1 MiB
+  (a.js, b.js); 1 unreadable (bad.ts)`), and the grep guard lets a grep
+  for a definition run while one is unread.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined (fields are only counted); nor are Markdown's underlined
   (setext) headings or a numbered item that fits on one line, nor Rust's
