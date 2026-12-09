@@ -114,7 +114,12 @@ pub fn run(cli: Cli) -> Result<()> {
         } => search()
             .context(SETUP)?
             .search(&query, target(given).as_deref())?,
-        Command::Review { diff, pr, strict } => return review(&root, diff, pr, strict),
+        Command::Review {
+            diff,
+            pr,
+            strict,
+            depth,
+        } => return review(&root, diff, pr, strict, depth),
         Command::Board { name } => seat(&root, &name)?.look(board::now()),
         Command::Note { text, name } => seat(&root, &name)?.note(&text, board::now())?,
         Command::Claim {
@@ -144,16 +149,23 @@ pub fn run(cli: Cli) -> Result<()> {
 /// a limit; 1 stays an error, so a gate tells the two apart.
 const PAST_A_LIMIT: i32 = 2;
 
-/// The review on stdout; with `strict`, each limit a grown type is past on
-/// stderr, and the exit status says so.
-fn review(root: &Root, diff: Option<String>, pr: Option<u32>, strict: bool) -> Result<()> {
+/// The review on stdout, callers followed `depth` levels up; with
+/// `strict`, each limit a grown type is past on stderr, and the exit
+/// status says so.
+fn review(
+    root: &Root,
+    diff: Option<String>,
+    pr: Option<u32>,
+    strict: bool,
+    depth: usize,
+) -> Result<()> {
     let repository = root.repository().context(ONE_REPOSITORY)?;
     let reference = match (diff, pr) {
         (Some(reference), _) => reference,
         (None, Some(number)) => pull_request::checked_out(repository, number)?,
         (None, None) => unreachable!("clap requires --diff or --pr"),
     };
-    let verdict = Review::standard(repository.to_path_buf()).verdict(&reference)?;
+    let verdict = Review::standard(repository.to_path_buf()).verdict_at(&reference, depth)?;
     println!("{}", fit(&verdict.text));
     if strict && !verdict.breaches.is_empty() {
         for breach in &verdict.breaches {

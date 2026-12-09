@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`review` follows callers of callers.** Under each changed definition
+  it lists the callers up to two levels above the direct ones (`--depth 1`
+  to `3`, `depth` in `review_diff`) and every test reached through them,
+  marked `names it` or `2 up`, the closest first. Found by name like the
+  uses, and said so; one more pass over the code a level, a name in over
+  200 places or past 64 a level is counted, not followed.
 - **Claims are held at commit by git's own hook.** `codeglance hook
   pre-commit` refuses a commit that stages changes in what another agent
   claimed on the board, naming who, why and until when (UTC, and the

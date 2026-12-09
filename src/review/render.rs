@@ -3,7 +3,7 @@
 //! tested, each file of those once with its lines.
 
 use super::limits::breaches;
-use super::{Place, Renamed, Row, Shape, Uses};
+use super::{Place, Reach, Renamed, Row, Shape, Uses};
 use std::collections::BTreeMap;
 
 /// At most this many definitions are listed: a change past it is better
@@ -18,6 +18,12 @@ const GROWN: &str = "Types it grows, whole: read every part before a SOLID verdi
 const NOTE: &str = "Uses are names in code, not in comments or strings: \"used\" in its own file \
 or one importing it, \"by name\" with no import of it, maybe another symbol or an injected use. \
 Second implementations: codeglance similar --diff";
+/// Said once under a map that follows callers.
+const CHAIN_NOTE: &str = "Callers and the tests reached through them are followed by name, \
+not by types or imports: approximate, a name too common is not followed";
+/// Of the callers above the direct ones, and of the tests reached, at most
+/// this many are listed.
+const REACHED_SHOWN: usize = 8;
 /// What a list says when only names were found.
 const NONE_CONFIRMED: &str = "none through an import";
 const BY_NAME: &str = "by name";
@@ -26,13 +32,14 @@ const BY_NAME: &str = "by name";
 const NONE_BY_ITS_NAME: &str = "none by its own name";
 const RENAMED: &str = "imported as";
 
-pub fn review(rows: &[Row], shapes: &[Shape], reference: &str) -> String {
+pub fn review(rows: &[Row], reaches: &[Reach], shapes: &[Shape], reference: &str) -> String {
     if rows.is_empty() {
         return format!("no definition in code (tests left out) changed since {reference}");
     }
     let mut lines = Vec::new();
     let mut file = None;
-    for row in rows.iter().take(ROWS_MAX) {
+    let mut chained = false;
+    for (at, row) in rows.iter().take(ROWS_MAX).enumerate() {
         let d = &row.definition;
         if file != Some(d.path.as_str()) {
             lines.push(d.path.clone());
@@ -50,6 +57,10 @@ pub fn review(rows: &[Row], shapes: &[Shape], reference: &str) -> String {
         ));
         lines.extend(uses("used ", &row.used, "nowhere else"));
         lines.extend(uses("tests", &row.tests, "none names it"));
+        if let Some(reach) = reaches.get(at).filter(|reach| reach.beyond_direct()) {
+            lines.extend(reached(reach));
+            chained = true;
+        }
     }
     if rows.len() > ROWS_MAX {
         lines.push(format!(
@@ -58,8 +69,66 @@ pub fn review(rows: &[Row], shapes: &[Shape], reference: &str) -> String {
         ));
     }
     lines.extend(grown(shapes));
+    if chained {
+        lines.push(format!("{CHAIN_NOTE}."));
+    }
     lines.push(format!("{NOTE} {reference}"));
     lines.join("\n")
+}
+
+/// `callers  2 up: Seat.look, run; 3 up: main` and `tests reached  3,
+/// closest first: a.rs:12 claims_hold (names it), b.rs:40 board (2 up)`.
+fn reached(reach: &Reach) -> Vec<String> {
+    let lead = format!("{INDENT}{INDENT}");
+    let mut lines = Vec::new();
+    if !reach.callers.is_empty() || reach.cut > 0 {
+        let mut levels: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+        for (level, caller) in reach.callers.iter().take(REACHED_SHOWN) {
+            levels.entry(*level).or_default().push(caller);
+        }
+        let mut shown: Vec<String> = levels
+            .iter()
+            .map(|(level, callers)| format!("{level} up: {}", callers.join(", ")))
+            .collect();
+        if reach.callers.len() > REACHED_SHOWN {
+            shown.push(format!("… {} more", reach.callers.len() - REACHED_SHOWN));
+        }
+        if reach.cut > 0 {
+            shown.push(format!(
+                "{} not followed (too common or too many)",
+                reach.cut
+            ));
+        }
+        lines.push(format!("{lead}callers  {}", shown.join("; ")));
+    }
+    if reach.tests.iter().any(|test| test.level > 1) {
+        let mut shown: Vec<String> = reach
+            .tests
+            .iter()
+            .take(REACHED_SHOWN)
+            .map(|test| {
+                let within = test
+                    .place
+                    .within
+                    .as_deref()
+                    .map_or(String::new(), |w| format!(" {w}"));
+                let how = match test.level {
+                    1 => "names it".to_owned(),
+                    level => format!("{level} up"),
+                };
+                format!("{}:{}{within} ({how})", test.place.path, test.place.line)
+            })
+            .collect();
+        if reach.tests.len() > REACHED_SHOWN {
+            shown.push(format!("… {} more", reach.tests.len() - REACHED_SHOWN));
+        }
+        lines.push(format!(
+            "{lead}tests reached  {}, closest first: {}",
+            reach.tests.len(),
+            shown.join(", ")
+        ));
+    }
+    lines
 }
 
 /// Each grown type whole, its size and where each part of it is, so that

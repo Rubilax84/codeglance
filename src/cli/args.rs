@@ -2,7 +2,7 @@
 //! commands, as clap reads them.
 
 use clap::{ArgGroup, Parser, Subcommand};
-use codeglance::{grammar, sessions};
+use codeglance::{grammar, review, sessions};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -95,6 +95,16 @@ pub enum Command {
         /// (methods, fields, deps), each named on stderr: a gate for CI.
         #[arg(long)]
         strict: bool,
+        /// How many levels of callers to follow, by name, for the tests
+        /// that reach a definition through them (1: direct uses only).
+        #[arg(
+            long,
+            value_name = "N",
+            default_value_t = review::CHAIN_DEPTH,
+            value_parser = clap::builder::RangedU64ValueParser::<usize>::new()
+                .range(1..=review::CHAIN_DEPTH_MAX as u64)
+        )]
+        depth: usize,
     },
     /// How the latest sessions of the project in the current directory (and
     /// their subagents) looked things up: codeglance, grep, a language

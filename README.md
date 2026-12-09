@@ -542,8 +542,10 @@ apps/shop/src/cart.ts:40-44  method  orderAll  (in Cart)
 **search_code** `query`, optional `target` - code found by what it does,
 when the agent does not know a name (see [Semantic search](#semantic-search)).
 
-**review_diff** `ref` - the text of `codeglance review --diff <ref>`:
-each definition the change adds or rewrites with its uses and tests, and
+**review_diff** `ref`, optional `depth` - the text of `codeglance review
+--diff <ref> --depth <depth>`: each definition the change adds or rewrites
+with its uses and tests, the callers of its callers and the tests reached
+through them, and
 each type it grows measured whole (see [Review map](#review-map)). The ref
 is checked as `--diff`'s is; in a folder of repositories it refuses, as the
 command does.
@@ -788,7 +790,24 @@ TypeScript default export is listed the same way under each name a default
 import of its module gives it (`import Widget from './widget'` as
 `imported as  Widget in src/page.ts:1`), the module told by its file's
 name, or its folder's for an `index` file. A language without a
-grammar is matched by name, as before. A Rust
+grammar is matched by name, as before.
+
+The callers are then followed up, by name like the uses: the symbols that
+use a caller of the definition, and theirs, two levels by default
+(`--depth 1` to `3`; `review_diff` takes `depth`). Two lines say what that
+reaches, only when it reaches more than the direct uses:
+
+```
+    callers  2 up: Shop.checkout, handler; 3 up: main
+    tests reached  3, closest first: libs/orders/src/lib/order.spec.ts:8 (names it), apps/shop/src/shop.spec.ts:30 (2 up), apps/shop/e2e/buy.spec.ts:4 (3 up)
+```
+
+A test that names a caller two levels up exercises the change through it,
+so a definition no test names may still be tested. It is approximate both
+ways: a caller is found by its name, not through types or imports, and a
+name that stands in more than 200 places (`new`, `run`), or past the 64
+names one level looks up, is not followed but counted (`1 not followed`).
+Each level past the first reads the code once more. A Rust
 `#[test]`, or a module under `#[cfg(test)]`, is a test where it stands, and
 is not reviewed itself. It reads every file of code
 once, about a second for 7,000 files and 37 MB, and needs no model; for a
