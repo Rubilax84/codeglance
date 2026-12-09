@@ -9,6 +9,7 @@ use super::entry::{Entry, Kind};
 use super::marks::Marks;
 use super::presence::{Mark, MarkGuard, parent};
 use crate::hash::path_key;
+use crate::home::home;
 use crate::sessions::session_dir::{PRIVATE_FILE_MODE, create_private_dir};
 use anyhow::{Context, Result};
 use std::collections::HashSet;
@@ -25,7 +26,6 @@ const ROOT_FILE: &str = "root";
 const PRUNE_BYTES: u64 = 256 * 1024;
 /// How long an entry is kept once the board has grown.
 pub const KEPT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
-const HOME_ENV: &str = "HOME";
 
 #[derive(Clone)]
 pub struct Board {
@@ -42,7 +42,7 @@ impl Board {
 
     /// `$HOME/.cache/codeglance/board`, or `None` without a home directory.
     pub fn boards_dir() -> Option<PathBuf> {
-        std::env::var_os(HOME_ENV).map(|home| PathBuf::from(home).join(BOARDS_DIR))
+        home().map(|home| home.join(BOARDS_DIR))
     }
 
     pub fn dir(&self) -> &Path {

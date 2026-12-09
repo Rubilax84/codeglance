@@ -12,16 +12,15 @@ use std::time::SystemTime;
 /// default one; its sessions are the ones to count.
 const CONFIG_ENV: &str = "CLAUDE_CONFIG_DIR";
 const DEFAULT_CONFIG: &str = ".claude";
-const HOME_ENV: &str = "HOME";
 const PROJECTS_DIR: &str = "projects";
 const TRANSCRIPT_EXTENSION: &str = "jsonl";
 
-/// `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude`; `None` with neither.
+/// `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude` (an absolute `$HOME`); `None`
+/// with neither.
 pub fn config_dir() -> Option<PathBuf> {
-    let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
-    match set(CONFIG_ENV) {
+    match std::env::var_os(CONFIG_ENV).filter(|value| !value.is_empty()) {
         Some(config) => Some(PathBuf::from(config)),
-        None => set(HOME_ENV).map(|home| PathBuf::from(home).join(DEFAULT_CONFIG)),
+        None => crate::home::home().map(|home| home.join(DEFAULT_CONFIG)),
     }
 }
 

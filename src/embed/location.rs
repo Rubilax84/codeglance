@@ -5,7 +5,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 pub const MODEL_ENV: &str = "CODEGLANCE_MODEL";
-const HOME_ENV: &str = "HOME";
 const TOKENIZER_FILE: &str = "tokenizer.json";
 /// Under the home directory, where `codeglance model` unpacks the model
 /// and its tokenizer and `scripts/coreml/README.md` writes the model.
@@ -29,7 +28,7 @@ impl ModelLocation {
     /// the home directory; `None` when the model or tokenizer is missing.
     pub fn find(model: Option<PathBuf>, tokenizer: Option<PathBuf>) -> Option<ModelLocation> {
         let env = std::env::var_os(MODEL_ENV).filter(|value| !value.is_empty());
-        let home = std::env::var_os(HOME_ENV).map(PathBuf::from);
+        let home = crate::home::home();
         ModelLocation::resolve(model, tokenizer, env, home)
     }
 

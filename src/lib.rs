@@ -36,6 +36,7 @@ pub mod find;
 pub mod fit;
 pub mod grammar;
 pub mod hash;
+pub mod home;
 pub mod hook;
 pub mod index;
 pub mod jsonc;

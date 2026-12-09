@@ -6,6 +6,7 @@
 pub mod project;
 pub(crate) mod session_dir;
 
+use crate::home::home;
 pub use session_dir::{SESSIONS_CAP, drop_older_formats, prune, tidy, trim};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -17,11 +18,10 @@ pub const SESSIONS_DIR: &str = ".cache/codeglance/sessions";
 pub const SESSIONS_KEPT: Duration = Duration::from_secs(200 * 24 * 60 * 60);
 /// How many of a project's latest sessions `stats` counts when not told.
 pub const LATEST_SESSIONS: usize = 10;
-const HOME_ENV: &str = "HOME";
 
 /// `$HOME/.cache/codeglance/sessions`, or `None` without a home directory.
 pub fn sessions_dir() -> Option<PathBuf> {
-    std::env::var_os(HOME_ENV).map(|home| PathBuf::from(home).join(SESSIONS_DIR))
+    home().map(|home| home.join(SESSIONS_DIR))
 }
 
 /// How many characters of a session's name tell it from the others in a

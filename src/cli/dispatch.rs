@@ -167,7 +167,8 @@ fn seat(root: &Root, name: &str) -> Result<Seat> {
         !name.is_empty() && name.chars().count() <= SEAT_NAME_CHARS && !name.contains(['\n', '"']),
         "a name on the board is one line of at most {SEAT_NAME_CHARS} characters, without quotes"
     );
-    let boards = Board::boards_dir().context("no board without a home directory: set HOME")?;
+    let boards = Board::boards_dir()
+        .context("no board without a home directory: set HOME to an absolute path")?;
     let board = Board::new(&boards, root.dir());
     anyhow::ensure!(
         !board.marks().is_running_seat(name),
