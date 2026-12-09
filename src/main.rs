@@ -15,6 +15,7 @@ fn main() {
         }
         Command::Hook { git: Some(hook) } => cli::hook::git(hook),
         Command::Model => cli::model::install(),
+        Command::Doctor { json } => cli::doctor::run(&cli, *json),
         Command::Recall { args } => cli::recall::forward(args),
         Command::Grammar { action } => grammar::run(action),
         Command::Stats {

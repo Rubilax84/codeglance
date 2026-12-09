@@ -15,7 +15,7 @@ pub fn embedder(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Option<
 
 /// The model in the default folder, downloaded when it is not there yet.
 pub fn install() -> Result<()> {
-    if !cfg!(target_os = "macos") {
+    if !embed::RUNS_HERE {
         anyhow::bail!("semantic search runs the model on Core ML, which is macOS only");
     }
     // The model goes under the home directory, in the folder it is looked for.

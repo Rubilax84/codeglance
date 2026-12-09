@@ -119,13 +119,19 @@ impl Root {
 /// `root`'s own. Safe to share: an entry is keyed by the blob id of the
 /// content it was made from, checked against that content when written.
 pub fn shared_cache(root: &Path) -> CacheDir {
+    CacheDir::of(&main_checkout(root))
+}
+
+/// The directory whose cache folder `shared_cache` is: the main checkout
+/// of the repository at `root`, or `root` when git cannot say.
+pub fn main_checkout(root: &Path) -> PathBuf {
     let main = git::common_dir(root, git::CALL_LIMIT).ok().map(|common| {
         match common.file_name() == Some(GIT_DIR.as_ref()) {
             true => common.parent().map_or(common.clone(), Path::to_path_buf),
             false => common,
         }
     });
-    CacheDir::of(main.as_deref().unwrap_or(root))
+    main.unwrap_or_else(|| root.to_path_buf())
 }
 
 /// The name of a checkout's git directory.

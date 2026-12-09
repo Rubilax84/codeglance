@@ -178,6 +178,15 @@ pub enum Command {
         #[command(flatten)]
         name: SeatName,
     },
+    /// When codeglance seems not to work: which repository it would serve
+    /// here, its cache, the semantic search model, the server and hooks
+    /// registered in Claude Code, Codex and Antigravity, and this version.
+    /// Read only, no network; exits 1 when a check fails.
+    Doctor {
+        /// The report as one JSON object.
+        #[arg(long)]
+        json: bool,
+    },
     /// Download the semantic search model once (macOS, 252 MB): checked
     /// against its pinned checksum, unpacked into ~/.cache/codeglance/coreml.
     Model,

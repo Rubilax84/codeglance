@@ -1,0 +1,284 @@
+//! Whether an agent runs `codeglance hook`: an entry naming it in the
+//! agent's global hook file or this repository's, wherever in the file
+//! (each agent nests its events its own way), and whether its program is
+//! there. Only codeglance's own commands are looked at.
+
+use super::agents::Agent;
+use super::json_file::{Format, Read, read};
+use super::mcp::SERVER;
+use super::runs::runs;
+use super::shown_path::shown_path;
+use super::{Check, Probe};
+use serde_json::Value;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+const COMMAND: &str = "command";
+const HOOK_WORD: &str = "hook";
+
+pub struct HookProbe {
+    name: String,
+    files: Vec<PathBuf>,
+    add: &'static str,
+    path: Option<OsString>,
+    home: Option<PathBuf>,
+}
+
+impl HookProbe {
+    /// `path` is the `PATH` a bare command is looked up in.
+    pub fn new(agent: &Agent, path: Option<OsString>, home: Option<PathBuf>) -> HookProbe {
+        HookProbe {
+            name: format!("{} hooks", agent.name),
+            files: agent.hooks.clone(),
+            add: agent.add_hooks,
+            path,
+            home,
+        }
+    }
+
+    fn shown(&self, path: &Path) -> String {
+        shown_path(path, self.home.as_deref())
+    }
+}
+
+impl Probe for HookProbe {
+    fn check(&self) -> Check {
+        let name = &self.name;
+        if self.files.is_empty() {
+            return Check::warn(
+                name,
+                "unknown: no home directory to find its hooks under",
+                "set HOME to your home directory",
+            );
+        }
+        let mut found = Vec::new();
+        for file in &self.files {
+            let shown = self.shown(file);
+            match read(file, Format::Json) {
+                Read::Missing => {}
+                Read::Unreadable(why) => {
+                    let hint = format!("make {shown} readable by you");
+                    return Check::fail(name, format!("{shown} cannot be read: {why}"), hint);
+                }
+                Read::Malformed(why) => {
+                    return Check::fail(name, format!("{shown} is {why}"), format!("fix {shown}"));
+                }
+                Read::Parsed(value) => {
+                    let commands = hook_commands(&value);
+                    if let Some(first) = commands.first() {
+                        found.push((shown, commands.len(), first.to_string()));
+                    }
+                }
+            }
+        }
+        let Some((_, _, command)) = found.first() else {
+            return Check::warn(name, "`codeglance hook` is not installed", self.add);
+        };
+        let at = found
+            .iter()
+            .map(|(file, count, _)| format!("{count} in {file}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let program = command.split_whitespace().next().unwrap_or_default();
+        match runs(program, self.path.as_ref(), self.home.as_ref()) {
+            Ok(program) => Check::ok(name, format!("installed, {at}: runs {program}")),
+            Err(broken) => Check::fail(
+                name,
+                format!("installed, {at}, but {}", broken.detail),
+                broken.hint,
+            ),
+        }
+    }
+}
+
+/// Every `command` anywhere in `value` that runs `codeglance hook`.
+fn hook_commands(value: &Value) -> Vec<&str> {
+    match value {
+        Value::Object(map) => {
+            let own = map
+                .get(COMMAND)
+                .and_then(Value::as_str)
+                .filter(|command| is_hook(command));
+            own.into_iter()
+                .chain(map.values().flat_map(hook_commands))
+                .collect()
+        }
+        Value::Array(items) => items.iter().flat_map(hook_commands).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `codeglance hook`, the program by its name or a path to it.
+fn is_hook(command: &str) -> bool {
+    let mut words = command.split_whitespace();
+    let program = words.next().map(Path::new).and_then(Path::file_name);
+    program.is_some_and(|name| name == SERVER) && words.next() == Some(HOOK_WORD)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::doctor::State;
+    use crate::doctor::agents::Places;
+    use serde_json::json;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn runnable(file: &Path, mode: u32) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "").unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn write(file: &Path, text: &str) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+
+    fn settings(command: &str) -> String {
+        let entry = json!({"type": "command", "command": command});
+        let other = json!({"type": "command", "command": "other --token secret"});
+        json!({"hooks": {
+            "PreToolUse": [{"matcher": "Read", "hooks": [entry, other]}],
+            "SessionStart": [{"hooks": [entry]}],
+        }})
+        .to_string()
+    }
+
+    /// Agent `n` (0 Claude, 1 Codex, 2 Antigravity) in `home`, `bin` the PATH.
+    fn check(home: &Path, n: usize, root: Option<&Path>) -> Check {
+        runnable(&home.join("bin").join(SERVER), 0o755);
+        let places = Places {
+            home: Some(home.to_path_buf()),
+            ..Places::default()
+        };
+        let agent = &places.agents(root)[n];
+        let path = Some(OsString::from(home.join("bin")));
+        HookProbe::new(agent, path, Some(home.to_path_buf())).check()
+    }
+
+    #[test]
+    fn installed_hooks_are_counted_and_their_program_found() {
+        let home = tempfile::tempdir().unwrap();
+        write(
+            &home.path().join(".claude/settings.json"),
+            &settings("codeglance hook"),
+        );
+        let check = check(home.path(), 0, None);
+        assert_eq!(check.state, State::Ok, "{check:?}");
+        assert_eq!(
+            check.detail,
+            "installed, 2 in ~/.claude/settings.json: runs ~/bin/codeglance"
+        );
+        assert!(!check.detail.contains("secret"));
+    }
+
+    #[test]
+    fn codex_s_hooks_and_antigravity_s_named_block_are_found() {
+        let home = tempfile::tempdir().unwrap();
+        write(
+            &home.path().join(".codex/hooks.json"),
+            &settings("codeglance hook"),
+        );
+        let agy = json!({"codeglance": {"PreToolUse": [{"matcher": "*", "hooks": [
+            {"type": "command", "command": "codeglance hook", "timeout": 10}]}]}});
+        write(
+            &home.path().join(".gemini/config/hooks.json"),
+            &agy.to_string(),
+        );
+        assert_eq!(check(home.path(), 1, None).state, State::Ok);
+        assert!(
+            check(home.path(), 2, None)
+                .detail
+                .starts_with("installed, 1 in")
+        );
+    }
+
+    #[test]
+    fn the_repository_s_own_hook_file_counts_too() {
+        let (home, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        write(
+            &root.path().join(".claude/settings.json"),
+            &settings("codeglance hook"),
+        );
+        let check = check(home.path(), 0, Some(root.path()));
+        assert_eq!(check.state, State::Ok, "{check:?}");
+    }
+
+    #[test]
+    fn no_file_or_no_codeglance_entry_is_a_warning_with_the_way_to_add_it() {
+        let home = tempfile::tempdir().unwrap();
+        let none = check(home.path(), 0, None);
+        assert_eq!(none.state, State::Warn);
+        assert!(none.hint.unwrap().contains("settings.json"));
+        write(
+            &home.path().join(".claude/settings.json"),
+            &settings("codeglance serve"),
+        );
+        assert_eq!(
+            check(home.path(), 0, None).state,
+            State::Warn,
+            "not the hook"
+        );
+    }
+
+    #[test]
+    fn a_hook_whose_program_is_missing_or_not_executable_is_a_failure() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(".claude/settings.json");
+        write(&file, &settings("/gone/codeglance hook"));
+        let gone = check(home.path(), 0, None);
+        assert_eq!(gone.state, State::Fail);
+        assert!(
+            gone.detail
+                .ends_with("`/gone/codeglance` is not found (as a path, or on PATH)"),
+            "{}",
+            gone.detail
+        );
+        let plain = home.path().join("plain/codeglance");
+        runnable(&plain, 0o644);
+        write(&file, &settings(&format!("{} hook", plain.display())));
+        let blocked = check(home.path(), 0, None);
+        assert_eq!(blocked.state, State::Fail);
+        assert!(
+            blocked.detail.ends_with("is not executable"),
+            "{}",
+            blocked.detail
+        );
+    }
+
+    #[test]
+    fn a_malformed_or_unreadable_hook_file_is_a_failure_not_a_panic() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(".claude/settings.json");
+        write(&file, "{\"hooks\": [");
+        let malformed = check(home.path(), 0, None);
+        assert_eq!(malformed.state, State::Fail);
+        assert!(
+            malformed.detail.contains("is not valid JSON"),
+            "{}",
+            malformed.detail
+        );
+        write(&file, "{}");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(check(home.path(), 0, None).state, State::Fail);
+    }
+
+    #[test]
+    fn without_a_home_the_hooks_are_unknown() {
+        let agent = &Places::default().agents(None)[0];
+        let check = HookProbe::new(agent, None, None).check();
+        assert_eq!(check.state, State::Warn);
+        assert!(check.detail.starts_with("unknown"));
+    }
+
+    #[test]
+    fn only_codeglance_hook_is_codeglance_s_hook() {
+        assert!(is_hook("codeglance hook"));
+        assert!(is_hook("/opt/bin/codeglance hook"));
+        assert!(!is_hook("codeglance serve"));
+        assert!(!is_hook("notcodeglance hook"));
+        assert!(!is_hook("codeglance"));
+        assert!(!is_hook(""));
+    }
+}
