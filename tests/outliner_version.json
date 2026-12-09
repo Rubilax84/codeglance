@@ -1,5 +1,5 @@
 {
-  "version": "outliners-5",
+  "version": "outliners-6",
   "outlines": {
     "Sample.java": {
       "parsed_as": "java",
@@ -603,7 +603,7 @@
     },
     "sample.ts": {
       "parsed_as": "typescript",
-      "lines": 23,
+      "lines": 24,
       "symbols": [
         {
           "kind": "interface",
@@ -762,20 +762,56 @@
           "children": []
         },
         {
+          "kind": "const",
+          "name": "useCart",
+          "exported": true,
+          "decorator": null,
+          "start_line": 22,
+          "end_line": 22,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "shopCart",
+          "exported": true,
+          "decorator": null,
+          "start_line": 22,
+          "end_line": 22,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "restCart",
+          "exported": true,
+          "decorator": null,
+          "start_line": 22,
+          "end_line": 22,
+          "children": []
+        },
+        {
+          "kind": "const",
+          "name": "first",
+          "exported": true,
+          "decorator": null,
+          "start_line": 22,
+          "end_line": 22,
+          "children": []
+        },
+        {
           "kind": "module",
           "name": "m",
           "exported": false,
           "decorator": null,
-          "start_line": 22,
-          "end_line": 22,
+          "start_line": 23,
+          "end_line": 23,
           "children": [
             {
               "kind": "function",
               "name": "f",
               "exported": true,
               "decorator": null,
-              "start_line": 22,
-              "end_line": 22,
+              "start_line": 23,
+              "end_line": 23,
               "children": []
             }
           ]
@@ -785,16 +821,16 @@
           "name": "Space",
           "exported": false,
           "decorator": null,
-          "start_line": 23,
-          "end_line": 23,
+          "start_line": 24,
+          "end_line": 24,
           "children": [
             {
               "kind": "const",
               "name": "a",
               "exported": true,
               "decorator": null,
-              "start_line": 23,
-              "end_line": 23,
+              "start_line": 24,
+              "end_line": 24,
               "children": []
             }
           ]

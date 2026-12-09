@@ -7,6 +7,7 @@ mod languages;
 mod loaded;
 mod markdown;
 mod nodes;
+mod pattern;
 mod python;
 mod rust;
 mod sfc;

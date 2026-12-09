@@ -31,8 +31,13 @@ pub fn is_plain(text: &str) -> bool {
 /// What a caller sent, repeated in an answer: shown, and cut at
 /// `ECHO_CHARS`, so a name of a hundred kilobytes costs no more than one.
 pub fn echoed(text: &str) -> String {
-    match text.char_indices().nth(ECHO_CHARS) {
-        Some((cut, _)) => format!("{}{CUT}", shown(&text[..cut])),
+    cut(text, ECHO_CHARS)
+}
+
+/// `text` shown, and cut at `chars` characters.
+pub fn cut(text: &str, chars: usize) -> String {
+    match text.char_indices().nth(chars) {
+        Some((at, _)) => format!("{}{CUT}", shown(&text[..at])),
         None => shown(text),
     }
 }
@@ -77,5 +82,12 @@ mod tests {
         assert_eq!(echoed(&at_limit), at_limit);
         let long = format!("{}\n{}", "é".repeat(ECHO_CHARS), "y".repeat(100_000));
         assert_eq!(echoed(&long), format!("{}{CUT}", "é".repeat(ECHO_CHARS)));
+    }
+
+    #[test]
+    fn a_cut_keeps_text_up_to_its_limit_and_marks_what_went() {
+        assert_eq!(cut("abc", 3), "abc");
+        assert_eq!(cut("abcd", 3), format!("abc{CUT}"));
+        assert_eq!(cut("a\u{202E}bcd", 3), format!("a{REPLACEMENT}b{CUT}"));
     }
 }

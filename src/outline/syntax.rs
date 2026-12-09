@@ -4,6 +4,7 @@
 //! they declare, as far in as `MOST_NESTED`.
 
 use super::nodes::{decorator_name, joined, named_children, parse, text};
+use super::pattern::bound_names;
 use super::{Symbol, SymbolKind, state};
 use crate::nesting::Depth;
 use anyhow::Result;
@@ -176,25 +177,24 @@ impl<'a> Walker<'a> {
             .collect();
         let single = declarators.len() == 1;
         let kind = declared_kind(node);
+        let inner = Enclosing {
+            start_row: None,
+            ..context.clone()
+        };
         for declarator in declarators {
-            let Some(name) = declarator.child_by_field_name("name") else {
+            let Some(target) = declarator.child_by_field_name("name") else {
                 continue;
             };
-            if name.kind() != "identifier" {
-                continue;
+            // One declarator spans the declaration; of several, each its own.
+            let (span, context) = match single {
+                true => (node, context),
+                false => (declarator, &inner),
+            };
+            for name in bound_names(target) {
+                let name = self.text(name).to_owned();
+                let symbol = self.symbol(kind, name, span, context);
+                self.symbols.push(symbol);
             }
-            let name = self.text(name).to_owned();
-            let symbol = match single {
-                true => self.symbol(kind, name, node, context),
-                false => {
-                    let inner = Enclosing {
-                        start_row: None,
-                        ..context.clone()
-                    };
-                    self.symbol(kind, name, declarator, &inner)
-                }
-            };
-            self.symbols.push(symbol);
         }
     }
 

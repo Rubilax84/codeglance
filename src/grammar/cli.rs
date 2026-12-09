@@ -89,12 +89,10 @@ fn list(manifest: &Manifest, dirs: &Dirs, platform: Option<&str>) -> String {
 }
 
 fn folders(dirs: &Dirs) -> String {
-    let user = dirs
-        .user
-        .as_ref()
-        .map_or("none (set HOME or CODEGLANCE_GRAMMARS)".to_owned(), |d| {
-            d.display().to_string()
-        });
+    let user = dirs.user.as_ref().map_or(
+        "none (set an absolute HOME or CODEGLANCE_GRAMMARS)".to_owned(),
+        |d| d.display().to_string(),
+    );
     match dirs.shared.as_ref().filter(|dir| dir.is_dir()) {
         Some(shared) => format!(
             "grammars in {user}, and the install's in {}",

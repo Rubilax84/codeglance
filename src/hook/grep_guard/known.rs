@@ -3,6 +3,7 @@
 //! file, and a grep of three paths for two names would otherwise ask six
 //! times. Finding the repository of a path only looks at the disk.
 
+use crate::repo::git::HOOK_LIMIT;
 use crate::repo::{Repo, Root};
 use crate::tools::Tools;
 use std::path::Path;
@@ -27,7 +28,7 @@ impl Known {
         let at = match self.scanned.iter().position(|s| s.root.dir() == root.dir()) {
             Some(at) => at,
             None => {
-                let tools = Tools::standard(&root);
+                let tools = Tools::standard_within(&root, HOOK_LIMIT);
                 let repo = tools.scan().ok()?;
                 self.scanned.push(Scanned { root, tools, repo });
                 self.scanned.len() - 1

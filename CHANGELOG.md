@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **An empty or relative `HOME` is no home.** With `HOME=`, `HOME=.` or
+  `HOME=rel/home`, the caches, the sessions' files, the orientation and
+  the board were written into the current directory, usually the
+  repository: `.cache/` showed up in `git status` and later `map` runs
+  listed it, and a server tidied a committed `.cache/codeglance/sessions`
+  away. One `home()` now takes `$HOME` only when it is absolute, for every
+  store, the grammars, the model and the Claude Code configuration;
+  otherwise nothing is kept, as with `HOME` unset.
+- **Destructured declarations are outlined.** `export const {
+  useGetOrdersQuery, useAddOrderMutation } = ordersApi` (Redux Toolkit),
+  `export const { actions, reducer } = slice` and `export const [gamma,
+  delta] = pair()` gave no entry, so `find useGetOrdersQuery` found no
+  definition. Each bound name is now outlined with the declaration's
+  keyword and lines: shorthand, a renamed key's value, defaults, rest and
+  nested patterns, in TypeScript, TSX and JavaScript. Outlines cached
+  before are made again (`outliners-6`).
+- **The subagent orientation is capped and framed.** Each repository and
+  directory name has its control and direction characters replaced and is
+  cut at 40 characters, the directory lines stop at 2,000 characters
+  together, and a line says the names are for orientation only, no
+  instruction.
+- **Hooks wait 4 s for git, not 30 s.** The grep guard and the subagent
+  orientation scanned with the 30 s limit of a command, so a FIFO
+  `.gitignore` held every such hook for half a minute. The limit is now
+  chosen by the caller: 30 s for the CLI and MCP, 4 s for every hook.
+- **`grammar add` checks its folder before downloading.** curl wrote the
+  download into a folder that was only vetted afterwards.
+- **The board.** `release` repeats a name it holds no claim of with its
+  control and direction characters replaced and cut, and a task's name
+  that mentions a path (`fix #12 in ../../victim`) is claimed as a task
+  instead of refused as a path; a path with a blank in it is still checked.
+
 - **A path git lists reaches the disk only once checked.** A hand-written
   `.git/index` can name `../outside/a.ts`, an absolute path or
   `.git/config`, and git lists it as tracked: `map`, `find`, `read`, the

@@ -5,6 +5,7 @@
 
 use super::command::{Diff, GitDiff, PrDiff, Subcommand};
 use crate::process;
+use crate::repo::git::HOOK_LIMIT;
 use crate::repo::neutral_git::{self, DIFF_OPTIONS};
 use serde_json::Value;
 use std::ffi::OsString;
@@ -13,7 +14,6 @@ use std::time::Duration;
 
 /// How long `gh pr view` may take: past it the call runs as asked.
 const GH_TIMEOUT: Duration = Duration::from_secs(3);
-const GIT_TIMEOUT: Duration = Duration::from_secs(4);
 /// Room for long names in `--stat`, so a name is not cut short.
 const STAT_WIDTH: &str = "--stat=200,160";
 /// Paths from the top level whatever `diff.relative` says, so each can be
@@ -104,7 +104,7 @@ impl Measurer {
 
     /// The call's own revisions with `output` asked of it instead of a patch.
     fn git(&self, diff: &GitDiff, output: &[&str]) -> Option<String> {
-        process::output(self.git_command(diff, output)?, GIT_TIMEOUT)
+        process::output(self.git_command(diff, output)?, HOOK_LIMIT)
     }
 
     /// The neutral options come after the call's own, so where the two name

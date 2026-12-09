@@ -10,14 +10,12 @@ use crate::board::Source;
 use crate::diff::{Hunks, touched, untracked_whole};
 use crate::outlines::MAX_PARSE_BYTES;
 use crate::process;
+use crate::repo::git::HOOK_LIMIT;
 use crate::repo::neutral_git::{self, DIFF_OPTIONS};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
-/// How long one git call may take: past it the commit runs as asked.
-const GIT_TIMEOUT: Duration = Duration::from_secs(4);
 /// Before every diff: the paths come from the top level, plain, never
 /// renamed.
 const DIFF: &[&str] = &["-c", "core.quotePath=false", "diff"];
@@ -77,14 +75,14 @@ impl Git {
         let mut git = self.command(dir)?;
         git.args(DIFF).args(DIFF_OPTIONS).args(DIFF_FORMAT);
         git.args([against, END_OF_OPTIONS]).args(paths);
-        process::output(git, GIT_TIMEOUT).map(|diff| touched(&diff))
+        process::output(git, HOOK_LIMIT).map(|diff| touched(&diff))
     }
 
     /// The new files of `paths` (every one without paths), each whole.
     fn untracked(&self, dir: &Path, paths: &[String]) -> Option<Hunks> {
         let mut git = self.command(dir)?;
         git.args(UNTRACKED).arg(END_OF_OPTIONS).args(paths);
-        let listed = process::output(git, GIT_TIMEOUT)?;
+        let listed = process::output(git, HOOK_LIMIT)?;
         Some(untracked_whole(listed.as_bytes()))
     }
 
@@ -107,7 +105,7 @@ impl Source for Index<'_> {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
         let mut git = self.git.command(&self.root)?;
         git.args(["cat-file", "blob", &format!(":{path}")]);
-        let blob = process::output(git, GIT_TIMEOUT)?;
+        let blob = process::output(git, HOOK_LIMIT)?;
         (blob.len() <= MAX_PARSE_BYTES).then(|| blob.into_bytes())
     }
 }

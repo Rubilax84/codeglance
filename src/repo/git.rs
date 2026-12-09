@@ -11,10 +11,14 @@ use std::process::Command;
 use std::time::Duration;
 
 pub(crate) const GIT: &str = "git";
-/// How long one git command may take. A repository can make git wait
-/// forever - a FIFO where its `.gitignore` is - and every tool call and hook
-/// waits on the scan; a real repository's status ends long before.
-const GIT_LIMIT: Duration = Duration::from_secs(30);
+/// How long one git command of a command or tool call may take. A
+/// repository can make git wait forever - a FIFO where its `.gitignore`
+/// is - and every call waits on the scan; a real repository's status ends
+/// long before.
+pub const CALL_LIMIT: Duration = Duration::from_secs(30);
+/// The same for a hook, which holds up the agent's own call: past it the
+/// hook says nothing and the call runs as asked.
+pub const HOOK_LIMIT: Duration = Duration::from_secs(4);
 const MODE_REGULAR: &str = "100644";
 const MODE_EXECUTABLE: &str = "100755";
 
@@ -37,10 +41,11 @@ pub enum Change {
 }
 
 /// The `.git` directory a repository and all its worktrees share.
-pub fn common_dir(dir: &Path) -> Result<PathBuf> {
-    let out = run(
+pub fn common_dir(dir: &Path, limit: Duration) -> Result<PathBuf> {
+    let out = run_within(
         dir,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        limit,
     )?;
     let text = String::from_utf8(out).context("the git directory is not UTF-8")?;
     Ok(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
@@ -48,8 +53,8 @@ pub fn common_dir(dir: &Path) -> Result<PathBuf> {
 
 /// Every entry of the index with its blob id, symlinks and submodules
 /// marked as not regular.
-pub fn index_entries(root: &Path) -> Result<Vec<IndexEntry>> {
-    let out = run(root, &["ls-files", "-z", "-s", "-v"])?;
+pub fn index_entries(root: &Path, limit: Duration) -> Result<Vec<IndexEntry>> {
+    let out = run_within(root, &["ls-files", "-z", "-s", "-v"], limit)?;
     let mut entries = Vec::new();
     for record in records(&out) {
         let Some((meta, path)) = record.split_once('\t') else {
@@ -80,8 +85,8 @@ fn is_unwatched(tag: &str) -> bool {
 
 /// How the working tree differs from the index: `Y` of porcelain v1 is the
 /// index-to-worktree column, the one that says the index blob id is stale.
-pub fn worktree_changes(root: &Path) -> Result<Vec<Change>> {
-    let out = run(
+pub fn worktree_changes(root: &Path, limit: Duration) -> Result<Vec<Change>> {
+    let out = run_within(
         root,
         &[
             "--no-optional-locks",
@@ -92,6 +97,7 @@ pub fn worktree_changes(root: &Path) -> Result<Vec<Change>> {
             "--no-renames",
             "--ignore-submodules=all",
         ],
+        limit,
     )?;
     let mut changes = Vec::new();
     for record in records(&out) {
@@ -122,8 +128,14 @@ pub(crate) fn command(dir: &Path) -> Result<Command> {
     super::neutral_git::command(OsStr::new(GIT), dir)
 }
 
+/// Git in `dir` with `args`, for a command or tool call.
 pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    output(command(dir)?, args, GIT_LIMIT)
+    run_within(dir, args, CALL_LIMIT)
+}
+
+/// Git in `dir` with `args`, stopped past `limit`.
+pub(crate) fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<Vec<u8>> {
+    output(command(dir)?, args, limit)
 }
 
 fn output(mut git: Command, args: &[&str], limit: Duration) -> Result<Vec<u8>> {
@@ -157,7 +169,7 @@ mod tests {
     fn a_git_that_never_ends_is_stopped_at_the_limit() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
-        let init = output(command(&root).unwrap(), &["init", "-q"], GIT_LIMIT);
+        let init = output(command(&root).unwrap(), &["init", "-q"], CALL_LIMIT);
         assert!(init.is_ok(), "{init:?}");
         fifo(&root, ".gitignore");
         let status = within_bound(move || {
@@ -194,7 +206,7 @@ mod tests {
     #[test]
     fn a_failing_git_repeats_a_long_argument_cut_short() {
         let dir = tempfile::tempdir().unwrap();
-        let init = output(command(dir.path()).unwrap(), &["init", "-q"], GIT_LIMIT);
+        let init = output(command(dir.path()).unwrap(), &["init", "-q"], CALL_LIMIT);
         assert!(init.is_ok(), "{init:?}");
         let long = format!("x\n{}", "y".repeat(10_000));
         let error = run(dir.path(), &["cat-file", "-t", &long])
@@ -210,7 +222,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let init = output(command(root).unwrap(), &["init", "-q"], GIT_LIMIT);
+        let init = output(command(root).unwrap(), &["init", "-q"], CALL_LIMIT);
         assert!(init.is_ok(), "{init:?}");
         std::fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
         std::fs::write(root.join("run.sh"), "#!/bin/sh\n").unwrap();
@@ -220,10 +232,10 @@ mod tests {
         let add = output(
             command(root).unwrap(),
             &["add", "a.rs", "run.sh", "link"],
-            GIT_LIMIT,
+            CALL_LIMIT,
         );
         assert!(add.is_ok(), "{add:?}");
-        let regular: Vec<(String, bool)> = index_entries(root)
+        let regular: Vec<(String, bool)> = index_entries(root, CALL_LIMIT)
             .unwrap()
             .into_iter()
             .map(|entry| (entry.path, entry.regular))
@@ -237,7 +249,7 @@ mod tests {
     #[test]
     fn a_git_whose_configuration_cannot_be_listed_is_not_run() {
         let dir = tempfile::tempdir().unwrap();
-        let init = output(command(dir.path()).unwrap(), &["init", "-q"], GIT_LIMIT);
+        let init = output(command(dir.path()).unwrap(), &["init", "-q"], CALL_LIMIT);
         assert!(init.is_ok(), "{init:?}");
         std::fs::write(dir.path().join(".git/config"), "[core\n").unwrap();
         let error = run(dir.path(), &["status"])
@@ -249,7 +261,7 @@ mod tests {
     #[test]
     fn a_git_that_cannot_be_started_is_said_so() {
         let missing = tempfile::tempdir().unwrap().path().join("git");
-        let error = output(Command::new(missing), &["status"], GIT_LIMIT)
+        let error = output(Command::new(missing), &["status"], CALL_LIMIT)
             .expect_err("no such program")
             .to_string();
         assert_eq!(error, "running git (is it installed?)");

@@ -14,6 +14,7 @@ mod toplevel;
 
 pub use contents::{MAX_PARSE_BYTES, read_unless_large, unopenable};
 pub use folder::Folder;
+pub use git::{CALL_LIMIT, HOOK_LIMIT};
 pub use guard::Target;
 pub use lone::LoneFile;
 pub use repo_path::RepoPath;
@@ -27,6 +28,7 @@ use std::ops::Bound;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::Duration;
 
 /// How the content of a known file is identified.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,12 +67,19 @@ impl Repo {
         Repo::scan(toplevel::find(start)?)
     }
 
-    /// Lists the files of the repository whose top level is `root`: the
-    /// index and the working tree are asked at the same time.
+    /// Lists the files of the repository whose top level is `root`, for a
+    /// command or tool call.
     pub fn scan(root: PathBuf) -> Result<Repo> {
+        Repo::scan_within(root, git::CALL_LIMIT)
+    }
+
+    /// Lists the files of the repository whose top level is `root`: the
+    /// index and the working tree are asked at the same time, each git
+    /// stopped past `limit`.
+    pub fn scan_within(root: PathBuf, limit: Duration) -> Result<Repo> {
         let (entries, changes) = thread::scope(|scope| {
-            let changes = scope.spawn(|| git::worktree_changes(&root));
-            let entries = git::index_entries(&root);
+            let changes = scope.spawn(|| git::worktree_changes(&root, limit));
+            let entries = git::index_entries(&root, limit);
             let changes = changes.join().unwrap_or_else(|panic| resume_unwind(panic));
             (entries, changes)
         });

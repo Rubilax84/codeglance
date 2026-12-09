@@ -7,6 +7,7 @@
 
 use crate::atomic;
 use crate::hash::path_key;
+use crate::home::home;
 use crate::sessions::session_dir::{self, create_private_dir};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,6 @@ use std::time::{Duration, SystemTime};
 
 /// Where every root's caches are kept, under the home directory.
 pub const CACHES_DIR: &str = ".cache/codeglance/repos";
-const HOME_ENV: &str = "HOME";
 /// Names the root for whoever looks at the folders; its time, moved on
 /// while the root is in use, is what `prune_abandoned` goes by.
 pub const ROOT_FILE: &str = "root";
@@ -82,7 +82,7 @@ impl CacheDir {
 
 /// `$HOME/.cache/codeglance/repos`, or `None` without a home directory.
 pub fn caches_dir() -> Option<PathBuf> {
-    std::env::var_os(HOME_ENV).map(|home| PathBuf::from(home).join(CACHES_DIR))
+    home().map(|home| home.join(CACHES_DIR))
 }
 
 /// Removes the folders of roots not in use for `age` - a repository or a

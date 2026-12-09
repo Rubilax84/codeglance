@@ -20,6 +20,7 @@ use text::TOOLS_LINE;
 
 use crate::nx;
 use crate::repo::Root;
+use crate::repo::git::HOOK_LIMIT;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -63,17 +64,13 @@ impl Orientation {
 
 /// The repository at `root`, listed now.
 fn listed(root: &Root) -> Option<String> {
-    let repo = root.source().scan().ok()?;
+    let repo = root.source_within(HOOK_LIMIT).scan().ok()?;
     let paths: Vec<&str> = repo.files().map(|(path, _)| path).collect();
     let name = root.dir().file_name().map_or_else(
         || root.dir().to_string_lossy(),
         |name| name.to_string_lossy(),
     );
-    Some(text::orientation(
-        &crate::shown::shown(&name),
-        &paths,
-        nx::discover(&repo).len(),
-    ))
+    Some(text::orientation(&name, &paths, nx::discover(&repo).len()))
 }
 
 /// What changes when the repository's files may have: its git index, or

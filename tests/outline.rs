@@ -90,6 +90,7 @@ fn an_exported_arrow_function_or_top_level_let_is_not_listed() {
             "let counter 3-3",
             "const a 4-4",
             "const b 4-4",
+            "const c 5-5",
         ]
     );
 }

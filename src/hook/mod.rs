@@ -65,8 +65,6 @@ use std::time::SystemTime;
 const PRE_TOOL_USE: &str = "PreToolUse";
 /// The tool both guards read the command line of.
 const BASH_TOOL: &str = "Bash";
-/// Where both guards follow a `cd ~` to.
-const HOME: &str = "HOME";
 const POST_COMPACT: &str = "PostCompact";
 const SESSION_START: &str = "SessionStart";
 const SUBAGENT_START: &str = "SubagentStart";
@@ -75,10 +73,8 @@ const ORIENTATION_DIR: &str = ".cache/codeglance/orientation";
 const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
 const POST_TOOL_USE: &str = "PostToolUse";
 
-/// The home directory of the agent's shell, as both guards follow a `cd ~`.
-fn home() -> Option<std::path::PathBuf> {
-    std::env::var_os(HOME).map(std::path::PathBuf::from)
-}
+/// The home directory of the agent's shell, where the guards follow a `cd ~`.
+pub(crate) use crate::home::home;
 
 /// The hook's answer to `event`, or `None` to let it go as it would.
 pub fn answer(event: &Value) -> Option<Value> {
@@ -205,7 +201,7 @@ fn name_session(event: &Value) {
 
 /// The sessions' folder and the boards' folder, both absolute.
 fn board_places(sessions: &std::path::Path) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
-    let boards = Board::boards_dir().filter(|boards| boards.is_absolute())?;
+    let boards = Board::boards_dir()?;
     sessions
         .is_absolute()
         .then(|| (sessions.to_path_buf(), boards))

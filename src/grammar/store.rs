@@ -7,12 +7,12 @@ use super::manifest::Entry;
 use super::trust;
 use crate::atomic;
 use crate::download::{Bounds, download};
+use crate::home::home;
 use anyhow::{Context, Result, anyhow, bail};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const GRAMMARS_ENV: &str = "CODEGLANCE_GRAMMARS";
-const HOME_ENV: &str = "HOME";
 /// Under the home directory, beside the model's `.cache/codeglance/coreml`.
 const USER_DIR: &str = ".cache/codeglance/grammars";
 /// From the binary's folder.
@@ -55,7 +55,7 @@ impl Dirs {
         let user = std::env::var_os(GRAMMARS_ENV)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os(HOME_ENV).map(|home| Path::new(&home).join(USER_DIR)));
+            .or_else(|| home().map(|home| home.join(USER_DIR)));
         let shared = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|bin| bin.join(SHARED_DIR)));
@@ -81,8 +81,7 @@ impl Dirs {
     pub fn install(&self, entry: &Entry, sum: &str, bytes: &[u8]) -> Result<PathBuf> {
         trust::matches(bytes, sum)
             .map_err(|why| anyhow!("{}: {why}; nothing was installed", entry.name))?;
-        let dir = self.created_user_dir()?;
-        trust::vet_folder(dir).map_err(|why| anyhow!("{why}: a library there would be refused"))?;
+        let dir = self.vetted_user_dir()?;
         let target = dir.join(entry.file_name());
         atomic::write_readable(&target, bytes)
             .with_context(|| format!("cannot write {}", target.display()))?;
@@ -96,9 +95,10 @@ impl Dirs {
     }
 
     /// `install` of the library downloaded from `url`; the download is
-    /// removed whatever happens.
+    /// removed whatever happens. The folder is vetted first, so nothing is
+    /// written into one a library would be refused from.
     pub fn download(&self, entry: &Entry, url: &str, sum: &str) -> Result<PathBuf> {
-        let dir = self.created_user_dir()?;
+        let dir = self.vetted_user_dir()?;
         let staged = dir.join(format!(
             ".{}.{DOWNLOADING}-{}",
             entry.file_name(),
@@ -133,11 +133,19 @@ impl Dirs {
         }
     }
 
+    /// The user's folder, made when missing, and refused when a library
+    /// there would be (`trust::vet_folder`).
+    fn vetted_user_dir(&self) -> Result<&Path> {
+        let dir = self.created_user_dir()?;
+        trust::vet_folder(dir).map_err(|why| anyhow!("{why}: a library there would be refused"))?;
+        Ok(dir)
+    }
+
     /// The user's folder, made 0755 (and its parents) when missing: a
     /// umask of 002 would leave it group-writable, and refused.
     fn created_user_dir(&self) -> Result<&Path> {
         let dir = self.user.as_deref().with_context(|| {
-            format!("neither {GRAMMARS_ENV} nor HOME is set: no folder for grammars")
+            format!("neither {GRAMMARS_ENV} nor an absolute HOME is set: no folder for grammars")
         })?;
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
