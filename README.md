@@ -416,7 +416,7 @@ answers about any repository on the machine instead of the agent falling
 back to grep. A relative path, one with `..`, and one that is no repository
 are refused with a message. The answer's first line is `repo: <path>`, so
 it is never taken for the served repository's; paths stay relative to that
-repository, whose caches are kept in its own `.agent-cache`. Up to four
+repository, whose caches are kept like the served one's (*The cache*). Up to four
 other repositories are kept ready, the least recently used dropped first;
 `search_code` reuses the model the server already loaded. The board's
 tools and `review_diff` stay on the served repository.
@@ -631,7 +631,7 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   than on what sorts first; then it ends with `N files not indexed yet:
   run codeglance index`.
 - **The vectors** are kept like the outlines, by blob id and model, in
-  `.agent-cache/codeglance/vectors-v1/` as f16, and the word counts of
+  the repository's cache folder under `vectors-v1/` as f16, and the word counts of
   every chunk in `terms-v1/` (counted without the model, so never left
   for later); both are ranked by brute force (no approximate index). The
   compiled model is kept beside the `.mlpackage` as `.mlmodelc`. The
@@ -1019,9 +1019,11 @@ the rest cost a stat each.
 ## The cache
 
 An outline is kept under the git blob id of the content it was read from,
-in `.agent-cache/codeglance/v5/<sha[0..2]>/<sha>.json` at the repository
-root. A changed file has a different blob id, so an entry is never stale
-and there is nothing to invalidate.
+in `~/.cache/codeglance/repos/<key>/v5/<sha[0..2]>/<sha>.json`, where
+`<key>` is the first 16 hex of the sha1 of the repository's canonical path
+(a folder of repositories has one for the folder). A changed file has a
+different blob id, so an entry is never stale and there is nothing to
+invalidate.
 
 - A file git has unchanged in its index is looked up by the id git already
   holds, without being read.
@@ -1029,21 +1031,20 @@ and there is nothing to invalidate.
   parsed.
 - Every call asks git again (`git ls-files -s`, `git status`), so an edit
   made a second ago is seen.
-- `.agent-cache/.gitignore` (`*`) is written when it is missing, so the
-  cache is never committed. Entries neither written nor read for 30 days
-  are removed when the server starts; a read keeps an entry, with at most
-  one write a day. A corrupt entry is a miss and is written again, and so
-  is one the outliners could not have made: a symbol's lines outside the
-  file or out of order, or a name with a control character in it.
+- The cache is the user's, never the repository's: nothing is written
+  into the repository, and nothing it holds is read as the cache. A
+  `.agent-cache` folder older releases wrote there (or one a repository
+  commits, as a folder, symlink or submodule) is ignored and left in
+  place; delete it when you like. Each repository's folder is 0700 and
+  its entries 0600, with a `root` file naming the repository.
+- Entries neither written nor read for 30 days are removed when the
+  server starts, and so is the folder of a repository unused that long; a
+  read keeps an entry, with at most one write a day. A corrupt entry is a
+  miss and is written again, and so is one the outliners could not have
+  made: a symbol's lines outside the file or out of order, or a name with
+  a control character in it.
 - An outline outlives a release: it is made again only when the outliners
   read the same source differently.
-- A cache the repository commits - any file or symlink git tracks under
-  `.agent-cache`, or under any spelling the disk takes for it (a disk that
-  ignores case takes `.Agent-Cache` for it) - is neither read nor written,
-  for outlines, vectors and word counts alike, and a symlink anywhere on
-  the way to an entry (`.agent-cache`, `codeglance`, `v5`, a shard, the
-  entry) leaves the cache alone: nothing is read, written or pruned
-  through it.
 
 There are no background threads, no file watcher and no network calls.
 
@@ -1078,8 +1079,8 @@ so every path goes through one guard:
   cut at 200 characters.
 - An outline goes 32 symbols deep, and a syntax tree is read 1024 nodes
   deep: a file nested deeper is read down to there, never past the stack.
-- It writes only inside `.agent-cache/codeglance` (and the one
-  `.agent-cache/.gitignore`), the compiled model beside the model, and
+- It writes nothing into a repository: only its caches under
+  `~/.cache/codeglance/repos/` (*The cache*), the compiled model beside the model, and
   the grammars `codeglance grammar add` installs. The only code it loads
   is a grammar library whose SHA-256 the binary pins (*More languages*).
 - `stats` and the hook read a transcript only if it is a `.jsonl` file

@@ -15,14 +15,14 @@ pub use memo::{MEMO_ENTRIES, MemoTerms};
 pub use terms::{Bag, FileTerms, Term, query_terms, term};
 pub use words::words;
 
+use crate::cache_dir::CacheDir;
 use crate::chunk::CHUNKER_VERSION;
 use crate::index::chunks_of;
-use crate::outlines::{Outlines, commits_a_cache};
+use crate::outlines::Outlines;
 use crate::repo::Repo;
 use crate::store::BlobStore;
 use anyhow::Result;
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -39,15 +39,15 @@ pub trait TermCache: Send + Sync {
     fn put(&self, space: &str, sha: &str, terms: &FileTerms);
 }
 
-/// `<root>/.agent-cache/codeglance/terms-v1/<sha[0..2]>/<sha>.<space>.terms`.
+/// `<cache>/terms-v1/<sha[0..2]>/<sha>.<space>.terms`.
 pub struct DiskTerms {
     store: BlobStore,
 }
 
 impl DiskTerms {
-    pub fn new(root: &Path) -> DiskTerms {
+    pub fn new(cache: &CacheDir) -> DiskTerms {
         DiskTerms {
-            store: BlobStore::new(root, TERMS_FOLDER),
+            store: BlobStore::new(cache, TERMS_FOLDER),
         }
     }
 
@@ -114,21 +114,16 @@ impl Lexicon {
     }
 
     /// The terms of `path`, which has `chunks` chunks: an entry of another
-    /// length belongs to another cut and is a miss. A cache the repository
-    /// commits is neither read nor written.
+    /// length belongs to another cut and is a miss.
     pub fn terms(&self, repo: &Repo, path: &str, chunks: usize) -> Result<FileTerms> {
-        let trusted = !commits_a_cache(repo);
-        if trusted
-            && let Some(terms) = self.cache.get(&self.space, &repo.blob_id(path)?)
+        if let Some(terms) = self.cache.get(&self.space, &repo.blob_id(path)?)
             && terms.bags().len() == chunks
         {
             return Ok(terms);
         }
         let (sha, cut) = chunks_of(&self.outlines, repo, path)?;
         let terms = FileTerms::of(path, &cut);
-        if trusted {
-            self.cache.put(&self.space, &sha, &terms);
-        }
+        self.cache.put(&self.space, &sha, &terms);
         Ok(terms)
     }
 }

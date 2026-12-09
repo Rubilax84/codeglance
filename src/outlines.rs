@@ -1,7 +1,7 @@
 //! The outline of one known file, from the cache when its blob id is
 //! known, parsed only on a miss.
 
-use crate::cache::{CACHE_DIR, OutlineCache};
+use crate::cache::OutlineCache;
 use crate::hash::blob_sha1;
 use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT, shown_symbols};
 use crate::repo::{Blob, Repo};
@@ -51,11 +51,6 @@ impl Outlines {
     /// A clean file is looked up by the blob id git already has, without
     /// being read; a changed one is read and hashed.
     pub fn of(&self, repo: &Repo, path: &str) -> Result<Outline> {
-        self.of_trusting(repo, path, !commits_a_cache(repo))
-    }
-
-    /// `of`, the cache read and written only when it is `trusted`.
-    fn of_trusting(&self, repo: &Repo, path: &str, trusted: bool) -> Result<Outline> {
         let (sha, bytes) = match repo.blob(path) {
             Some(Blob::Indexed(sha)) => (sha.clone(), None),
             Some(Blob::Changed) => {
@@ -65,8 +60,7 @@ impl Outlines {
             None => bail!("`{path}` is not a file git knows here"),
         };
         let language = self.outliners.for_path(path).map_or(TEXT, |o| o.language());
-        if trusted
-            && let Some(hit) = self.cache.get(&sha)
+        if let Some(hit) = self.cache.get(&sha)
             && hit.fits(language)
             && hit.is_sound()
         {
@@ -77,9 +71,7 @@ impl Outlines {
             None => repo.read(path)?,
         };
         let outline = self.parse(path, &bytes);
-        if trusted {
-            self.cache.put(&sha, &outline);
-        }
+        self.cache.put(&sha, &outline);
         Ok(outline)
     }
 
@@ -97,10 +89,9 @@ impl Outlines {
             .min(MAX_READERS)
             .min(paths.len().div_ceil(FILES_PER_READER))
             .max(1);
-        let trusted = !commits_a_cache(repo);
         let read = |part: &[String]| -> Result<Vec<R>> {
             part.iter()
-                .map(|path| Ok(answer(path, self.of_trusting(repo, path, trusted)?)))
+                .map(|path| Ok(answer(path, self.of(repo, path)?)))
                 .collect()
         };
         if readers == 1 {
@@ -151,14 +142,6 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
         symbols: shown_symbols(outliner.outline(&source).unwrap_or_default()),
         ..only_lines(outliner.language())
     }
-}
-
-/// The cache folder ignores all it holds, so files git knows there were
-/// committed (or the ignore taken away): outlines, vectors and counts the
-/// repository may have chosen. Such a cache is neither read nor written,
-/// however the repository spells the folder the disk takes for it.
-pub fn commits_a_cache(repo: &Repo) -> bool {
-    repo.tracks_on_disk(CACHE_DIR)
 }
 
 fn is_binary(bytes: &[u8]) -> bool {

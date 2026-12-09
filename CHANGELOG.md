@@ -2,17 +2,24 @@
 
 ## Unreleased
 
-- **A committed cache is told by the disk, not by its spelling.** A clone
-  committing `.Agent-Cache/codeglance/...` on a disk that ignores case
-  filled the cache folder with outlines it chose, and they were served and
-  written beside. Whether git tracks anything in the cache folder is now
-  decided by comparing the entries the disk holds (device and inode) of
-  every top-level folder with tracked paths against `.agent-cache`'s, once
-  a scan. The word counts and the vectors of such a cache are no longer
-  read or written either; before, only the outlines and the regions
-  stopped. An outline read back from the cache is taken only when its
-  symbols' lines lie inside the file and in order and its names hold no
-  control character.
+- **The cache moved out of the repository.** Outlines, vectors, word
+  counts and regions are kept in `~/.cache/codeglance/repos/<key>/`, one
+  folder per repository (0700, entries 0600), keyed by a hash of its
+  canonical path. Nothing is written into a repository any more, and
+  nothing it holds is read as the cache: a clone committing
+  `.agent-cache` as a folder under any spelling, a symlink or a submodule
+  filled the cache with outlines it chose, and a submodule there got past
+  every check. The `.agent-cache` folder older releases wrote is ignored
+  and left alone; delete it when you like. A repository's folder unused
+  for 30 days is removed when the server starts. An outline read back is
+  taken only when its symbols' lines lie inside the file and in order and
+  its names hold no control character.
+- **Every filter driver is emptied, whatever its name.** git is run with
+  each filter driver its configuration names switched off, read from all
+  the keys as bytes, so a driver named with the empty string or with a
+  byte that is no UTF-8 no longer runs. When the configuration cannot be
+  listed (a failure, or past 4 s), git is not run at all instead of run
+  without the list.
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.

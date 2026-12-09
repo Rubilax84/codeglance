@@ -39,7 +39,6 @@ impl RepoSource for LoneFile {
             files: BTreeMap::from([(self.name.clone(), Blob::Changed)]),
             copies: BTreeSet::new(),
             unread: BTreeSet::new(),
-            top_entries: Default::default(),
         })
     }
 }

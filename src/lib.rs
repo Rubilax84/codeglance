@@ -27,6 +27,7 @@ pub mod atomic;
 pub mod board;
 pub mod body;
 pub mod cache;
+pub mod cache_dir;
 pub mod chunk;
 pub mod diff;
 pub mod download;

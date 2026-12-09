@@ -68,10 +68,10 @@ impl Search {
 
     /// Search over `root` with every cache on disk, the terms also in memory.
     pub fn standard(root: &Root, embedder: Arc<dyn Embedder>) -> Search {
-        let dir = root.dir();
-        let outlines = || Outlines::new(Box::new(FileCache::new(dir)), Outliners::code());
-        let index = Index::new(outlines(), Arc::new(DiskVectors::new(dir)), embedder);
-        let terms = MemoTerms::new(DiskTerms::new(dir));
+        let cache = root.cache();
+        let outlines = || Outlines::new(Box::new(FileCache::new(&cache)), Outliners::code());
+        let index = Index::new(outlines(), Arc::new(DiskVectors::new(&cache)), embedder);
+        let terms = MemoTerms::new(DiskTerms::new(&cache));
         let lexicon = Lexicon::new(outlines(), Arc::new(terms));
         Search::new(root.source(), index, lexicon, INLINE_BUDGET)
     }

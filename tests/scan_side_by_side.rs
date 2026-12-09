@@ -29,6 +29,7 @@ meet() {{
 case " $* " in
   *" ls-files "*) meet index tree; printf 'H 100644 {EMPTY_BLOB} 0\ta.ts\000' ;;
   *" status "*) meet tree index ;;
+  *" config "*) ;;
   *) exit 1 ;;
 esac
 "#

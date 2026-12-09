@@ -7,6 +7,7 @@ use super::model::embedder;
 use anyhow::{Context, Result};
 use codeglance::board::{self, Board, Seat};
 use codeglance::cache::{FileCache, PRUNE_AGE};
+use codeglance::cache_dir::{caches_dir, prune_abandoned};
 use codeglance::embed::SETUP;
 use codeglance::lexical::DiskTerms;
 use codeglance::regions::DiskRegions;
@@ -57,10 +58,14 @@ pub fn run(cli: Cli) -> Result<()> {
     let search = || embedder().map(|embedder| Search::standard(&root, embedder));
     let answer = match cli.command {
         Command::Serve => {
-            FileCache::new(root.dir()).prune(PRUNE_AGE);
-            DiskVectors::new(root.dir()).prune(PRUNE_AGE);
-            DiskTerms::new(root.dir()).prune(PRUNE_AGE);
-            DiskRegions::new(root.dir()).prune(PRUNE_AGE);
+            let cache = root.cache();
+            FileCache::new(&cache).prune(PRUNE_AGE);
+            DiskVectors::new(&cache).prune(PRUNE_AGE);
+            DiskTerms::new(&cache).prune(PRUNE_AGE);
+            DiskRegions::new(&cache).prune(PRUNE_AGE);
+            if let Some(caches) = caches_dir() {
+                prune_abandoned(&caches, PRUNE_AGE);
+            }
             let review = root
                 .repository()
                 .map(|repository| Review::standard(repository.to_path_buf()));

@@ -4,6 +4,7 @@ pub mod hook_run;
 pub mod review;
 
 use codeglance::cache::MemoryCache;
+use codeglance::cache_dir::CacheDir;
 use codeglance::embed::Embedder;
 use codeglance::index::Index;
 use codeglance::lexical::{Lexicon, MemoryTerms, TermCache};
@@ -20,6 +21,42 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tempfile::TempDir;
+
+/// Removes, when dropped, the caches kept for a temporary folder and for
+/// each folder right inside it, the repositories a test made there: the
+/// tests leave nothing under `$HOME`. Made after the folder, so it is
+/// dropped while the folder is still there to be named.
+pub struct CacheGone(PathBuf);
+
+impl CacheGone {
+    pub fn of(folder: &Path) -> CacheGone {
+        CacheGone(folder.to_path_buf())
+    }
+}
+
+impl Drop for CacheGone {
+    fn drop(&mut self) {
+        let inside = fs::read_dir(&self.0)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path());
+        for root in std::iter::once(self.0.clone()).chain(inside) {
+            if let Some(dir) = CacheDir::of(&root).path() {
+                let _ = fs::remove_dir_all(dir);
+            }
+        }
+    }
+}
+
+impl Drop for TempRepo {
+    /// Its caches go with it, so the tests leave nothing under `$HOME`.
+    fn drop(&mut self) {
+        if let Some(dir) = self.cache().path() {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
 
 /// A git repository built by the test, with git's own config shut out.
 pub struct TempRepo {
@@ -64,6 +101,19 @@ impl TempRepo {
 
     pub fn scan(&self) -> Repo {
         Repo::scan(self.root.clone()).unwrap()
+    }
+
+    /// Where its caches are kept, under `$HOME` as for every root; removed
+    /// with the repository.
+    pub fn cache(&self) -> CacheDir {
+        CacheDir::of(&self.root)
+    }
+
+    /// The folder `name` of one store among its caches.
+    pub fn cache_folder(&self, name: &str) -> PathBuf {
+        self.cache()
+            .folder(name)
+            .expect("HOME is set for the tests")
     }
 
     /// Tools on an in-memory cache, every language counted as it parses.

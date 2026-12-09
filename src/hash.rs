@@ -1,5 +1,5 @@
-//! The ids of content: the one git gives a file, and the SHA-256 that pins
-//! a download.
+//! The ids of content: the one git gives a file, the SHA-256 that pins a
+//! download, and the key a folder is kept under for a path.
 
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -8,6 +8,8 @@ use std::path::Path;
 
 /// How much of a file is hashed at a time.
 const CHUNK: usize = 1 << 16;
+/// How many hex digits of a path's hash name its folder.
+const PATH_KEY_CHARS: usize = 16;
 
 /// The git blob id of `bytes`: the sha1 of `blob <len>\0` and the bytes,
 /// the same as `git hash-object`.
@@ -35,6 +37,25 @@ pub fn sha256_file(path: &Path) -> io::Result<String> {
             read => hasher.update(&chunk[..read]),
         }
     }
+}
+
+/// What a folder kept for `path` is named: the first hex of the sha1 of its
+/// real path, byte for byte, so two names of one folder share it and two
+/// folders never do, however their names are spelled.
+pub fn path_key(path: &Path) -> String {
+    let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let digest = sha1_smol::Sha1::from(path_bytes(&real)).digest();
+    digest.to_string()[..PATH_KEY_CHARS].to_owned()
+}
+
+#[cfg(unix)]
+fn path_bytes(path: &Path) -> Vec<u8> {
+    std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()).to_vec()
+}
+
+#[cfg(not(unix))]
+fn path_bytes(path: &Path) -> Vec<u8> {
+    path.to_string_lossy().into_owned().into_bytes()
 }
 
 fn hex(bytes: &[u8]) -> String {

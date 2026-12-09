@@ -4,6 +4,7 @@
 //! blob's content, not its path.
 
 use super::{Folder, Repo};
+use crate::cache_dir::CacheDir;
 use crate::shown::echoed;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
@@ -55,12 +56,17 @@ impl Root {
         }
     }
 
-    /// Where the caches are kept and the paths are relative to.
+    /// What the paths are relative to.
     pub fn dir(&self) -> &Path {
         match self {
             Root::Repository(root) => root,
             Root::Folder(folder) => folder.dir(),
         }
+    }
+
+    /// Where the caches of what it answers about are kept, outside it.
+    pub fn cache(&self) -> CacheDir {
+        CacheDir::of(self.dir())
     }
 
     /// The repository's top level; `None` for a folder of them.

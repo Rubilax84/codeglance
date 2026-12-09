@@ -16,6 +16,7 @@ pub use neighbours::{
 pub use targets::Changes;
 
 use crate::cache::FileCache;
+use crate::cache_dir::CacheDir;
 use crate::chunk::{self, Chunk, Span};
 use crate::embed::Embedder;
 use crate::index::{Index, chunks_of};
@@ -64,8 +65,9 @@ impl Similar {
     }
 
     pub fn standard(root: PathBuf, embedder: Arc<dyn Embedder>) -> Similar {
-        let outlines = || Outlines::new(Box::new(FileCache::new(&root)), Outliners::code());
-        let index = Index::new(outlines(), Arc::new(DiskVectors::new(&root)), embedder);
+        let cache = CacheDir::of(&root);
+        let outlines = || Outlines::new(Box::new(FileCache::new(&cache)), Outliners::code());
+        let index = Index::new(outlines(), Arc::new(DiskVectors::new(&cache)), embedder);
         Similar::new(Box::new(SingleRoot::new(root.clone())), outlines(), index)
     }
 

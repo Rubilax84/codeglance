@@ -125,6 +125,7 @@ fn an_error_from_another_repository_names_it_too() {
 fn a_folder_of_repositories_is_answered_about_as_one() {
     let served = repo_with("src/a.rs", RUST);
     let folder = tempfile::tempdir().unwrap();
+    let _gone = support::CacheGone::of(folder.path());
     for (name, text) in [
         ("one", "pub fn in_one() {}\n"),
         ("two", "pub fn in_two() {}\n"),

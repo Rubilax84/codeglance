@@ -1,11 +1,11 @@
 //! Outlines kept by the blob id of the content they were read from.
 
+use crate::cache_dir::CacheDir;
 use crate::outline::Outline;
 use crate::store::BlobStore;
-pub use crate::store::{CACHE_DIR, PRUNE_AGE, PRUNE_DAYS, TOOL_DIR};
+pub use crate::store::{PRUNE_AGE, PRUNE_DAYS};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -26,15 +26,15 @@ pub trait OutlineCache: Send + Sync {
     fn put(&self, sha: &str, outline: &Outline);
 }
 
-/// `<root>/.agent-cache/codeglance/<FORMAT_VERSION>/<sha[0..2]>/<sha>.json`.
+/// `<cache>/<FORMAT_VERSION>/<sha[0..2]>/<sha>.json`.
 pub struct FileCache {
     store: BlobStore,
 }
 
 impl FileCache {
-    pub fn new(root: &Path) -> FileCache {
+    pub fn new(cache: &CacheDir) -> FileCache {
         FileCache {
-            store: BlobStore::new(root, FORMAT_VERSION),
+            store: BlobStore::new(cache, FORMAT_VERSION),
         }
     }
 

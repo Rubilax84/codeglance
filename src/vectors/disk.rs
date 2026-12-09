@@ -1,23 +1,23 @@
 //! Vectors on disk beside the outlines, one file per blob and space.
 
 use super::{FileVectors, VectorCache, codec};
+use crate::cache_dir::CacheDir;
 use crate::store::BlobStore;
-use std::path::Path;
 use std::time::Duration;
 
 /// Raised whenever the entry format changes.
 pub const VECTORS_FOLDER: &str = "vectors-v1";
 const ENTRY_EXTENSION: &str = "vec";
 
-/// `<root>/.agent-cache/codeglance/vectors-v1/<sha[0..2]>/<sha>.<space>.vec`.
+/// `<cache>/vectors-v1/<sha[0..2]>/<sha>.<space>.vec`.
 pub struct DiskVectors {
     store: BlobStore,
 }
 
 impl DiskVectors {
-    pub fn new(root: &Path) -> DiskVectors {
+    pub fn new(cache: &CacheDir) -> DiskVectors {
         DiskVectors {
-            store: BlobStore::new(root, VECTORS_FOLDER),
+            store: BlobStore::new(cache, VECTORS_FOLDER),
         }
     }
 

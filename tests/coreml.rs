@@ -1,6 +1,8 @@
 //! The real model on this machine; skipped (with a note) when it is absent.
 #![cfg(target_os = "macos")]
 
+mod support;
+
 use codeglance::embed::{self, Embedder, ModelLocation};
 
 const ORDER_TOTAL: &str = "function orderTotal(items, shipping) {\n  return items.reduce((sum, item) => sum + item.price * item.qty, 0) + shipping;\n}";
@@ -78,6 +80,7 @@ fn the_cli_indexes_then_searches_a_repository_with_the_real_model() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
+    let _gone = support::CacheGone::of(dir.path());
     let git = |args: &[&str]| {
         let out = Command::new("git")
             .arg("-C")
