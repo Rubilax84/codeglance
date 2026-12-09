@@ -2,12 +2,14 @@
 //! the repository's path, so two repositories never share one and nothing
 //! of it sits inside a repository. `board.jsonl` holds the entries, one a
 //! line, appended; `present/<pid>` marks a process at the board while it
-//! runs (`marks`); `root` names the repository for whoever looks at the folders.
+//! runs (`marks`); `root` names the repository for whoever looks at the folders;
+//! `board.lock` gives its writers their turns (`turn`).
 //! Everything 0600 in folders 0700: agents write what they decided there.
 
 use super::entry::{Entry, Kind};
 use super::marks::Marks;
 use super::presence::{Mark, MarkGuard, parent};
+use super::turn::{TURN_WAIT, Turn};
 use crate::hash::path_key;
 use crate::home::home;
 use crate::sessions::session_dir::{PRIVATE_FILE_MODE, create_private_dir};
@@ -30,6 +32,8 @@ pub const KEPT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 #[derive(Clone)]
 pub struct Board {
     dir: PathBuf,
+    /// Past this size an append prunes: `PRUNE_BYTES`, lower in tests.
+    prune_bytes: u64,
 }
 
 impl Board {
@@ -37,6 +41,7 @@ impl Board {
     pub fn new(boards: &Path, root: &Path) -> Board {
         Board {
             dir: boards.join(path_key(root)),
+            prune_bytes: PRUNE_BYTES,
         }
     }
 
@@ -49,15 +54,28 @@ impl Board {
         &self.dir
     }
 
-    /// Adds `entry`; the board is made on its first entry.
+    #[cfg(test)]
+    fn pruned_past(self, prune_bytes: u64) -> Board {
+        Board {
+            prune_bytes,
+            ..self
+        }
+    }
+
+    /// Adds `entry`; the board is made on its first entry. The line is
+    /// written in the writer's turn (`Turn`), so no prune drops it; when
+    /// the turn does not come within `TURN_WAIT` it is written all the
+    /// same and the prune is skipped: a board a little larger is better
+    /// than a claim nobody sees.
     pub fn append(&self, entry: &Entry, root: &Path) -> Result<()> {
         self.make(root)?;
         let file = self.dir.join(ENTRIES_FILE);
         let line = format!("{}\n", serde_json::to_string(entry)?);
+        let turn = Turn::take(&self.dir, TURN_WAIT);
         private_file(&file, true)?
             .write_all(line.as_bytes())
             .context("the board could not be written")?;
-        if fs::metadata(&file).is_ok_and(|meta| meta.len() > PRUNE_BYTES) {
+        if turn.is_some() && fs::metadata(&file).is_ok_and(|meta| meta.len() > self.prune_bytes) {
             self.prune(entry.at);
         }
         Ok(())
@@ -109,9 +127,8 @@ impl Board {
 
     /// Keeps what is newer than `KEPT` before `now`, and of that the newest
     /// half of `PRUNE_BYTES`, so a busy board is not rewritten at every
-    /// entry, and whatever older still holds a claim (`held`). Best effort:
-    /// another writer's line appended while it rewrites may be lost, once
-    /// in a quarter megabyte of notes.
+    /// entry, and whatever older still holds a claim (`held`). Run only in
+    /// the writer's turn: no other line is appended while it rewrites.
     fn prune(&self, now: u64) {
         let cutoff = now.saturating_sub(KEPT.as_micros() as u64);
         let entries: Vec<(Entry, String)> = self
@@ -129,7 +146,7 @@ impl Board {
             .rev()
             .take_while(|(_, line)| {
                 size += line.len() as u64;
-                size <= PRUNE_BYTES / 2
+                size <= self.prune_bytes / 2
             })
             .count();
         let held = held(entries.iter().map(|(entry, _)| entry), now);
@@ -343,6 +360,102 @@ mod tests {
         let open = crate::board::open_claims(&entries, now, |_| true);
         assert_eq!(open.len(), 1, "{open:?}");
         assert_eq!(open[0].files, ["open.ts"]);
+    }
+
+    /// The board, the repository and the writer a child process of
+    /// `writers_in_processes_of_their_own_lose_no_claim` is given.
+    const WRITER_BOARDS: &str = "CODEGLANCE_TEST_WRITER_BOARDS";
+    const WRITER_ROOT: &str = "CODEGLANCE_TEST_WRITER_ROOT";
+    const WRITER_NAME: &str = "CODEGLANCE_TEST_WRITER_NAME";
+    const WRITERS: usize = 6;
+    const CLAIMS_EACH: usize = 120;
+    /// So low that nearly every append prunes: every line is a claim
+    /// still open, which a prune keeps, so the board never shrinks below it.
+    const LOW_PRUNE_BYTES: u64 = 4 * 1024;
+
+    fn writer_claim(writer: &str, n: usize, now: u64) -> Entry {
+        let hour = 60 * 60 * 1_000_000u64;
+        let file = format!("{writer}-{n}.ts");
+        Entry::claim(writer, vec![file], "race", now, now + hour, None).unwrap()
+    }
+
+    /// One writer of the race, in a process of its own; it does nothing
+    /// when run without the race's environment.
+    #[test]
+    #[ignore = "a child process of writers_in_processes_of_their_own_lose_no_claim"]
+    fn one_writer_of_the_race() {
+        let (Ok(boards), Ok(root), Ok(writer)) = (
+            std::env::var(WRITER_BOARDS),
+            std::env::var(WRITER_ROOT),
+            std::env::var(WRITER_NAME),
+        ) else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        let board = Board::new(Path::new(&boards), &root).pruned_past(LOW_PRUNE_BYTES);
+        for n in 0..CLAIMS_EACH {
+            board
+                .append(&writer_claim(&writer, n, crate::board::now()), &root)
+                .unwrap();
+        }
+    }
+
+    /// Writers in processes of their own, a prune at nearly every append:
+    /// a line appended while another writer's prune rewrote the file would
+    /// be lost with the file the rename unlinks.
+    #[test]
+    fn writers_in_processes_of_their_own_lose_no_claim() {
+        let (dir, board, root) = board();
+        let boards = dir.path().join("boards");
+        let test = "board::store::tests::one_writer_of_the_race";
+        let children: Vec<_> = (0..WRITERS)
+            .map(|writer| {
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", test, "--ignored", "--test-threads=1"])
+                    .env(WRITER_BOARDS, &boards)
+                    .env(WRITER_ROOT, &root)
+                    .env(WRITER_NAME, format!("w{writer}"))
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for mut child in children {
+            assert!(child.wait().unwrap().success());
+        }
+        let claimed: HashSet<String> = board
+            .entries()
+            .into_iter()
+            .flat_map(|entry| entry.files)
+            .collect();
+        let lost: Vec<String> = (0..WRITERS)
+            .flat_map(|writer| (0..CLAIMS_EACH).map(move |n| format!("w{writer}-{n}.ts")))
+            .filter(|file| !claimed.contains(file))
+            .collect();
+        assert!(
+            lost.is_empty(),
+            "{} lost: {:?}",
+            lost.len(),
+            &lost[..lost.len().min(5)]
+        );
+        let size = fs::metadata(board.dir().join(ENTRIES_FILE)).unwrap().len();
+        assert!(size > LOW_PRUNE_BYTES, "it pruned, and kept the claims");
+    }
+
+    #[test]
+    fn a_writer_kept_waiting_still_writes_and_leaves_the_prune() {
+        let (_dir, board, root) = board();
+        let now = crate::board::now();
+        let old = Entry::note("a 1", "older than the board keeps", 1).unwrap();
+        board.append(&old, &root).unwrap();
+        let board = board.pruned_past(1);
+        let held = Turn::take(board.dir(), TURN_WAIT).unwrap();
+        board.append(&writer_claim("b 2", 0, now), &root).unwrap();
+        assert_eq!(board.entries().len(), 2, "written, nothing pruned");
+        drop(held);
+        board.append(&writer_claim("b 2", 1, now), &root).unwrap();
+        let texts: Vec<Kind> = board.entries().iter().map(|entry| entry.kind).collect();
+        assert_eq!(texts, [Kind::Claim, Kind::Claim], "pruned in its turn");
     }
 
     #[test]

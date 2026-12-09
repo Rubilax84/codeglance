@@ -151,6 +151,10 @@ const VUE: &str = "<template><p /></template>\n<script setup lang=\"ts\">\nexpor
 
 const ASTRO: &str = "---\ninterface Props { title: string }\n---\n<h1 />\n<script>\nfunction track() {}\n</script>\n";
 
+/// A syntax error halfway: the outline stops there, and says so.
+const BROKEN: &str =
+    "export function ok1() {}\nexport function broken( {\nexport function ok2() {}\n";
+
 const MARKDOWN: &str = "# Title\n\nIntro.\n\n## Steps\n\n1. First step\n   goes on here.\n2. Second\n\n### Deep\n\nText.\n";
 
 fn samples() -> Vec<(&'static str, Vec<u8>)> {
@@ -166,6 +170,7 @@ fn samples() -> Vec<(&'static str, Vec<u8>)> {
         ("sample.svelte", VUE.into()),
         ("sample.astro", ASTRO.into()),
         ("sample.md", MARKDOWN.into()),
+        ("broken.ts", BROKEN.into()),
         ("notes.txt", b"one\ntwo\nthree".to_vec()),
         ("image.ts", b"\x89PNG\x00\x01".to_vec()),
         (

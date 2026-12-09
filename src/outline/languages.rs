@@ -1,6 +1,6 @@
 //! The languages tree-sitter reads here, each one an `Outliner`.
 
-use super::{Outliner, Symbol, extension, syntax};
+use super::{Outliner, Parsed, extension, syntax};
 use tree_sitter::Language;
 
 const TYPESCRIPT_EXTENSIONS: &[&str] = &["ts", "mts", "cts"];
@@ -18,7 +18,7 @@ impl Outliner for TypeScript {
     fn supports(&self, path: &str) -> bool {
         TYPESCRIPT_EXTENSIONS.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> anyhow::Result<Parsed> {
         syntax::symbols(
             &Language::new(tree_sitter_typescript::LANGUAGE_TYPESCRIPT),
             source,
@@ -36,7 +36,7 @@ impl Outliner for Tsx {
     fn supports(&self, path: &str) -> bool {
         TSX_EXTENSIONS.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> anyhow::Result<Parsed> {
         syntax::symbols(&Language::new(tree_sitter_typescript::LANGUAGE_TSX), source)
     }
     fn grammar(&self) -> Option<Language> {
@@ -51,7 +51,7 @@ impl Outliner for JavaScript {
     fn supports(&self, path: &str) -> bool {
         JAVASCRIPT_EXTENSIONS.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> anyhow::Result<Parsed> {
         syntax::symbols(&Language::new(tree_sitter_javascript::LANGUAGE), source)
     }
     fn grammar(&self) -> Option<Language> {

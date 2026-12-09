@@ -2,7 +2,7 @@
 //! (`grammar`): it reads a file of its language only once the grammar
 //! loaded, and asks for it only when such a file comes.
 
-use super::{Outliner, Symbol, extension};
+use super::{Outliner, Parsed, extension};
 use crate::grammar::{self, Grammars};
 use anyhow::Result;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use tree_sitter::Language;
 pub trait GrammarOutliner: Send + Sync {
     /// The language's id in `grammars.json`, also `Outline::parsed_as`.
     fn language(&self) -> &'static str;
-    fn outline(&self, grammar: &Language, source: &str) -> Result<Vec<Symbol>>;
+    fn read(&self, grammar: &Language, source: &str) -> Result<Parsed>;
 }
 
 pub struct Loaded<O> {
@@ -45,12 +45,12 @@ impl<O: GrammarOutliner> Outliner for Loaded<O> {
     fn supports(&self, path: &str) -> bool {
         self.claims(path) && self.grammar().is_some()
     }
-    fn outline(&self, source: &str) -> Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> Result<Parsed> {
         let grammar = self
             .grammars
             .load(self.outliner.language())
             .map_err(|unavailable| anyhow::anyhow!("{unavailable}"))?;
-        self.outliner.outline(&grammar, source)
+        self.outliner.read(&grammar, source)
     }
     fn grammar(&self) -> Option<Language> {
         self.grammars.load(self.outliner.language()).ok()

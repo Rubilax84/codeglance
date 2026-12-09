@@ -68,6 +68,7 @@ mod tests {
             parsed_as: "typescript".to_owned(),
             lines,
             symbols,
+            parse_errors: false,
         }
     }
 

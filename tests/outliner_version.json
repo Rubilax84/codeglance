@@ -1,5 +1,5 @@
 {
-  "version": "outliners-6",
+  "version": "outliners-7",
   "outlines": {
     "Sample.java": {
       "parsed_as": "java",
@@ -85,6 +85,22 @@
           ]
         }
       ]
+    },
+    "broken.ts": {
+      "parsed_as": "typescript",
+      "lines": 3,
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "ok1",
+          "exported": true,
+          "decorator": null,
+          "start_line": 1,
+          "end_line": 1,
+          "children": []
+        }
+      ],
+      "parse_errors": true
     },
     "bundle.ts": {
       "parsed_as": "large",

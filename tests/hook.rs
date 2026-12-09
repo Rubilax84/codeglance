@@ -125,9 +125,12 @@ fn a_range_over_most_of_a_long_file_is_refused_like_a_whole_read() {
 fn only_files_codeglance_outlines_are_refused() {
     let repo = TempRepo::new();
     let long = source(LONG_FILE_LINES * 2);
+    let python: String = (0..LONG_FILE_LINES * 2)
+        .map(|n| format!("C{n} = {n}\n"))
+        .collect();
     repo.write("a.rb", &long)
         .write("a.md", &long)
-        .write("a.py", &long)
+        .write("a.py", &python)
         .write("a.mjs", &long)
         .write("a.tsx", &long);
     assert_eq!(refused(&read(&repo.root().join("a.rb"), json!({}))), None);

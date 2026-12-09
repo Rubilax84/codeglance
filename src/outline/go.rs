@@ -3,7 +3,7 @@
 //! structs, interfaces, other type declarations, and top-level const/var.
 
 use super::nodes::{named_children, node_symbol, parse, text};
-use super::{Outliner, Symbol, SymbolKind, extension};
+use super::{Outliner, Parsed, Symbol, SymbolKind, extension};
 use anyhow::Result;
 use tree_sitter::{Language, Node};
 
@@ -18,12 +18,12 @@ impl Outliner for Go {
     fn supports(&self, path: &str) -> bool {
         GO_EXTENSIONS.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> Result<Parsed> {
         let tree = parse(&Language::new(tree_sitter_go::LANGUAGE), source)?;
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(walker.declarations(tree.root_node()))
+        Ok(Parsed::of(&tree, walker.declarations(tree.root_node())))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_go::LANGUAGE))

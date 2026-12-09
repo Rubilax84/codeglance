@@ -137,6 +137,7 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
         parsed_as: parsed_as.to_owned(),
         lines,
         symbols: Vec::new(),
+        parse_errors: false,
     };
     if is_binary(bytes) {
         return Outline {
@@ -151,8 +152,10 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
         return only_lines(LARGE);
     }
     let source = String::from_utf8_lossy(bytes);
+    let parsed = outliner.read(&source).unwrap_or_default();
     Outline {
-        symbols: shown_symbols(outliner.outline(&source).unwrap_or_default()),
+        symbols: shown_symbols(parsed.symbols),
+        parse_errors: parsed.errors,
         ..only_lines(outliner.language())
     }
 }
@@ -173,6 +176,7 @@ fn unread(parsed_as: &str) -> Outline {
         parsed_as: parsed_as.to_owned(),
         lines: 0,
         symbols: Vec::new(),
+        parse_errors: false,
     }
 }
 

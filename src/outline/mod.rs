@@ -7,6 +7,7 @@ mod languages;
 mod loaded;
 mod markdown;
 mod nodes;
+mod parsed;
 mod pattern;
 mod python;
 mod rust;
@@ -21,6 +22,7 @@ pub use java::Java;
 pub use languages::{JavaScript, Tsx, TypeScript};
 pub use loaded::{GrammarOutliner, Loaded};
 pub use markdown::Markdown;
+pub use parsed::Parsed;
 pub use python::Python;
 pub use rust::Rust;
 pub use sfc::Sfc;
@@ -146,6 +148,10 @@ pub struct Outline {
     pub parsed_as: String,
     pub lines: usize,
     pub symbols: Vec<Symbol>,
+    /// The file did not parse cleanly: definitions after the error may be
+    /// missing from `symbols` (`Parsed::errors`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parse_errors: bool,
 }
 
 impl Outline {
@@ -161,8 +167,13 @@ pub trait Outliner: Send + Sync {
     /// The name recorded in `Outline::parsed_as`.
     fn language(&self) -> &'static str;
     fn supports(&self, path: &str) -> bool;
-    /// The symbols of `source`; a file with syntax errors gives what parsed.
-    fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>>;
+    /// The symbols of `source`, and whether it had syntax errors: such a
+    /// file gives what parsed.
+    fn read(&self, source: &str) -> anyhow::Result<Parsed>;
+    /// The symbols of `source` alone.
+    fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
+        Ok(self.read(source)?.symbols)
+    }
     /// Code defines things; a document has sections, and a heading `Cart`
     /// is no definition of `Cart`, nothing to embed and fine to read whole.
     fn is_code(&self) -> bool {

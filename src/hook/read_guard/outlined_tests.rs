@@ -218,7 +218,7 @@ fn a_refusal_without_an_outline_records_nothing() {
 
 #[test]
 fn a_failing_outliner_records_nothing() {
-    use crate::outline::{Outliner, Symbol};
+    use crate::outline::{Outliner, Parsed};
     struct Failing;
     impl Outliner for Failing {
         fn language(&self) -> &'static str {
@@ -227,7 +227,7 @@ fn a_failing_outliner_records_nothing() {
         fn supports(&self, path: &str) -> bool {
             path.ends_with(".ts")
         }
-        fn outline(&self, _source: &str) -> anyhow::Result<Vec<Symbol>> {
+        fn read(&self, _source: &str) -> anyhow::Result<Parsed> {
             anyhow::bail!("parser failed")
         }
     }

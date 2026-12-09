@@ -714,7 +714,8 @@ change should call `resolvePaymentStanding` instead.
 for each function, method, class, type or const it adds or rewrites since
 `<ref>` (uncommitted edits and new files included, tests left out), where
 it is used and which tests name it. A definition no test names, or that
-nothing uses, is the first thing to look at.
+nothing uses, is the first thing to look at. A file moved is compared with
+its old path: only what changed in it is listed.
 
 ```
 libs/orders/src/lib/order.ts
@@ -904,9 +905,16 @@ model:
   name), with why. A claim holds for 120 minutes (at most 480) and ends
   sooner when its agent releases it or its server ends. Whoever claims a
   file someone else holds is told who, and asked to agree first. Nothing is
-  locked: a claim is a word to the others, not a lock. A path that leaves
-  the repository, by `..` or through a symlink, is refused; a release names
-  what its agent held no claim of instead of saying it released it.
+  locked: a claim is a word to the others, not a lock. A path is named
+  one way however it is typed: `./src/../src/a.ts` is `src/a.ts`, and one
+  that is there is spelled as the disk spells it (on a disk that ignores
+  case `SRC/A.ts` is `src/a.ts`; a link inside the repository is the file
+  it leads to). A path that leaves the repository, by `..` or through a
+  symlink, is refused; a release names what its agent held no claim of
+  instead of saying it released it.
+- **A folder** is claimed as `src/` (`claim src` names it so when the
+  folder is there): its claim meets every claim and edit of a file under
+  it, and releasing it releases them.
 - **A symbol of a file** is claimed as `path#Symbol`, named as
   `read_symbol` names it: `src/cart.ts#Cart.total`, `src/lib.rs#Parser.parse`
   (or `Parser::parse`); the symbol is letters, digits and `_ . : $`, at most
@@ -1175,7 +1183,9 @@ so every path goes through one guard:
   or the claimed paths relative to the repository and why), `present/<pid>`
   for each server at it, and `root`, the repository's path. A claimed path
   that leaves the repository is refused. Past 256 KB the board keeps the
-  entries of the last 14 days, the newest half of that size. The hook keeps
+  entries of the last 14 days, the newest half of that size; an append and
+  that prune take turns through an exclusive lock on `board.lock` (0600),
+  so no entry written meanwhile is lost. The hook keeps
   `board-seen`, `board-self`, `board-told` and `board-place` (the
   session's directory and its repository) in the session's folder.
 - Over MCP, `repo` reaches only repositories at or under the folder the
@@ -1215,6 +1225,12 @@ so every path goes through one guard:
   and `review` end with a line naming either kind (`not read: 2 over 1 MiB
   (a.js, b.js); 1 unreadable (bad.ts)`), and the grep guard lets a grep
   for a definition run while one is unread.
+- A file with a syntax error (an edit half done, conflict markers) is
+  outlined only as far as the parser could read it: `file` and `map` say
+  `parse errors: outline may be incomplete`, `find` and `read` name it
+  (`not read: 1 past a parse error (broken.ts)`) when they found nothing,
+  the read hook lets a whole read of it run, and the grep guard lets a grep
+  for a name it holds run.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined (fields are only counted); nor are Markdown's underlined
   (setext) headings or a numbered item that fits on one line, nor Rust's

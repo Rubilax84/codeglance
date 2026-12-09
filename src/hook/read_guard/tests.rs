@@ -1,5 +1,5 @@
 use super::*;
-use crate::outline::{Outliner, Symbol};
+use crate::outline::{Outliner, Parsed};
 use serde_json::json;
 use std::path::Path;
 
@@ -13,7 +13,7 @@ impl Outliner for FailingOutliner {
     fn supports(&self, path: &str) -> bool {
         path.ends_with(".ts")
     }
-    fn outline(&self, _source: &str) -> anyhow::Result<Vec<Symbol>> {
+    fn read(&self, _source: &str) -> anyhow::Result<Parsed> {
         anyhow::bail!("parser failed")
     }
 }

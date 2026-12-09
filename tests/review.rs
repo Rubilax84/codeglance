@@ -694,3 +694,32 @@ fn the_verdict_names_each_limit_a_grown_type_is_past() {
         )
     );
 }
+
+/// Six functions, the last returning `last`.
+fn six(last: u32) -> String {
+    let mut source: String = (1..6)
+        .map(|n| format!("export function f{n}() {{ return {n}; }}\n"))
+        .collect();
+    source.push_str(&format!("export function f6() {{ return {last}; }}\n"));
+    source
+}
+
+/// A file moved is compared with what it was at its old path: only what
+/// changed in it is reviewed, and nothing when it was only moved.
+#[test]
+fn a_renamed_file_is_reviewed_for_what_changed_in_it_only() {
+    let repo = TempRepo::new();
+    repo.write("old.ts", &six(6)).commit();
+    repo.git(&["mv", "old.ts", "new.ts"]);
+    let names = |repo: &TempRepo| -> Vec<String> {
+        review(repo)
+            .rows("HEAD")
+            .unwrap()
+            .iter()
+            .map(|row| format!("{}:{}", row.definition.path, row.definition.name))
+            .collect()
+    };
+    assert_eq!(names(&repo), Vec::<String>::new(), "only moved");
+    repo.write("new.ts", &six(60));
+    assert_eq!(names(&repo), ["new.ts:f6"]);
+}

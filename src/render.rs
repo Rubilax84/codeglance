@@ -12,6 +12,7 @@ use crate::scope::Scope;
 use crate::search::Hit;
 use crate::shown::{echoed, shown};
 use crate::similar::{FLOOR, Report};
+use crate::unsearched::named;
 
 /// The languages whose code is outlined, named when there is none to answer about.
 pub const OUTLINED: &str = "TypeScript, JavaScript, Rust, Python, Go, Java, Vue, Svelte or Astro";
@@ -21,6 +22,10 @@ pub const MAX_LINES: usize = 400;
 const INDENT: &str = "  ";
 const SYMBOL_SEPARATOR: &str = "; ";
 const COLUMN_GAP: &str = "  ";
+/// Said under the outline of a file that did not parse cleanly.
+pub const PARSE_ERRORS: &str = "parse errors: outline may be incomplete";
+/// Said under a map with such files, before their names.
+const PARSE_ERRORS_IN: &str = "parse errors, outlines may be incomplete:";
 
 pub fn projects(projects: &[Project]) -> String {
     if projects.is_empty() {
@@ -75,7 +80,16 @@ pub fn project_map(scope: &Scope, rows: &[(String, Outline)], unseen: usize) -> 
             line
         })
         .collect();
-    capped(Some(header), lines, unseen)
+    let broken: Vec<String> = rows
+        .iter()
+        .filter(|(_, outline)| outline.parse_errors)
+        .map(|(path, _)| relative_to(scope, path).to_owned())
+        .collect();
+    let map = capped(Some(header), lines, unseen);
+    match broken.is_empty() {
+        true => map,
+        false => format!("{map}\n{PARSE_ERRORS_IN} {}", named(&broken)),
+    }
 }
 
 pub fn file_outline(outline: &Outline) -> String {
@@ -94,6 +108,10 @@ pub fn file_outline(outline: &Outline) -> String {
         text.push('\n');
     }
     text.push_str(&footer);
+    if outline.parse_errors {
+        text.push('\n');
+        text.push_str(PARSE_ERRORS);
+    }
     text
 }
 
