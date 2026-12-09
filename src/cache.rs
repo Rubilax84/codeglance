@@ -17,7 +17,7 @@ pub const OLDER_FORMATS: &[&str] = &["v1", "v2", "v3", "v4"];
 /// changed, or how `Outlines::parse` reads a file - so the entries made
 /// before are outlined again. A release that changes neither keeps them
 /// all: `tests/outliner_version.rs` holds this to what the samples become.
-pub const OUTLINER_VERSION: &str = "outliners-6";
+pub const OUTLINER_VERSION: &str = "outliners-7";
 const ENTRY_EXTENSION: &str = "json";
 
 pub trait OutlineCache: Send + Sync {

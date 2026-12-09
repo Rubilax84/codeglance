@@ -4,7 +4,7 @@
 //! (`grammar()` is `None`), so a review reads names in it by their
 //! spelling, as it does in a language it has no tree for.
 
-use super::{JavaScript, Outliner, Symbol, Tsx, TypeScript, extension};
+use super::{JavaScript, Outliner, Parsed, Symbol, Tsx, TypeScript, extension};
 use anyhow::Result;
 
 const SCRIPT_OPEN: &str = "<script";
@@ -45,14 +45,17 @@ impl Sfc {
         }
     }
 
-    fn outline_block(&self, block: &Block) -> Result<Vec<Symbol>> {
-        let mut symbols = match block.language(self.typescript_by_default) {
-            ScriptLanguage::TypeScript => TypeScript.outline(&block.code)?,
-            ScriptLanguage::Tsx => Tsx.outline(&block.code)?,
-            ScriptLanguage::JavaScript => JavaScript.outline(&block.code)?,
+    fn read_block(&self, block: &Block) -> Result<Parsed> {
+        let mut parsed = match block.language(self.typescript_by_default) {
+            ScriptLanguage::TypeScript => TypeScript.read(&block.code)?,
+            ScriptLanguage::Tsx => Tsx.read(&block.code)?,
+            ScriptLanguage::JavaScript => JavaScript.read(&block.code)?,
         };
-        symbols.iter_mut().for_each(|s| shift(s, block.first_row));
-        Ok(symbols)
+        parsed
+            .symbols
+            .iter_mut()
+            .for_each(|s| shift(s, block.first_row));
+        Ok(parsed)
     }
 }
 
@@ -63,12 +66,14 @@ impl Outliner for Sfc {
     fn supports(&self, path: &str) -> bool {
         self.extensions.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> Result<Vec<Symbol>> {
-        let mut symbols = Vec::new();
+    fn read(&self, source: &str) -> Result<Parsed> {
+        let mut all = Parsed::default();
         for block in blocks(source, self.frontmatter) {
-            symbols.extend(self.outline_block(&block)?);
+            let parsed = self.read_block(&block)?;
+            all.symbols.extend(parsed.symbols);
+            all.errors |= parsed.errors;
         }
-        Ok(symbols)
+        Ok(all)
     }
 }
 

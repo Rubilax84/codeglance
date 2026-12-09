@@ -6,7 +6,7 @@
 //! Other fields are counted in `fields`, not listed, as in TypeScript.
 
 use super::nodes::{decorator_name, joined, named_children, node_symbol, parse, text};
-use super::{Outliner, Symbol, SymbolKind, extension};
+use super::{Outliner, Parsed, Symbol, SymbolKind, extension};
 use crate::nesting::Depth;
 use anyhow::Result;
 use tree_sitter::{Language, Node};
@@ -43,14 +43,15 @@ impl Outliner for Java {
     fn supports(&self, path: &str) -> bool {
         JAVA_EXTENSIONS.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> Result<Parsed> {
         let tree = parse(&Language::new(tree_sitter_java::LANGUAGE), source)?;
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(named_children(tree.root_node())
+        let symbols = named_children(tree.root_node())
             .filter_map(|node| walker.type_declaration(node, false, Depth::top()))
-            .collect())
+            .collect();
+        Ok(Parsed::of(&tree, symbols))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_java::LANGUAGE))

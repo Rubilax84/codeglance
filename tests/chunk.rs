@@ -8,6 +8,7 @@ fn outline(path: &str, source: &str) -> Outline {
         parsed_as: outliner.language().to_owned(),
         lines: source.lines().count(),
         symbols: outliner.outline(source).unwrap(),
+        parse_errors: false,
     }
 }
 
@@ -107,6 +108,7 @@ fn a_class_whose_name_is_on_no_header_line_takes_its_first_line_as_context() {
         parsed_as: "typescript".into(),
         lines: 4,
         symbols: vec![class],
+        parse_errors: false,
     };
     let got = chunks("a.ts", &outline, source);
     assert_eq!(got[1].text, "@Decorated()\n  run() {}");

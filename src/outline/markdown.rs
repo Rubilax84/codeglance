@@ -5,7 +5,7 @@
 //! `grep -n '^2\.'`. A one-line item needs no range. Nothing inside a
 //! fenced code block counts: a `# comment` in a shell example is no heading.
 
-use super::{Outliner, Symbol, SymbolKind, extension};
+use super::{Outliner, Parsed, Symbol, SymbolKind, extension};
 
 const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown"];
 const MAX_LEVEL: usize = 6;
@@ -27,8 +27,8 @@ impl Outliner for Markdown {
     fn supports(&self, path: &str) -> bool {
         MARKDOWN_EXTENSIONS.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
-        Ok(Sections::read(source))
+    fn read(&self, source: &str) -> anyhow::Result<Parsed> {
+        Ok(Parsed::whole(Sections::read(source)))
     }
     fn is_code(&self) -> bool {
         false

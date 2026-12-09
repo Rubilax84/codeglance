@@ -4,7 +4,7 @@
 
 mod support;
 
-use codeglance::outline::{Outliner, Outliners, Symbol, TypeScript};
+use codeglance::outline::{Outliner, Outliners, Parsed, TypeScript};
 use support::TempRepo;
 use support::review::{changed, review_with, uses_of};
 
@@ -330,8 +330,8 @@ impl Outliner for NoGrammar {
     fn supports(&self, path: &str) -> bool {
         TypeScript.supports(path)
     }
-    fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
-        TypeScript.outline(source)
+    fn read(&self, source: &str) -> anyhow::Result<Parsed> {
+        TypeScript.read(source)
     }
 }
 

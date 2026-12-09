@@ -5,7 +5,7 @@
 use super::MOST_OF_A_FILE_PERCENT;
 use super::reads::FileRead;
 use crate::outline::Outliners;
-use crate::outlines::{MAX_PARSE_BYTES, count_lines};
+use crate::outlines::{self, MAX_PARSE_BYTES, count_lines};
 use crate::process;
 use crate::regular_file::read_regular;
 use crate::repo::git::HOOK_LIMIT;
@@ -46,6 +46,13 @@ impl SourceRead {
     /// regular file small enough to outline.
     pub fn bytes(&self) -> Option<Vec<u8>> {
         bytes_of(&self.file)
+    }
+
+    /// Whether the file does not parse cleanly as `outliners` read it now:
+    /// its outline stops at the error, so it is no way into the file.
+    pub fn has_parse_errors(&self, outliners: &Outliners) -> bool {
+        self.bytes()
+            .is_some_and(|bytes| outlines::parse(outliners, &self.relative, &bytes).parse_errors)
     }
 
     /// Whether it takes most of the file: what it leaves unread is too

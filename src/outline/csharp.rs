@@ -11,7 +11,7 @@
 
 use super::loaded::GrammarOutliner;
 use super::nodes::{joined, named_children, node_symbol, parse, text};
-use super::{Symbol, SymbolKind};
+use super::{Parsed, Symbol, SymbolKind};
 use crate::nesting::Depth;
 use anyhow::Result;
 use tree_sitter::{Language, Node};
@@ -49,12 +49,12 @@ impl GrammarOutliner for CSharp {
     fn language(&self) -> &'static str {
         LANGUAGE
     }
-    fn outline(&self, grammar: &Language, source: &str) -> Result<Vec<Symbol>> {
+    fn read(&self, grammar: &Language, source: &str) -> Result<Parsed> {
         let tree = parse(grammar, source)?;
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(walker.compilation_unit(tree.root_node()))
+        Ok(Parsed::of(&tree, walker.compilation_unit(tree.root_node())))
     }
 }
 

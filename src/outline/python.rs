@@ -7,7 +7,7 @@
 //! are still read from it, never one nested inside as if it were top-level.
 
 use super::nodes::{clip_decorator, joined, named_children, node_symbol, parse, text};
-use super::{Outliner, Symbol, SymbolKind, extension};
+use super::{Outliner, Parsed, Symbol, SymbolKind, extension};
 use crate::nesting::Depth;
 use anyhow::Result;
 use tree_sitter::{Language, Node};
@@ -38,16 +38,17 @@ impl Outliner for Python {
     fn supports(&self, path: &str) -> bool {
         PYTHON_EXTENSIONS.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> Result<Parsed> {
         let tree = parse(&Language::new(tree_sitter_python::LANGUAGE), source)?;
         let walker = Walker {
             source: source.as_bytes(),
         };
         let root = tree.root_node();
-        Ok(match root.kind() {
+        let symbols = match root.kind() {
             ERROR => walker.recovered(root),
             _ => walker.block(root, Within::Module, Depth::top()),
-        })
+        };
+        Ok(Parsed::of(&tree, symbols))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_python::LANGUAGE))

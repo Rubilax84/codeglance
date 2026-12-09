@@ -6,7 +6,7 @@
 //! does.
 
 use super::nodes::{clip_decorator, joined, named_children, parse, text};
-use super::{Outliner, Symbol, SymbolKind, extension};
+use super::{Outliner, Parsed, Symbol, SymbolKind, extension};
 use crate::nesting::Depth;
 use anyhow::Result;
 use tree_sitter::{Language, Node};
@@ -24,12 +24,13 @@ impl Outliner for Rust {
     fn supports(&self, path: &str) -> bool {
         RUST_EXTENSIONS.contains(&extension(path).as_str())
     }
-    fn outline(&self, source: &str) -> Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> Result<Parsed> {
         let tree = parse(&Language::new(tree_sitter_rust::LANGUAGE), source)?;
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(walker.items(tree.root_node(), Within::Module, Depth::top()))
+        let symbols = walker.items(tree.root_node(), Within::Module, Depth::top());
+        Ok(Parsed::of(&tree, symbols))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_rust::LANGUAGE))

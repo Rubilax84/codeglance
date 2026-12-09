@@ -9,7 +9,7 @@ use codeglance::cache_dir::CacheDir;
 use codeglance::embed::Embedder;
 use codeglance::index::Index;
 use codeglance::lexical::{Lexicon, MemoryTerms, TermCache};
-use codeglance::outline::{Outliner, Outliners, Symbol};
+use codeglance::outline::{Outliner, Outliners, Parsed, Symbol};
 use codeglance::outlines::Outlines;
 use codeglance::repo::{Repo, SingleRoot};
 use codeglance::search::Search;
@@ -160,9 +160,9 @@ impl Outliner for Counting {
     fn supports(&self, path: &str) -> bool {
         self.inner.supports(path)
     }
-    fn outline(&self, source: &str) -> anyhow::Result<Vec<Symbol>> {
+    fn read(&self, source: &str) -> anyhow::Result<Parsed> {
         self.parses.fetch_add(1, Ordering::SeqCst);
-        self.inner.outline(source)
+        self.inner.read(source)
     }
     fn grammar(&self) -> Option<tree_sitter::Language> {
         self.inner.grammar()

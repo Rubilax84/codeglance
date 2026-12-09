@@ -13,7 +13,9 @@
 //! `codeglance file` or `map_file`), a whole read of that file runs while
 //! it is unchanged. So does one of a file the context works on (`in_hand`:
 //! it changed it, or its session claimed it on the board). Such files do
-//! not count in the lines of files read together either.
+//! not count in the lines of files read together either. Nor does a file
+//! that does not parse cleanly (an edit half done, conflict markers): its
+//! outline stops at the error, and the read is the only way past it.
 //!
 //! It only ever refuses, adds context or stays silent: whatever it cannot
 //! judge (another tool, a range over a part of the file, a language
@@ -190,9 +192,25 @@ impl ReadGuard {
     }
 
     /// The reads of `reads` whose outline the context of `event` was not
+    /// shown, whose file it does not work on and whose outline holds the
+    /// whole file. Each file left is parsed: last, as the costliest test.
+    fn new_to_context<'r, 'f>(
+        &self,
+        reads: Vec<&'r SourceRead>,
+        event: &Value,
+        memory: Option<&Memory>,
+        folder: &impl Fn() -> Option<&'f Path>,
+    ) -> Vec<&'r SourceRead> {
+        self.unseen_or_unheld(reads, event, memory, folder)
+            .into_iter()
+            .filter(|read| !read.has_parse_errors(&self.outliners))
+            .collect()
+    }
+
+    /// The reads of `reads` whose outline the context of `event` was not
     /// shown and whose file it does not work on; all of them without a
     /// `memory` of the context. `folder` asks git, only when one is left.
-    fn new_to_context<'r, 'f>(
+    fn unseen_or_unheld<'r, 'f>(
         &self,
         reads: Vec<&'r SourceRead>,
         event: &Value,

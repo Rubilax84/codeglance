@@ -112,7 +112,11 @@ impl Tools {
         let repo = self.scan()?;
         let (found, unsearched) = self.definitions(&repo, name, target)?;
         let (kept, total) = find::rank(name, found);
-        Ok(unsearched.after(render::definitions(name, &kept, total)))
+        let answer = render::definitions(name, &kept, total);
+        Ok(match total {
+            0 => unsearched.after_nothing_found(answer),
+            _ => unsearched.after(answer),
+        })
     }
 
     /// The definitions `question` takes (named `name`, or starting with it,
@@ -135,7 +139,15 @@ impl Tools {
             return Ok(Exact::Unknown);
         }
         let (found, unsearched) = self.definitions_among(repo, name, paths)?;
-        if !unsearched.is_empty() {
+        // A file read up to a parse error that holds the name may define
+        // it past the error, which a grep would find.
+        let partly_named = || {
+            unsearched
+                .partly()
+                .iter()
+                .any(|path| repo.read(path).map_or(true, |bytes| names(&bytes, name)))
+        };
+        if !unsearched.is_empty() || partly_named() {
             return Ok(Exact::Unknown);
         }
         let exact: Vec<Definition> = found
@@ -171,7 +183,8 @@ impl Tools {
             .partition(|definition| wanted.is(definition));
         if exact.is_empty() {
             let (kept, total) = find::rank(wanted.name, others);
-            return Ok(unsearched.after(render::no_exact(asked, wanted.name, &kept, total)));
+            let answer = render::no_exact(asked, wanted.name, &kept, total);
+            return Ok(unsearched.after_nothing_found(answer));
         }
         let (mut exact, total) = find::rank(wanted.name, exact);
         let hidden = exact.split_off(READ_MAX.min(exact.len()));
@@ -241,13 +254,17 @@ impl Tools {
             (
                 find::matches(name, path, &outline.symbols),
                 outline.parsed_as,
+                outline.parse_errors,
             )
         })?;
         let mut definitions = Vec::new();
         let mut unsearched = Unsearched::default();
-        for (path, (matched, parsed_as)) in code.iter().zip(found) {
+        for (path, (matched, parsed_as, parse_errors)) in code.iter().zip(found) {
             definitions.extend(matched);
             unsearched.note(path, &parsed_as);
+            if parse_errors {
+                unsearched.note_parse_errors(path);
+            }
         }
         Ok((definitions, unsearched))
     }

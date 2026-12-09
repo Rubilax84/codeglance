@@ -20,6 +20,7 @@ fn outline() -> Outline {
         parsed_as: "typescript".into(),
         lines: 3,
         symbols: Vec::new(),
+        parse_errors: false,
     }
 }
 
@@ -197,6 +198,7 @@ fn the_line_of_a_name_is_lost_on_the_way_through_the_cache() {
         parsed_as: "typescript".into(),
         lines: 3,
         symbols,
+        parse_errors: false,
     };
     assert_eq!(outline.symbols[0].name_line, Some(2));
     assert_eq!(outline.symbols[1].name_line, None);
