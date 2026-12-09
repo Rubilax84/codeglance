@@ -1262,8 +1262,9 @@ search model and tokenizer are where `search` looks (`--model`,
 is not offered), whether Claude Code (`~/.claude.json`, or inside
 `CLAUDE_CONFIG_DIR`), Codex (`config.toml` in `CODEX_HOME` or `~/.codex`)
 and Antigravity (`~/.gemini/config/mcp_config.json`) have a `codeglance`
-server whose program is there and executable, whether their hook files run
-`codeglance hook`, and this binary's version. Each line is `✓`, `!` (works,
+server whose program is there and executable (`!` when it is another
+codeglance than the one running `doctor`, compared by path, never run),
+whether their hook files run `codeglance hook`, and this binary's version. Each line is `✓`, `!` (works,
 something is missing) or `✗` (broken), with what to do under it. It reads
 only: no indexing, no model loaded, no network, and of an agent's
 configuration only the `codeglance` entry, so no other server or
