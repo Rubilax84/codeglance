@@ -9,6 +9,7 @@ use codeglance::board::{self, Board, Seat};
 use codeglance::cache::{FileCache, PRUNE_AGE};
 use codeglance::cache_dir::{caches_dir, prune_abandoned};
 use codeglance::embed::SETUP;
+use codeglance::fit::fit;
 use codeglance::lexical::DiskTerms;
 use codeglance::regions::DiskRegions;
 use codeglance::repo::{ONE_REPOSITORY, Root};
@@ -48,7 +49,10 @@ pub fn run(cli: Cli) -> Result<()> {
             return block_on(server::serve(Tools::nowhere(start), None, None, None, None));
         }
         (Err(error), Command::File { path }) => {
-            println!("{}", tools::outline_alone(&start.join(path)).ok_or(error)??);
+            println!(
+                "{}",
+                fit(&tools::outline_alone(&start.join(path)).ok_or(error)??)
+            );
             return Ok(());
         }
         (Err(error), _) => return Err(error),
@@ -117,7 +121,7 @@ pub fn run(cli: Cli) -> Result<()> {
             Similar::standard(repository.to_path_buf(), embedder).similar(&changes)?
         }
     };
-    println!("{answer}");
+    println!("{}", fit(&answer));
     Ok(())
 }
 
@@ -135,7 +139,7 @@ fn review(root: &Root, diff: Option<String>, pr: Option<u32>, strict: bool) -> R
         (None, None) => unreachable!("clap requires --diff or --pr"),
     };
     let verdict = Review::standard(repository.to_path_buf()).verdict(&reference)?;
-    println!("{}", verdict.text);
+    println!("{}", fit(&verdict.text));
     if strict && !verdict.breaches.is_empty() {
         for breach in &verdict.breaches {
             eprintln!("{breach}");

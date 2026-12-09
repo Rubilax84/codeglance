@@ -8,6 +8,7 @@ mod structure;
 
 use crate::board::{Board, Callers, Seat, Seats};
 use crate::embed::Embedder;
+use crate::fit::fit;
 use crate::review::Review;
 use crate::roots::Roots;
 use crate::search::Search;
@@ -135,8 +136,8 @@ fn mark_always_loaded(tool: &mut Tool) {
 
 fn reply(answer: Result<String>) -> CallToolResult {
     match answer {
-        Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
-        Err(error) => CallToolResult::error(vec![ContentBlock::text(format!("{error:#}"))]),
+        Ok(text) => CallToolResult::success(vec![ContentBlock::text(fit(&text))]),
+        Err(error) => CallToolResult::error(vec![ContentBlock::text(fit(&format!("{error:#}")))]),
     }
 }
 
@@ -176,6 +177,27 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn text(result: &CallToolResult) -> &str {
+        &result.content[0].as_text().unwrap().text
+    }
+
+    #[test]
+    fn an_answer_and_an_error_are_fitted_alike() {
+        let long = "x".repeat(crate::fit::MAX_LINE_CHARS + 5);
+        let fitted = crate::fit::fit(&long);
+        assert!(fitted.ends_with(" … 5 more"), "{fitted}");
+        let answer = reply(Ok(long.clone()));
+        assert_eq!(
+            (answer.is_error, text(&answer)),
+            (Some(false), fitted.as_str())
+        );
+        let error = reply(Err(anyhow::anyhow!(long)));
+        assert_eq!(
+            (error.is_error, text(&error)),
+            (Some(true), fitted.as_str())
+        );
+    }
 
     #[test]
     fn instructions_name_grep_in_bash_not_a_grep_tool() {

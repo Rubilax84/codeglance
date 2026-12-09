@@ -97,6 +97,26 @@ fn review_maps_a_change_of_one_repository_and_leaves_documents_out() {
     );
 }
 
+/// The review on the command line is fitted like every other answer.
+#[test]
+fn review_cuts_a_long_line() {
+    let name = "n".repeat(codeglance::fit::MAX_LINE_CHARS);
+    let repo = TempRepo::new();
+    repo.write("a.ts", &format!("export function {name}() {{}}\n"))
+        .commit();
+    repo.write(
+        "a.ts",
+        &format!("export function {name}() {{ return 1; }}\n"),
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["review", "--diff", "HEAD"])
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    let line = stdout(&out).lines().nth(1).unwrap().to_owned();
+    assert!(line.ends_with(" … 17 more"), "{line}");
+}
+
 /// `review --strict` in a repository where `class.ts` grew from the given
 /// methods and deps: its exit code, stdout and stderr; and stdout without
 /// `--strict`, whose exit code is always 0.

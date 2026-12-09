@@ -1003,3 +1003,35 @@ fn repo_makes_the_tools_answer_about_another_repository() {
     assert!(failed && text.contains("absolute"), "{text}");
     client.finish();
 }
+
+/// A minified line is cut where the answer leaves, over MCP as on the
+/// command line, and says how much it left.
+#[test]
+fn a_long_line_is_cut_in_the_reply_and_in_the_command_s_output() {
+    use codeglance::fit::MAX_LINE_CHARS;
+    let repo = TempRepo::new();
+    let line = format!(
+        "export function wide() {{ return '{}'; }}",
+        "w".repeat(3000)
+    );
+    repo.write("wide.ts", &format!("{line}\n")).commit();
+    let left = line.chars().count() + 2 - MAX_LINE_CHARS;
+    let printed = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["read", "wide"])
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&printed.stdout);
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let (failed, text) = client.call(2, "read_symbol", json!({"name": "wide"}));
+    assert!(!failed, "{text}");
+    let body = text.lines().nth(1).unwrap();
+    assert!(body.ends_with(&format!(" … {left} more")), "{body}");
+    assert_eq!(
+        body.chars().count(),
+        MAX_LINE_CHARS + format!(" … {left} more").chars().count()
+    );
+    assert_eq!(text, printed.trim_end());
+    client.finish();
+}

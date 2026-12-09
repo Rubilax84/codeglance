@@ -29,6 +29,10 @@
   total as sum }` was listed as used nowhere else; the review now lists
   each import that renames it (`used imported as  h in app/use.py:1`) and
   says `none by its own name`.
+- **An answer is capped in bytes, not only in lines.** Each line of
+  every answer, over MCP and on the command line, is cut at 400
+  characters with `… N more`, and the whole answer at 64 KiB on a line's
+  end: 400 lines of a minified file were megabytes.
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.

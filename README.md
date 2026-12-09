@@ -1131,6 +1131,10 @@ so every path goes through one guard:
 - An answer is at most 400 lines, then `… N more (narrow the path)`;
   `find_symbol` lists at most 50 definitions, `read_symbol` shows 3 of 120
   lines each, `review` 100 definitions and 5 files of uses for each.
+- Every answer, over MCP and on the command line, has each line cut at
+  400 characters (`… N more`) and the whole cut at 64 KiB on a line's end
+  (`… N more lines past 65536 bytes`), so a minified file or a generated
+  name cannot flood a context.
 - `review` sees what a change adds or rewrites, not what it removes: the
   callers of a deleted function are for the build to find.
 - `review` measures a type's `impl` blocks at the top of a file, not

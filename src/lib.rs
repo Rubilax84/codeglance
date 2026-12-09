@@ -33,6 +33,7 @@ pub mod diff;
 pub mod download;
 pub mod embed;
 pub mod find;
+pub mod fit;
 pub mod grammar;
 pub mod hash;
 pub mod hook;
