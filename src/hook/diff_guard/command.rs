@@ -36,7 +36,10 @@ impl Subcommand {
 /// The options that change the patch or the revisions it is of, and only
 /// so; the value after an `=` is the option's own. Everything else is left
 /// alone: `--stat` and its kind print less than a patch, `--` names paths,
-/// and the rest may run a program.
+/// and the rest may run a program. None of the neutral options a diff is
+/// measured with (`DIFF_OPTIONS`) is here with another value: a call that
+/// names `--ignore-submodules` or `--submodule` would have git look into a
+/// submodule under its own config, and is left alone.
 const PATCH_OPTIONS: &[&str] = &[
     "--cached",
     "--staged",
@@ -52,8 +55,6 @@ const PATCH_OPTIONS: &[&str] = &[
     "--ignore-space-change",
     "--ignore-space-at-eol",
     "--ignore-blank-lines",
-    "--ignore-submodules",
-    "--submodule",
     "-M",
     "--find-renames",
     "--no-renames",
@@ -326,6 +327,18 @@ mod tests {
         assert_eq!(shown.measured_args().collect::<Vec<_>>(), ["HEAD"]);
     }
 
+    /// A neutral option given another value by the call would win if the
+    /// call were read: each one is off the list, or names the same value.
+    #[test]
+    fn no_neutral_option_can_be_given_another_value() {
+        use crate::repo::neutral_git::DIFF_OPTIONS;
+        for neutral in DIFF_OPTIONS {
+            let name = neutral.split('=').next().unwrap();
+            let listed = PATCH_OPTIONS.contains(&name);
+            assert!(!listed || !neutral.contains('='), "{neutral}");
+        }
+    }
+
     #[test]
     fn a_pull_request_diff_is_read_with_its_number_and_repository() {
         let Some(Diff::Pr(pr)) = read("gh pr diff 42 -R me/repo --color=never") else {
@@ -352,6 +365,15 @@ mod tests {
             "git diff --ext-diff",
             "git diff --output=x",
             "git diff --ext",
+            "git diff --ignore-submodules=none HEAD",
+            "git diff --ignore-submodules none",
+            "git diff --ignore-submodules",
+            "git diff --submodule=diff",
+            "git diff --submodule",
+            "git show --submodule=log HEAD",
+            "git diff --textconv",
+            "git diff --git-dir=x",
+            "git diff --work-tree=x",
             "git -c core.pager=x diff",
             "git show HEAD:file",
             "git log -p",

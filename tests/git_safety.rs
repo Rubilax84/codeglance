@@ -232,11 +232,26 @@ fn a_diff_beside_a_submodule_runs_nothing_its_config_names() {
     assert!(mark.exists(), "git itself runs it");
     std::fs::remove_file(&mark).unwrap();
     let home = tempfile::tempdir().unwrap();
-    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
-        "cwd": repo.root(), "transcript_path": "/p/session-1.jsonl",
-        "tool_input": {"command": "git diff"}});
-    assert_eq!(hook_at_home(&event, home.path()), "");
-    assert!(!mark.exists());
+    // The call's own submodule options, each form git takes: the neutral
+    // ones must win, or the call be left alone without git run.
+    for command in [
+        "git diff",
+        "git diff HEAD",
+        "git diff --ignore-submodules=none HEAD",
+        "git diff --ignore-submodules=untracked",
+        "git diff --ignore-submodules none",
+        "git diff --ignore-submodules",
+        "git diff --submodule=diff",
+        "git diff --submodule diff",
+        "git diff --submodule",
+        "git show --ignore-submodules=none HEAD",
+    ] {
+        let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "cwd": repo.root(), "transcript_path": "/p/session-1.jsonl",
+            "tool_input": {"command": command}});
+        assert_eq!(hook_at_home(&event, home.path()), "", "{command}");
+        assert!(!mark.exists(), "{command}");
+    }
 }
 
 /// A commit's signature is checked by the program the repository names
