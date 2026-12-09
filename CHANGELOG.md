@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.1 - 2026-12-10
+
+- **Smaller tool schemas.** The input schemas in `tools/list` drop
+  `$schema`, `format` and `null` from their type lists: an optional field
+  is already said by not being required. They ride in every model request
+  of every agent; the list is about 9% smaller.
+- **A Codex session has its name on the board.** A call from Codex names
+  its session from `sessionId` (or the turn metadata's `session_id`), as
+  Claude Code's hook does, instead of leaving an unnamed agent.
+- **`codeglance stats` reads past a broken line.** A transcript line that
+  is not UTF-8 is skipped alone; before, the rest of the file went
+  uncounted.
+
 ## 0.6.0 - 2026-12-09
 
 - **`codeglance doctor`.** When codeglance seems not to work, one run
