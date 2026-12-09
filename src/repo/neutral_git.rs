@@ -8,9 +8,11 @@
 //! write), and as the upload-pack of a promisor remote that git would fetch
 //! a missing object from (`remote.<name>.uploadpack`).
 
-use crate::process;
+use crate::process::{self, Failure};
+use crate::shown::echoed;
+use anyhow::{Result, bail};
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -51,28 +53,34 @@ const ENVIRONMENT: [(&str, &str); 3] = [
 ];
 /// The keys of a filter driver that name a program.
 const FILTER_PROGRAMS: [&str; 3] = ["clean", "smudge", "process"];
-/// How long listing the filters may take: a config that never ends to be
-/// read (a FIFO) is no filter listed, and the command then fails the same.
+/// The section every filter driver's keys are in, as git prints it.
+const FILTER_SECTION: &[u8] = b"filter.";
+/// How long listing the configuration may take: one that never ends to be
+/// read (an include that is a FIFO) is refused with the command.
 const FILTERS_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// `program` (git, or a stand-in in tests) run in `dir`, neutral: every
-/// filter the repository configures is emptied, which git takes as no
-/// filter, and made optional, since git refuses to go on without a
-/// required one. Settings passed through the environment are kept: the
-/// emptied filters are added after them.
-pub fn command(program: &OsStr, dir: &Path) -> Command {
+/// filter driver the configuration git reads names is emptied, which git
+/// takes as no filter, and made optional, since git refuses to go on
+/// without a required one. Settings passed through the environment are
+/// kept: the emptied filters are added after them.
+///
+/// Fails, and nothing is run, when the configuration cannot be listed in
+/// time: a driver not listed is one that runs.
+pub fn command(program: &OsStr, dir: &Path) -> Result<Command> {
+    let drivers = filters(program, dir, FILTERS_TIMEOUT)?;
     let mut git = bare(program, dir);
     let from = std::env::var("GIT_CONFIG_COUNT")
         .ok()
         .and_then(|count| count.parse::<usize>().ok())
         .unwrap_or(0);
-    let neutral: Vec<(String, &str)> = filters(program, dir)
+    let neutral: Vec<(OsString, &str)> = drivers
         .iter()
-        .flat_map(|filter| {
+        .flat_map(|driver| {
             FILTER_PROGRAMS
                 .iter()
-                .map(move |program| (format!("{filter}.{program}"), ""))
-                .chain([(format!("{filter}.required"), "false")])
+                .map(move |key| (config_key(driver, key), ""))
+                .chain([(config_key(driver, "required"), "false")])
         })
         .collect();
     for (i, (key, value)) in neutral.iter().enumerate() {
@@ -80,7 +88,7 @@ pub fn command(program: &OsStr, dir: &Path) -> Command {
             .env(format!("GIT_CONFIG_VALUE_{}", from + i), value);
     }
     git.env("GIT_CONFIG_COUNT", (from + neutral.len()).to_string());
-    git
+    Ok(git)
 }
 
 /// Git in `dir` with the options no configuration is read for.
@@ -94,134 +102,59 @@ fn bare(program: &OsStr, dir: &Path) -> Command {
     git
 }
 
-/// The filter drivers configured at any level, as `filter.<name>`.
-fn filters(program: &OsStr, dir: &Path) -> BTreeSet<String> {
+/// The filter drivers of every configuration git reads in `dir`, every
+/// key listed and none matched by a pattern, so no name is left out for
+/// what it is spelled with.
+fn filters(program: &OsStr, dir: &Path, limit: Duration) -> Result<BTreeSet<Vec<u8>>> {
     let mut config = bare(program, dir);
-    config.args([
-        "config",
-        "--name-only",
-        "-z",
-        "--get-regexp",
-        r"^filter\..+\.(clean|smudge|process|required)$",
-    ]);
-    let keys = process::output(config, FILTERS_TIMEOUT).unwrap_or_default();
-    super::git::records(keys.as_bytes())
-        .filter_map(|key| key.rsplit_once('.'))
-        .map(|(filter, _)| filter.to_owned())
+    config.args(["config", "--list", "--name-only", "-z"]);
+    let ended = match process::run_to_end(config, limit) {
+        Ok(ended) => ended,
+        Err(Failure::TimedOut) => bail!(
+            "git's configuration took over {} s to list, so git is not run: \
+             a filter it names could run",
+            limit.as_secs_f32()
+        ),
+        Err(Failure::NotStarted | Failure::Failed) => bail!("running git (is it installed?)"),
+    };
+    if !ended.success {
+        bail!(
+            "git's configuration could not be listed, so git is not run: {}",
+            echoed(String::from_utf8_lossy(&ended.stderr).trim())
+        );
+    }
+    Ok(drivers(&ended.stdout))
+}
+
+/// The drivers among `keys`, NUL-separated as `git config --list -z`
+/// prints them: the name between `filter.` and the last dot, whatever
+/// bytes it holds, an empty one and one with dots in it too.
+fn drivers(keys: &[u8]) -> BTreeSet<Vec<u8>> {
+    keys.split(|byte| *byte == 0)
+        .filter_map(|key| key.strip_prefix(FILTER_SECTION))
+        .filter_map(|rest| Some(rest[..rest.iter().rposition(|byte| *byte == b'.')?].to_vec()))
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap()
-            .status;
-        assert!(status.success(), "git {args:?}");
-    }
-
-    /// No transport is allowed, and the repository's own
-    /// `protocol.file.allow` does not allow one again: whatever would make
-    /// git fetch, the program a remote names never runs.
-    #[test]
-    fn no_remote_is_reached_whatever_the_repository_allows() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        git(root, &["init", "-q"]);
-        let mark = root.join("served");
-        let serve = format!("touch '{}'; false", mark.display());
-        let url = root.display().to_string();
-        git(root, &["config", "remote.origin.url", &url]);
-        git(root, &["config", "remote.origin.uploadpack", &serve]);
-        git(root, &["config", "protocol.file.allow", "always"]);
-        let mut plain = Command::new("git");
-        plain.args(["-C", &url, "fetch", "-q", "origin"]);
-        let _ = process::output(plain, Duration::from_secs(10));
-        assert!(mark.exists(), "git itself runs it");
-        std::fs::remove_file(&mark).unwrap();
-        let mut neutral = command(OsStr::new("git"), root);
-        neutral.args(["fetch", "-q", "origin"]);
-        let _ = process::output(neutral, Duration::from_secs(10));
-        assert!(!mark.exists());
-    }
-
-    /// A program that only marks it ran, at `path`, leaving `mark`.
-    fn trap(path: &Path, mark: &Path) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(path, format!("#!/bin/sh\ntouch '{}'\n", mark.display())).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    /// Hooks are a layer of their own: even a command that does write,
-    /// which no reading command here is, runs none of the repository's.
-    #[test]
-    fn no_hook_the_repository_holds_ever_runs() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        git(root, &["init", "-q"]);
-        let mark = root.join("hooked");
-        trap(&root.join(".git/hooks/pre-commit"), &mark);
-        let commit = ["commit", "-q", "--allow-empty", "-m", "x"];
-        git(root, &commit);
-        assert!(mark.exists(), "git itself runs it");
-        std::fs::remove_file(&mark).unwrap();
-        let mut neutral = command(OsStr::new("git"), root);
-        neutral
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(commit);
-        let _ = process::output(neutral, Duration::from_secs(10));
-        assert!(!mark.exists());
-    }
-
-    /// Lazy fetching is refused on its own, apart from the transports: with
-    /// a transport allowed again, an object a partial clone lacks is still
-    /// not asked of its promisor remote.
-    #[test]
-    fn a_missing_object_is_not_fetched_even_where_a_transport_is_allowed() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        git(root, &["init", "-q"]);
-        std::fs::write(root.join("a"), "a\n").unwrap();
-        git(root, &["add", "a"]);
-        git(root, &["commit", "-q", "-m", "x"]);
-        let mut name = Command::new("git");
-        name.arg("-C").arg(root).args(["rev-parse", "HEAD:a"]);
-        let blob = process::output(name, Duration::from_secs(10)).unwrap();
-        let blob = blob.trim();
-        let mark = root.join("served");
-        let serve = format!("touch '{}'; false", mark.display());
-        let url = root.display().to_string();
-        for (key, value) in [
-            ("extensions.partialClone", "origin"),
-            ("remote.origin.url", url.as_str()),
-            ("remote.origin.promisor", "true"),
-            ("remote.origin.uploadpack", serve.as_str()),
-        ] {
-            git(root, &["config", key, value]);
-        }
-        let object = root.join(".git/objects").join(&blob[..2]).join(&blob[2..]);
-        std::fs::remove_file(object).unwrap();
-        let mut plain = Command::new("git");
-        plain.arg("-C").arg(root).args(["cat-file", "-t", blob]);
-        let _ = process::output(plain, Duration::from_secs(10));
-        assert!(mark.exists(), "git itself runs it");
-        std::fs::remove_file(&mark).unwrap();
-        let mut neutral = command(OsStr::new("git"), root);
-        neutral
-            .env("GIT_ALLOW_PROTOCOL", "file")
-            .args(["cat-file", "-t", blob]);
-        let _ = process::output(neutral, Duration::from_secs(10));
-        assert!(!mark.exists());
-    }
+/// `filter.<driver>.<key>`, the driver's bytes as they are.
+fn config_key(driver: &[u8], key: &str) -> OsString {
+    let mut bytes = FILTER_SECTION.to_vec();
+    bytes.extend_from_slice(driver);
+    bytes.push(b'.');
+    bytes.extend_from_slice(key.as_bytes());
+    os_string(bytes)
 }
+
+#[cfg(unix)]
+fn os_string(bytes: Vec<u8>) -> OsString {
+    std::os::unix::ffi::OsStringExt::from_vec(bytes)
+}
+
+/// Elsewhere a name that is not UTF-8 cannot be passed as it is.
+#[cfg(not(unix))]
+fn os_string(bytes: Vec<u8>) -> OsString {
+    String::from_utf8_lossy(&bytes).into_owned().into()
+}
+
+#[cfg(test)]
+mod tests;

@@ -28,6 +28,8 @@ impl Trapped {
             .write("src/cart.ts", "export function aaaaa() {}\n")
             .write("notes.md", "one\n")
             .write("log.txt", "one\n")
+            .write("src/lib.rs", "fn aaaaa() {}\n")
+            .write("src/tool.py", "aaaaa = 1\n")
             .commit();
         let mark = |name: &str| marks.path().join(name).display().to_string();
         repo.git(&[
@@ -56,15 +58,31 @@ impl Trapped {
             "diff.ext.command",
             &format!("touch '{}'; true", mark("external")),
         ]);
-        repo.write(
-            ".gitattributes",
-            "*.ts filter=trap\n*.js filter=other\n*.md diff=ext\n*.txt diff=conv\n",
+        // Names a pattern over text would miss: an empty one, and one that
+        // is not UTF-8.
+        let mut config = std::fs::OpenOptions::new()
+            .append(true)
+            .open(repo.root().join(".git/config"))
+            .unwrap();
+        for (name, marked) in [(&b""[..], "empty"), (b"n\xff", "byte")] {
+            let program = format!("\"]\n\tclean = \"touch '{}'; cat\"\n", mark(marked));
+            config
+                .write_all(&[b"[filter \"", name, program.as_bytes()].concat())
+                .unwrap();
+        }
+        std::fs::write(
+            repo.root().join(".gitattributes"),
+            b"*.ts filter=trap\n*.js filter=other\n*.md diff=ext\n*.txt diff=conv\n\
+              *.rs filter=\n*.py filter=n\xff\n",
         )
-        .write("notes.md", "two\n")
-        .write("log.txt", "two\n")
-        // Of the same size, so that git has to hash it to see the change.
-        .write("src/cart.ts", "export function bbbbb() {}\n")
-        .write("src/old.js", "export function old() {}\n");
+        .unwrap();
+        repo.write("src/lib.rs", "fn bbbbb() {}\n")
+            .write("src/tool.py", "bbbbb = 1\n")
+            .write("notes.md", "two\n")
+            .write("log.txt", "two\n")
+            // Of the same size, so that git has to hash it to see the change.
+            .write("src/cart.ts", "export function bbbbb() {}\n")
+            .write("src/old.js", "export function old() {}\n");
         Trapped { repo, marks }
     }
 
@@ -80,9 +98,18 @@ impl Trapped {
     /// The traps really fire for plain git, or the tests below prove nothing.
     fn armed(&self) {
         self.repo.git(&["status", "--porcelain"]);
-        assert_eq!(self.ran(), ["clean", "fsmonitor"], "git itself runs them");
+        let filters = ["byte", "clean", "empty", "fsmonitor"];
+        assert_eq!(self.ran(), filters, "git itself runs them");
         self.repo.git(&["diff", "--", "notes.md", "log.txt"]);
-        assert_eq!(self.ran(), ["clean", "external", "fsmonitor", "textconv"]);
+        let all = [
+            "byte",
+            "clean",
+            "empty",
+            "external",
+            "fsmonitor",
+            "textconv",
+        ];
+        assert_eq!(self.ran(), all);
         for mark in self.ran() {
             std::fs::remove_file(self.marks.path().join(mark)).unwrap();
         }

@@ -94,7 +94,9 @@ pub fn ignored_by_git<'a>(files: impl IntoIterator<Item = &'a Path>) -> BTreeSet
 
 /// Of `relatives`, paths from the top level `root`, those git ignores.
 fn check_ignore(root: &Path, relatives: &BTreeSet<&str>) -> Vec<String> {
-    let mut git = crate::repo::git::command(root);
+    let Ok(mut git) = crate::repo::git::command(root) else {
+        return Vec::new();
+    };
     git.args(["check-ignore", "--stdin", "-z"]);
     let input: Vec<u8> = relatives
         .iter()

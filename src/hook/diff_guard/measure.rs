@@ -98,7 +98,7 @@ impl Measurer {
     /// The call's own revisions with `output` asked of it instead of a patch.
     fn git(&self, diff: &GitDiff, output: &str) -> Option<String> {
         // Ours first: git refuses an option after a path.
-        let mut git = neutral_git::command(&self.git, &diff.dir);
+        let mut git = neutral_git::command(&self.git, &diff.dir).ok()?;
         git.args([diff.subcommand.name(), output])
             .args(DIFF_OPTIONS);
         if diff.subcommand == Subcommand::Show {

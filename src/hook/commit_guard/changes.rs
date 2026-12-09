@@ -52,8 +52,8 @@ impl Git {
         Git { program }
     }
 
-    fn command(&self, dir: &Path) -> Command {
-        neutral_git::command(&self.program, dir)
+    fn command(&self, dir: &Path) -> Option<Command> {
+        neutral_git::command(&self.program, dir).ok()
     }
 
     /// The lines `take`, run in `dir`, touches in each file, by its path
@@ -74,7 +74,7 @@ impl Git {
     }
 
     fn diff(&self, dir: &Path, against: &str, paths: &[String]) -> Option<Hunks> {
-        let mut git = self.command(dir);
+        let mut git = self.command(dir)?;
         git.args(DIFF).args(DIFF_OPTIONS).args(DIFF_FORMAT);
         git.args([against, END_OF_OPTIONS]).args(paths);
         process::output(git, GIT_TIMEOUT).map(|diff| touched(&diff))
@@ -82,7 +82,7 @@ impl Git {
 
     /// The new files of `paths` (every one without paths), each whole.
     fn untracked(&self, dir: &Path, paths: &[String]) -> Option<Hunks> {
-        let mut git = self.command(dir);
+        let mut git = self.command(dir)?;
         git.args(UNTRACKED).arg(END_OF_OPTIONS).args(paths);
         let listed = process::output(git, GIT_TIMEOUT)?;
         Some(untracked_whole(listed.as_bytes()))
@@ -105,7 +105,7 @@ pub struct Index<'a> {
 
 impl Source for Index<'_> {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        let mut git = self.git.command(&self.root);
+        let mut git = self.git.command(&self.root)?;
         git.args(["cat-file", "blob", &format!(":{path}")]);
         let blob = process::output(git, GIT_TIMEOUT)?;
         (blob.len() <= MAX_PARSE_BYTES).then(|| blob.into_bytes())
