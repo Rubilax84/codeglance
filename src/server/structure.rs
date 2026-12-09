@@ -27,6 +27,8 @@ pub struct ListProjectsArgs {
 pub struct MapProjectArgs {
     /// A project name or import alias from list_projects, or a directory or file path relative to the repository root.
     pub target: String,
+    /// Optional: fit the map in about this many tokens, the files and definitions other files name most first and the rest counted.
+    pub budget_tokens: Option<usize>,
     #[serde(flatten)]
     pub at: Elsewhere,
 }
@@ -85,7 +87,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Map a project or directory: one line per file with its line count and exported symbols with line ranges. Use it instead of listing and opening files to find where something lives.",
+        description = "Map a project or directory: one line per file with its line count and exported symbols with line ranges. Use it instead of listing and opening files to find where something lives. With budget_tokens, a large project fits: the most referenced files and definitions first.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -94,7 +96,9 @@ impl Server {
         )
     )]
     fn map_project(&self, Parameters(args): Parameters<MapProjectArgs>) -> CallToolResult {
-        self.about(&args.at, |tools| tools.map_project(&args.target))
+        self.about(&args.at, |tools| {
+            tools.map_project(&args.target, args.budget_tokens)
+        })
     }
 
     #[tool(

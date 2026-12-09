@@ -37,9 +37,9 @@ fn a_second_look_at_an_unchanged_file_parses_it_again() {
         .write("src/b.ts", "export class B {}\n")
         .commit();
     let (tools, parses) = repo.tools();
-    tools.map_project("src").unwrap();
+    tools.map_project("src", None).unwrap();
     assert_eq!(count(&parses), 2);
-    tools.map_project("src").unwrap();
+    tools.map_project("src", None).unwrap();
     tools.map_file("src/a.ts").unwrap();
     tools.find_symbol("A", None).unwrap();
     assert_eq!(count(&parses), 2, "every later look is a cache hit");

@@ -90,7 +90,7 @@ fn a_folder_of_repositories_is_one_whose_paths_start_with_each_repository() {
     );
     let found = tools.find_symbol("addToCart", None).unwrap();
     assert!(found.contains("web/cart.ts:1"), "{found}");
-    let map = tools.map_project("api").unwrap();
+    let map = tools.map_project("api", None).unwrap();
     assert!(
         map.contains("dir api") && map.contains("src/orders.ts"),
         "{map}"
@@ -233,7 +233,7 @@ fn a_project_of_a_repository_in_the_folder_has_its_root_under_the_repository() {
     let tools = folder.tools();
     let projects = tools.list_projects().unwrap();
     assert!(projects.contains("api/apps/server"), "{projects}");
-    let map = tools.map_project("server").unwrap();
+    let map = tools.map_project("server", None).unwrap();
     assert!(
         map.contains("api/apps/server") && map.contains("main.ts"),
         "{map}"
@@ -322,7 +322,7 @@ fn a_worktree_s_unchanged_files_are_listed_once_and_its_changes_twice() {
     );
     assert!(
         tools
-            .map_project("api-pr-1")
+            .map_project("api-pr-1", None)
             .unwrap()
             .starts_with("dir api-pr-1  3 files"),
         "its map is whole"

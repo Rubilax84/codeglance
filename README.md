@@ -478,7 +478,7 @@ orders-ui  libs/orders/ui  [scope:orders, type:ui]  @acme/orders-ui
 shop  apps/shop  [type:app]
 ```
 
-**map_project** `target` - one line per file of a project (by name or
+**map_project** `target`, optional `budget_tokens` - one line per file of a project (by name or
 alias), a directory, or one file: its line count and its exported
 symbols with line ranges. A repository without `project.json` files works
 the same with a directory.
@@ -489,6 +489,21 @@ project.json  21
 src/index.ts  3
 src/lib/order.ts  44  interface Order L1-12; type OrderId L14-14; function toTotal L16-40
 src/lib/orders.service.ts  212  @Injectable class OrdersService L8-212
+```
+
+With `budget_tokens` (`codeglance map <target> --budget N`) a project of
+any size fits: every file of it is outlined, the files are ranked by how
+many other files of the repository name what they export, and each file's
+definitions by the same count, and the most named are written first until
+about N tokens (four bytes each) are spent. The last line counts what was
+left out. Names are matched as words, so another symbol of the same name
+counts too; the ranking costs one more read of the repository's code.
+
+```
+dir libs/orders  4 files
+src/lib/order.ts  44  named in 9  function toTotal L16-40; interface Order L1-12
+src/lib/orders.service.ts  212  named in 3  @Injectable class OrdersService L8-212
+Most named first (by name, approximate); left out for 60 tokens: 2 files, 1 definitions.
 ```
 
 **map_file** `path` - every class, interface, type, enum, function and

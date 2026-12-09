@@ -345,7 +345,7 @@ fn a_file_git_was_told_not_to_watch_is_read_from_the_disk() {
         tools.map_file("src/gone.ts").is_err(),
         "not on disk, not listed"
     );
-    let listed = tools.map_project("src").unwrap();
+    let listed = tools.map_project("src", None).unwrap();
     assert!(!listed.contains("gone.ts"), "{listed}");
     assert!(listed.contains("b.ts"), "{listed}");
 }

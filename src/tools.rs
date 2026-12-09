@@ -5,9 +5,11 @@
 use crate::body::{Body, READ_MAX, Wanted};
 use crate::cache::{FileCache, MemoryCache, Remembered};
 use crate::find::{self, Asked, Definition};
+use crate::named::Naming;
 use crate::nx;
 use crate::outline::{self, Outliners, SymbolKind};
 use crate::outlines::Outlines;
+use crate::ranked;
 use crate::render::{self, MAX_LINES};
 use crate::repo::git::CALL_LIMIT;
 use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
@@ -75,8 +77,10 @@ impl Tools {
         Ok(render::projects(&nx::discover(&repo)))
     }
 
-    /// Only the first `MAX_LINES` files of the scope are outlined.
-    pub fn map_project(&self, target: &str) -> Result<String> {
+    /// Without a budget, only the first `MAX_LINES` files of the scope are
+    /// outlined; with one, every file is, and the code of the repository
+    /// read once more to rank them (`ranked`).
+    pub fn map_project(&self, target: &str, budget: Option<usize>) -> Result<String> {
         let repo = self.scan()?;
         let scope = scope::resolve(&repo, &nx::discover(&repo), target)?;
         let paths: Vec<&str> = match &scope {
@@ -86,11 +90,18 @@ impl Tools {
                 .map(|(path, _)| path)
                 .collect(),
         };
+        let outlined = budget.map_or(MAX_LINES, |_| paths.len());
         let mut rows = Vec::new();
-        for path in paths.iter().take(MAX_LINES) {
+        for path in paths.iter().take(outlined) {
             rows.push((path.to_string(), self.outlines.of(&repo, path)?));
         }
-        Ok(render::project_map(&scope, &rows, paths.len() - rows.len()))
+        Ok(match budget {
+            None => render::project_map(&scope, &rows, paths.len() - rows.len()),
+            Some(budget) => {
+                let naming = Naming::find(&repo, &self.outlines, &ranked::exported_names(&rows))?;
+                ranked::fitted(&scope, &ranked::rank(&rows, &naming), budget)
+            }
+        })
     }
 
     pub fn map_file(&self, path: &str) -> Result<String> {

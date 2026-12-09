@@ -83,7 +83,7 @@ fn a_repository_without_project_json_has_no_answer_for_a_directory() {
     );
     assert!(
         tools
-            .map_project("src")
+            .map_project("src", None)
             .unwrap()
             .starts_with("dir src  1 files")
     );
@@ -105,15 +105,15 @@ fn a_comment_marker_inside_a_string_is_stripped_with_the_comment() {
 fn a_project_is_not_found_by_its_name_or_alias() {
     let repo = monorepo();
     let (tools, _) = repo.tools();
-    let by_name = tools.map_project("orders").unwrap();
+    let by_name = tools.map_project("orders", None).unwrap();
     assert!(
         by_name.starts_with("project orders  libs/orders  "),
         "{by_name}"
     );
-    assert_eq!(tools.map_project("@acme/orders").unwrap(), by_name);
+    assert_eq!(tools.map_project("@acme/orders", None).unwrap(), by_name);
     assert!(
         tools
-            .map_project("libs/orders")
+            .map_project("libs/orders", None)
             .unwrap()
             .starts_with("dir libs/orders")
     );

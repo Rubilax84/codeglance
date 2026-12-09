@@ -53,32 +53,12 @@ pub fn projects(projects: &[Project]) -> String {
 
 /// `rows` are the first files of the scope; `unseen` counts the rest.
 pub fn project_map(scope: &Scope, rows: &[(String, Outline)], unseen: usize) -> String {
-    let files = rows.len() + unseen;
-    let header = match scope {
-        Scope::Project(p) => format!(
-            "project {}  {}  {files} files",
-            shown(&p.name),
-            shown_dir(&p.root)
-        ),
-        Scope::Dir(dir) => format!("dir {}  {files} files", shown_dir(dir)),
-        Scope::File(path) => format!("file {}", shown(path)),
-    };
+    let header = map_header(scope, rows.len() + unseen);
     let lines = rows
         .iter()
         .map(|(path, outline)| {
-            let relative = shown(relative_to(scope, path));
-            let exported: Vec<String> = outline
-                .symbols
-                .iter()
-                .filter(|s| s.exported)
-                .map(symbol_label)
-                .collect();
-            let mut line = format!("{relative}{COLUMN_GAP}{}", length(outline));
-            if !exported.is_empty() {
-                line.push_str(COLUMN_GAP);
-                line.push_str(&exported.join(SYMBOL_SEPARATOR));
-            }
-            line
+            let exported = outline.symbols.iter().filter(|s| s.exported);
+            map_line(scope, path, outline, "", exported)
         })
         .collect();
     let broken: Vec<String> = rows
@@ -357,6 +337,40 @@ fn length(outline: &Outline) -> String {
         UNREADABLE => UNREADABLE.to_owned(),
         _ => outline.lines.to_string(),
     }
+}
+
+/// The first line of a project map: what it maps and how many files.
+pub(crate) fn map_header(scope: &Scope, files: usize) -> String {
+    match scope {
+        Scope::Project(p) => format!(
+            "project {}  {}  {files} files",
+            shown(&p.name),
+            shown_dir(&p.root)
+        ),
+        Scope::Dir(dir) => format!("dir {}  {files} files", shown_dir(dir)),
+        Scope::File(path) => format!("file {}", shown(path)),
+    }
+}
+
+/// A file's line of a project map: its path, its length, `extra` after
+/// them when there is one, and `symbols`.
+pub(crate) fn map_line<'s>(
+    scope: &Scope,
+    path: &str,
+    outline: &Outline,
+    extra: &str,
+    symbols: impl Iterator<Item = &'s Symbol>,
+) -> String {
+    let relative = shown(relative_to(scope, path));
+    let labels: Vec<String> = symbols.map(symbol_label).collect();
+    let mut line = format!("{relative}{COLUMN_GAP}{}", length(outline));
+    for part in [extra.to_owned(), labels.join(SYMBOL_SEPARATOR)] {
+        if !part.is_empty() {
+            line.push_str(COLUMN_GAP);
+            line.push_str(&part);
+        }
+    }
+    line
 }
 
 fn relative_to<'a>(scope: &Scope, path: &'a str) -> &'a str {

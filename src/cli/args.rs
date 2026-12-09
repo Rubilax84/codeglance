@@ -31,7 +31,13 @@ pub enum Command {
     /// List the projects (project.json files).
     Projects,
     /// One line per file of a project, directory or file.
-    Map { target: String },
+    Map {
+        target: String,
+        /// Fit the map in about N tokens: the files and definitions other
+        /// files name most come first, the rest is counted.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
+        budget: Option<u64>,
+    },
     /// The outline of one file with line ranges.
     File { path: String },
     /// Where a symbol is defined.

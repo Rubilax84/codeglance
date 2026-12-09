@@ -56,7 +56,7 @@ fn a_new_untracked_file_is_missing_and_a_deleted_one_is_still_listed() {
     repo.write("src/new.ts", "export const fresh = 1;\n");
     std::fs::remove_file(repo.root().join("src/old.ts")).unwrap();
     assert_eq!(
-        tools.map_project("src").unwrap(),
+        tools.map_project("src", None).unwrap(),
         "dir src  1 files\nnew.ts  1  const fresh L1-1"
     );
     assert!(tools.map_file("src/old.ts").is_err());

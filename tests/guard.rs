@@ -67,7 +67,7 @@ fn an_ignored_secret_or_build_output_is_read() {
     }
     let (tools, _) = repo.tools();
     assert!(tools.map_file(".env").is_err());
-    assert!(tools.map_project(".env").is_err());
+    assert!(tools.map_project(".env", None).is_err());
     assert!(
         tools
             .find_symbol("built", None)

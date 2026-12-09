@@ -10,6 +10,8 @@ use super::access::{Access, access};
 use super::alias::renamed;
 use super::by_lines;
 use super::default_import::{DefaultImport, default_import};
+pub(super) use crate::named::is_word_char;
+use crate::named::words;
 use crate::outline::{Symbol, SymbolKind};
 use crate::outlines::Outlines;
 use crate::regions::{CodeRegions, Regions, Source};
@@ -241,33 +243,6 @@ fn facts(text: &str, starts: &[usize], regions: Option<Regions>, symbols: &[Symb
     facts
 }
 
-/// Words of letters, digits, `_` and `$`, as a TypeScript or Rust name is
-/// spelled, with the byte each starts at.
-fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    let mut start = None;
-    let mut chars = text
-        .char_indices()
-        .chain(std::iter::once((text.len(), ' ')));
-    std::iter::from_fn(move || {
-        for (at, c) in chars.by_ref() {
-            let inside = is_word_char(c);
-            match (inside, start) {
-                (true, None) => start = Some(at),
-                (false, Some(from)) => {
-                    start = None;
-                    return Some((from, &text[from..at]));
-                }
-                _ => {}
-            }
-        }
-        None
-    })
-}
-
-pub(super) fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '$'
-}
-
 /// The byte each line starts at.
 fn line_starts(text: &str) -> Vec<usize> {
     std::iter::once(0)
@@ -325,21 +300,6 @@ mod tests {
             fields: 0,
             deps: 0,
         }
-    }
-
-    #[test]
-    fn an_identifier_is_a_whole_word_of_a_name_s_characters() {
-        let found: Vec<(usize, &str)> = words("this.$save(_order, saveOrder2) // x").collect();
-        assert_eq!(
-            found,
-            [
-                (0, "this"),
-                (5, "$save"),
-                (11, "_order"),
-                (19, "saveOrder2"),
-                (34, "x")
-            ]
-        );
     }
 
     fn tagged(mut symbol: Symbol, attribute: &str) -> Symbol {

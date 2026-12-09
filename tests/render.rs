@@ -50,7 +50,7 @@ fn a_big_directory_is_outlined_past_the_cap_or_the_rest_is_not_counted() {
     }
     repo.commit();
     let (tools, parses) = repo.tools();
-    let text = tools.map_project("src").unwrap();
+    let text = tools.map_project("src", None).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "dir src  405 files");
     assert_eq!(lines[1], "f000.ts  1  const v0 L1-1");
@@ -71,7 +71,7 @@ fn a_map_row_shows_private_symbols_or_drops_the_decorator_and_line_count() {
     .commit();
     let (tools, _) = repo.tools();
     assert_eq!(
-        tools.map_project("libs/orders").unwrap(),
+        tools.map_project("libs/orders", None).unwrap(),
         "dir libs/orders  3 files\n\
          logo.png  binary\n\
          src/page.ts  5  @Component class OrdersPage L1-4  (declared at L2)\n\

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`map_project` fits a budget of tokens.** `budget_tokens` (`codeglance
+  map <target> --budget N`) ranks every file of the scope by how many
+  other files name what it exports, and its definitions by the same count,
+  writes the most named first until the budget is spent and counts what
+  was left out. Matched by name, and said so.
 - **`review` follows callers of callers.** Under each changed definition
   it lists the callers up to two levels above the direct ones (`--depth 1`
   to `3`, `depth` in `review_diff`) and every test reached through them,
