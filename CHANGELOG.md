@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-09
 
 - **`codeglance doctor`.** When codeglance seems not to work, one run
   says what is wrong and what to do: the repository it would serve, its
