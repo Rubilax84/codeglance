@@ -4,6 +4,7 @@
 
 use crate::body::{Body, READ_MAX, Wanted};
 use crate::cache::{FileCache, MemoryCache, Remembered};
+use crate::dead;
 use crate::find::{self, Asked, Definition};
 use crate::named::Naming;
 use crate::nx;
@@ -102,6 +103,12 @@ impl Tools {
                 ranked::fitted(&scope, &ranked::rank(&rows, &naming), budget)
             }
         })
+    }
+
+    /// The definitions of `target` nothing seems to use (`dead`).
+    pub fn dead_code(&self, target: Option<&str>) -> Result<String> {
+        let repo = self.scan()?;
+        Ok(dead::render(&dead::unused(&repo, &self.outlines, target)?))
     }
 
     pub fn map_file(&self, path: &str) -> Result<String> {

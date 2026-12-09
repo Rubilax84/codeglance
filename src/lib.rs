@@ -30,6 +30,7 @@ pub mod body;
 pub mod cache;
 pub mod cache_dir;
 pub mod chunk;
+pub mod dead;
 pub mod diff;
 pub mod download;
 pub mod embed;

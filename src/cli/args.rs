@@ -40,6 +40,9 @@ pub enum Command {
     },
     /// The outline of one file with line ranges.
     File { path: String },
+    /// Definitions no other file names and their own file only declares:
+    /// by name, approximate (of the whole repository without a target).
+    Dead { target: Option<String> },
     /// Where a symbol is defined.
     Find {
         name: String,

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`codeglance dead [target]` and the `dead_code` tool.** The top-level
+  definitions no other file names and their own file only declares, of a
+  project, a directory or the whole repository. Tests, entry files,
+  `main`/`init`, class and `impl` members and decorated or attributed
+  definitions (`#[derive]` and other inert attributes aside) are left out.
+  By name and approximate, and said so; the tool is deferred, like
+  `review_diff`.
 - **`map_project` fits a budget of tokens.** `budget_tokens` (`codeglance
   map <target> --budget N`) ranks every file of the scope by how many
   other files name what it exports, and its definitions by the same count,

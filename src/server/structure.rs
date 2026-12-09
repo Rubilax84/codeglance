@@ -171,7 +171,11 @@ impl Server {
     }
 
     /// `ask` of the tools of the repository the call is about.
-    fn about(&self, at: &Elsewhere, ask: impl FnOnce(&Tools) -> Result<String>) -> CallToolResult {
+    pub(super) fn about(
+        &self,
+        at: &Elsewhere,
+        ask: impl FnOnce(&Tools) -> Result<String>,
+    ) -> CallToolResult {
         reply(
             self.roots
                 .choose(at.repo.as_deref())

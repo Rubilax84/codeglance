@@ -51,6 +51,7 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
         [
             "board",
             "claim",
+            "dead_code",
             "find_symbol",
             "list_projects",
             "map_file",
@@ -148,16 +149,18 @@ fn without_a_model_search_code_is_not_listed() {
 }
 
 /// A deferred tool waits behind tool search, a step agents skip; only
-/// review_diff, called once a review and not before every Read, waits.
+/// review_diff and dead_code, called once a review or a clean-up and not
+/// before every Read, wait.
 #[test]
-fn every_tool_but_review_diff_is_listed_as_always_loaded() {
+fn every_tool_but_review_diff_and_dead_code_is_listed_as_always_loaded() {
     let repo = TempRepo::new();
     repo.write("a.ts", "export function a() {}\n").commit();
     let mut client = Client::start(&repo);
     client.initialize();
     let mut deferred = client.tool_names(3);
     deferred.retain(|tool| !client.always_loaded(2).contains(tool));
-    assert_eq!(deferred, ["review_diff"]);
+    deferred.sort();
+    assert_eq!(deferred, ["dead_code", "review_diff"]);
     assert_eq!(client.always_loaded(4).len(), 9);
     client.finish();
 }
@@ -189,6 +192,7 @@ fn every_tool_declares_how_it_acts() {
     let expected: Vec<(String, Value)> = [
         ("board", writes(false)),
         ("claim", writes(false)),
+        ("dead_code", reads.clone()),
         ("find_symbol", reads.clone()),
         ("list_projects", reads.clone()),
         ("map_file", reads.clone()),
@@ -269,6 +273,7 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
         [
             "board",
             "claim",
+            "dead_code",
             "find_symbol",
             "list_projects",
             "map_file",
@@ -498,6 +503,7 @@ fn outside_every_repository_the_tools_say_where_they_stand() {
     assert_eq!(
         tools,
         [
+            "dead_code",
             "find_symbol",
             "list_projects",
             "map_file",

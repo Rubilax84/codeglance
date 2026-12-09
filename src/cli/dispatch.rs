@@ -95,6 +95,9 @@ pub fn run(cli: Cli) -> Result<()> {
             unreachable!("main runs these before looking for a repository")
         }
         Command::Projects => Tools::standard(&root).list_projects()?,
+        Command::Dead { target: given } => {
+            Tools::standard(&root).dead_code(target(given).as_deref())?
+        }
         Command::Map { target, budget } => {
             Tools::standard(&root).map_project(&here.target(&target), budget.map(|b| b as usize))?
         }

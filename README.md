@@ -123,8 +123,8 @@ only their names, and the agent has to search for a tool before it can call
 it. Agents tend to skip that step and go straight to Read and Grep, so every
 codeglance tool is listed with `_meta: {"anthropic/alwaysLoad": true}` and
 comes in the prompt from the first turn, with no configuration. Other clients
-ignore the key. `review_diff` is the one left deferred: it is called once a
-review, not before every Read.
+ignore the key. `review_diff` and `dead_code` are left deferred: they are
+called once a review or a clean-up, not before every Read.
 
 The server's instructions end with a cheat sheet, one line a tool: what
 `map_file`, `find_symbol`, `read_symbol` and (where the repository can be
@@ -440,7 +440,7 @@ patch. `envai codeglance on <profile>` writes both for a Codex profile too.
 Every tool is also a CLI command that prints the same text:
 `codeglance projects`, `codeglance map <target>`, `codeglance file <path>`,
 `codeglance find <name> [--in <target>]`,
-`codeglance read <name> [--in <target>]` (and `codeglance similar` and
+`codeglance read <name> [--in <target>]`, `codeglance dead [target]` (and `codeglance similar` and
 `codeglance review`, see [Similar code](#similar-code) and
 [Review map](#review-map); `codeglance stats`, see
 [Usage stats](#usage-stats); `codeglance board`, `note`, `claim` and
@@ -564,6 +564,9 @@ through them, and
 each type it grows measured whole (see [Review map](#review-map)). The ref
 is checked as `--diff`'s is; in a folder of repositories it refuses, as the
 command does.
+
+**dead_code** optional `target` - the text of `codeglance dead [target]`:
+the definitions nothing seems to use (see [Dead code](#dead-code)).
 
 **board**, **note** `text`, **claim** `files`, optional `why` and
 `minutes`, **release** optional `files` - the board the agents in the
@@ -878,6 +881,36 @@ src/ui/dashboard.rs: Dashboard has 47 methods, past 15
 
 The same review is the MCP tool `review_diff`, so an agent gets it
 without thinking of the command.
+
+## Dead code
+
+`codeglance dead [target]` (the `dead_code` tool) lists the top-level
+definitions of the code in a project, a directory or the whole repository
+that no other file names and that their own file names only where it
+declares them:
+
+```
+src/lib/legacy.ts
+  12-30  function  oldTotal
+src/util/strings.rs
+  4-9  function  pad_left
+2 definitions in 2 files. No other file names these, and their own file only declares them. Found by name, so approximate: ...
+```
+
+Left out as wired from outside the code: test files, entry files
+(`main.rs`, `lib.rs`, `index.ts`, `__init__.py`, `public-api.ts` and the
+like) and everything in them, `main`/`init`/`setup`, the members of a class
+or an `impl` (a trait's methods are called through it), and a definition
+under a decorator (`@Component`, `@app.route`) or an attribute other than an
+inert one (`#[tokio::main]`, `#[no_mangle]`, `#[cfg(...)]`; `#[derive]`,
+`#[allow]` and the like do not count). Overloads are one entry.
+
+It is found by name, in one read of every file of code: a name in a
+comment, a string or another symbol of the same name keeps a definition off
+the list, and a use the name cannot show is missed - a renamed import, a
+library's API exported whole (`pub mod`, `export *`) and never named
+inside, a name built at run time or read from a template or a config file.
+The list is where to look, not what to delete.
 
 ## Recall of earlier sessions
 
