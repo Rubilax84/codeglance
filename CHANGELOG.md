@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **The hooks never answer about another repository.** The read, grep,
+  diff and commit guards resolved the path in a call to whatever
+  repository held it, and a hook answers before the harness asks the user
+  anything: `grep -rn -A3 'function loadSecrets' <other>/src` returned
+  that repository's source, a Read of a long file there its outline, `cd
+  <other> && git show HEAD` its changed files. Each guard now stays silent
+  unless the repository's real top level is at or under the event `cwd`'s
+  reach: its repository, or the folder of repositories it is, the rule the
+  MCP server's `repo` already follows (`Reach`, in `roots.rs`, shared by
+  both). A link that leads out, an event without an absolute `cwd`, a `gh
+  pr diff -R` and, in Antigravity, a command `Cwd` beyond the
+  conversation's are silent too.
+- **A grep that searches ignored files says they were not searched.** The
+  grep guard answers from the files git keeps; to `grep -r`, `egrep`,
+  `fgrep`, `rg --no-ignore`/`-u`/`-L`, ag's `-u`/`-U` and `git grep
+  --no-index` over a folder it worded that answer as complete. It now adds
+  a line saying files git ignores were not searched.
 - **No board entry is lost to a prune.** Past 256 KB an append rewrote
   the board and renamed the rewrite over it; a line another process
   appended in between went into the file the rename unlinked, so a claim

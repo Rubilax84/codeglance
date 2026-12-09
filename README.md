@@ -357,6 +357,24 @@ and `gh` get the arguments read from the call, and git is told
 command line read; a diff costs one `git diff --shortstat` (or one `gh pr
 view`), and a refused one a `--stat` besides.
 
+Every guard answers only about the session's own place: the repository
+that holds the event's `cwd`, or the repositories in it when the `cwd` is
+a folder of them, the same reach the MCP server serves. A read, grep, diff
+or commit of another repository runs as asked, and the hook says nothing
+about it: a hook answers before the agent's harness asks the user for
+permission, so an outline, a function's body or the files a commit changes
+from another repository would be handed over unasked. Paths are compared
+as real paths, so a link inside the repository that leads out is outside.
+An event without an absolute `cwd`, and a `gh pr diff -R owner/name`, get
+no answer either; in Antigravity a command's own `Cwd` must be within the
+conversation's `cwd`.
+
+A grep of a folder that also searches the files git ignores (`grep -r`,
+`egrep`, `fgrep`, `rg --no-ignore`, `-u` or `-L`, ag's `-u` or `-U`, `git
+grep --no-index`) is answered with one more line, `(Files git ignores were
+not searched; this grep would search them too.)`: the outlines hold only
+what git keeps.
+
 It always exits 0, so a hook that breaks never blocks an agent. It reads
 only the file the call names, to count its lines, or for a grep the
 outlines find_symbol reads, and writes only what find_symbol caches.
