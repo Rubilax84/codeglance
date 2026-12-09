@@ -138,8 +138,9 @@ impl Seat {
         )
     }
 
-    /// The session of the agent this seat serves, when the agent's hook
-    /// named it on the server's mark; a seat no process holds has none.
+    /// The session of the agent this seat serves, when its hook or one of
+    /// its calls named it on the server's mark; a seat no process holds has
+    /// none.
     fn session(&self) -> Option<String> {
         self.board.marks().session_of(self.pid?)
     }

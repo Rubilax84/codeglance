@@ -18,8 +18,9 @@ pub struct Mark {
     /// their own seat by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<u32>,
-    /// The agent's session as its client names it, set by the agent's hook
-    /// (`Marks::name_session`): the server itself cannot know it.
+    /// The agent's session as its client names it: set by the agent's hook
+    /// (`Marks::name_session`), or by the server from a call that names it
+    /// (Codex's `sessionId`, `Marks::name_session_of`).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

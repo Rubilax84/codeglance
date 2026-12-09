@@ -31,7 +31,11 @@ fn slim(schema: &mut Map<String, Value>) {
     schema.remove("$schema");
     schema.remove("format");
     if let Some(Value::Array(types)) = schema.get_mut("type") {
+        let had_null = types.iter().any(|kind| kind == NULL);
         types.retain(|kind| kind != NULL);
+        if types.is_empty() && had_null {
+            types.push(Value::from(NULL));
+        }
         if let [only] = types.as_slice() {
             let only = only.clone();
             schema.insert("type".to_owned(), only);
@@ -77,7 +81,7 @@ mod tests {
     fn leftovers(schema: &Value, at: &str, found: &mut Vec<String>) {
         let Value::Object(map) = schema else { return };
         for bad in ["$schema", "format"] {
-            if map.contains_key(bad) && at != "properties" {
+            if map.contains_key(bad) {
                 found.push(format!("{at}.{bad}"));
             }
         }
@@ -156,7 +160,8 @@ mod tests {
                 "n": {"type": ["integer", "null"], "format": "uint64", "minimum": 0},
                 "either": {"type": ["string", "integer"]},
                 "list": {"anyOf": [{"type": "array", "items": {"type": ["string", "null"]}}, {"type": "null"}]},
-                "pick": {"enum": ["format", "null"], "default": {"format": 1}}
+                "pick": {"enum": ["format", "null"], "default": {"format": 1}},
+                "nothing": {"type": ["null"]}
             }
         });
         slim(schema.as_object_mut().unwrap());
@@ -167,6 +172,11 @@ mod tests {
         assert_eq!(props["either"]["type"], json!(["string", "integer"]));
         assert_eq!(props["list"]["anyOf"][0]["items"]["type"], "string");
         assert_eq!(props["pick"]["default"], json!({"format": 1}), "data kept");
+        assert_eq!(
+            props["nothing"],
+            json!({"type": "null"}),
+            "never an empty list"
+        );
     }
 
     /// Each tool's arguments as a model writes them from the slim schema: the

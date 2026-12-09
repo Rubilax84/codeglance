@@ -122,11 +122,11 @@ const NO_BOARD: &str = "no board: the server has no home directory to keep it in
 const TOOL_USE_ID_META: &str = "claudecode/toolUseId";
 /// Where a client on protocol 2026-07-28 or later says who it is, in every
 /// request, having no `initialize` to say it in.
+const CLIENT_INFO_META: &str = "io.modelcontextprotocol/clientInfo";
 /// Where Codex puts its session's id in an MCP call's `_meta`, and the
 /// turn metadata that repeats it as `session_id`.
 const SESSION_ID_META: &str = "sessionId";
 const TURN_METADATA_META: &str = "x-codex-turn-metadata";
-const CLIENT_INFO_META: &str = "io.modelcontextprotocol/clientInfo";
 
 impl Server {
     fn on_seat(
@@ -181,7 +181,9 @@ fn session_of(meta: &RequestMetaObject) -> Option<String> {
             .get("session_id")?
             .as_str()
     };
-    board::session_id(direct.or_else(turn)?)
+    direct
+        .and_then(board::session_id)
+        .or_else(|| board::session_id(turn()?))
 }
 
 #[cfg(test)]
@@ -231,6 +233,15 @@ mod tests {
         }
         let number = meta(json!({"sessionId": 7}));
         assert_eq!(session_of(&number), None);
+        let odd_then_turn = meta(json!({
+            "sessionId": "a b",
+            "x-codex-turn-metadata": {"session_id": SESSION},
+        }));
+        assert_eq!(
+            session_of(&odd_then_turn).as_deref(),
+            Some(SESSION),
+            "falls back"
+        );
     }
 
     #[test]
