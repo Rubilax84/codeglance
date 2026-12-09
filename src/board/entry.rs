@@ -154,6 +154,7 @@ pub fn claimed(root: &Path, given: &[String]) -> Result<Vec<String>> {
         if relative
             .components()
             .any(|part| part == Component::ParentDir)
+            || leads_out(root, &relative)
         {
             bail!("{} leaves the repository", echoed(name));
         }
@@ -184,6 +185,23 @@ fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
     })?;
     let root = std::fs::canonicalize(root).ok()?;
     real.strip_prefix(root).ok().map(Path::to_path_buf)
+}
+
+/// Whether `relative` under `root` is reached through a link that leads
+/// out of it: judged by where the deepest part that is there really is,
+/// as a lexical check cannot. A link that leads nowhere is out too; a task's
+/// name, which is no file, is the root's.
+fn leads_out(root: &Path, relative: &Path) -> bool {
+    let Ok(real_root) = std::fs::canonicalize(root) else {
+        return false;
+    };
+    let mut there = root.join(relative);
+    while there.symlink_metadata().is_err() {
+        if !there.pop() {
+            return false;
+        }
+    }
+    std::fs::canonicalize(&there).map_or(true, |real| !real.starts_with(&real_root))
 }
 
 /// One spelling of a path: `./src/a.rs`, `src/./a.rs` and `src/a.rs/` are
@@ -352,6 +370,29 @@ mod tests {
             ["src/a.rs"],
             "one file, however it is spelled"
         );
+    }
+
+    /// A path reached through a link that leads out of the folder, or
+    /// nowhere, is refused, written from the root or whole; a link that
+    /// stays inside, a file not made yet and a task's name are claimed.
+    #[test]
+    fn a_claim_through_a_link_out_of_the_repository_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("out")).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("none"), root.join("gone")).unwrap();
+        std::os::unix::fs::symlink("src", root.join("in")).unwrap();
+        let names = |given: &str| claimed(&root, &[given.to_owned()]);
+        assert!(names("out/a.rs").is_err());
+        assert!(names("out").is_err());
+        assert!(names(&root.join("out/a.rs").display().to_string()).is_err());
+        assert!(names("gone/a.rs").is_err(), "a link that leads nowhere");
+        assert_eq!(names("in/a.rs").unwrap(), ["in/a.rs"]);
+        assert_eq!(names("src/new.rs").unwrap(), ["src/new.rs"]);
+        assert_eq!(names("deploy docs").unwrap(), ["deploy docs"]);
     }
 
     #[test]
