@@ -38,11 +38,13 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
     let mut places: Vec<String> = Vec::new();
     let mut found = Vec::new();
     let mut reads = Vec::new();
+    let mut calls = Vec::new();
     let mut names = Vec::new();
     let mut folders = false;
     for wanted in &all {
         let question = asked(wanted, search);
         let mut files = Vec::new();
+        let mut targets = Vec::new();
         let mut longer = false;
         for path in &search.paths {
             let place = definitions(&mut known, &cwd.join(path), question, &search.files)?;
@@ -57,6 +59,7 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
                 if defined_widely(scanned, question) {
                     return None;
                 }
+                targets.extend(place.target.clone());
                 files.extend(
                     place
                         .target
@@ -87,6 +90,7 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
             });
         }
         reads.push(read_command(&wanted.name, &files));
+        calls.push(read_call(&wanted.name, &targets));
         names.push(match longer {
             true => format!("names starting with `{}`", wanted.name),
             false => format!("`{}`", wanted.name),
@@ -98,7 +102,7 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
         false => format!(" under {}", places.join(", ")),
     };
     let plural = names.len() > 1 || names.iter().any(|name| name.starts_with("names"));
-    let (names, reads) = (names.join(", "), reads.join(", "));
+    let (names, reads, calls) = (names.join(", "), reads.join(", "), calls.join(", "));
     let (is, it) = match plural {
         false => ("is", "it"),
         true => ("are", "they"),
@@ -121,7 +125,10 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
         ));
     }
     let next = match search.alone {
-        true => format!("Read those lines, or the source in one call with read_symbol ({reads})."),
+        true => format!(
+            "Read those lines, or the source in one call: {calls} from the codeglance MCP \
+             server, or {reads} in Bash."
+        ),
         false => format!(
             "Run the command again with {reads} in place of this grep: \
              it prints the source, and the rest of the command runs as you wrote it."
@@ -141,6 +148,15 @@ fn read_command(name: &str, files: &[String]) -> String {
     match files {
         [file] => format!("`codeglance read {name} --in {file}`"),
         _ => format!("`codeglance read {name}`"),
+    }
+}
+
+/// The read_symbol call that answers like `read_command`: in the one file
+/// the grep names, from its repository's top level as the tool takes it.
+fn read_call(name: &str, targets: &[String]) -> String {
+    match targets {
+        [target] => format!("`read_symbol name=\"{name}\" target=\"{target}\"`"),
+        _ => format!("`read_symbol name=\"{name}\"`"),
     }
 }
 

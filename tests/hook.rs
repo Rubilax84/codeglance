@@ -215,7 +215,7 @@ fn a_plain_cat_is_refused_like_a_read_and_anything_more_runs() {
     repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
     let reason = refused(&bash(repo.root(), "cat src/long.ts")).unwrap();
     assert!(
-        reason.contains("`codeglance read <name>`), and run the rest of the command"),
+        reason.contains("`codeglance read <name>` in Bash, and run the rest of the command"),
         "{reason}"
     );
     assert!(refused(&bash(repo.root(), "cd src && cat long.ts")).is_some());
@@ -307,7 +307,7 @@ fn a_single_file_refusal_carries_its_outline_as_file_prints_it() {
         "{message}"
     );
     assert!(
-        message.ends_with("read_symbol (`codeglance read <name>`)."),
+        message.ends_with("`codeglance read <name>` in Bash."),
         "{message}"
     );
     assert_eq!(outline, expected_outline);
@@ -384,10 +384,11 @@ fn a_file_whose_outline_cannot_be_built_keeps_the_refusal_without_an_outline() {
     assert_eq!(
         reason,
         format!(
-            "src/plain.txt is {} lines. Outline it first: map_file from the codeglance MCP \
-             server, or `codeglance file src/plain.txt` in Bash. Then read only the line range \
-             you need (Read with offset and limit, or sed -n), or one definition by its name \
-             with read_symbol (`codeglance read <name>`).",
+            "src/plain.txt is {} lines. Outline it first: `map_file path=\"src/plain.txt\"` from the \
+             codeglance MCP server, or `codeglance file src/plain.txt` in Bash. Then read only \
+             the lines you need, from the outline's ranges: Read with offset and limit, or \
+             `sed -n <first>,<last>p src/plain.txt`; or one definition by its name: \
+             `read_symbol name=\"<name>\"`, or `codeglance read <name>` in Bash.",
             LONG_FILE_LINES + 1
         )
     );
@@ -489,10 +490,11 @@ fn files_read_whole_in_one_call_are_refused_past_their_lines_together() {
     assert_eq!(
         reason,
         format!(
-            "{} are {} lines together, read whole. Outline them first: map_file from the \
+            "{} are {} lines together, read whole. Outline them first: `map_file path=\"src/f1.ts\"` and the same for each from the \
              codeglance MCP server, or `codeglance file src/f1.ts` in Bash. Then read only \
-             the line range you need (Read with offset and limit, or sed -n), or one \
-             definition by its name with read_symbol (`codeglance read <name>`), and run \
+             the lines you need, from the outline's ranges: Read with offset and limit, or \
+             `sed -n <first>,<last>p src/f1.ts`; or one definition by its name: \
+             `read_symbol name=\"<name>\"`, or `codeglance read <name>` in Bash, and run \
              the rest of the command without reading the whole file.",
             named.join(", "),
             FILES * SHARE
@@ -617,7 +619,8 @@ fn a_grep_for_where_a_name_is_defined_is_answered_with_the_definition() {
         "codeglance knows where `Cart` is defined under libs, which this grep looks for:\n\
          libs/cart/src/cart.ts:1  class  Cart\n\
          (Files git ignores were not searched; this grep would search them too.)\n\
-         Read those lines, or the source in one call with read_symbol (`codeglance read Cart`). \
+         Read those lines, or the source in one call: `read_symbol name=\"Cart\"` from the codeglance MCP \
+         server, or `codeglance read Cart` in Bash. \
          For every place it is used, grep the name alone."
     );
     let reason = refused(&bash(
@@ -658,7 +661,10 @@ fn a_grep_of_one_file_is_answered_with_the_read_of_that_file() {
     ))
     .expect("refused with the answer");
     assert!(
-        reason.contains("(`codeglance read Cart --in libs/cart/src/cart.ts`)"),
+        reason.contains(
+            "`read_symbol name=\"Cart\" target=\"libs/cart/src/cart.ts\"` from the codeglance MCP \
+             server, or `codeglance read Cart --in libs/cart/src/cart.ts` in Bash."
+        ),
         "{reason}"
     );
 }
@@ -683,7 +689,10 @@ fn a_grep_of_one_file_for_a_name_many_files_define_runs() {
     assert_eq!(refused(&bash(many.root(), grep)), None, "in many files");
     let reason = refused(&bash(many.root(), r#"grep -rn "mod tests" src"#))
         .expect("a folder is still answered");
-    assert!(reason.contains("(`codeglance read tests`)"), "{reason}");
+    assert!(
+        reason.contains("`read_symbol name=\"tests\"` from the codeglance MCP server, or `codeglance read tests` in Bash"),
+        "{reason}"
+    );
     let few = tested_files(READ_MAX);
     let reason = refused(&bash(few.root(), grep)).expect("in no more files than read shows");
     assert!(
@@ -1218,7 +1227,8 @@ fn a_pattern_that_ends_at_the_name_is_answered_with_the_longer_names_too() {
          libs/cart/src/cart.ts:1  class  Cart\n\
          libs/cart/src/item.ts:1  class  CartItem\n\
          (Files git ignores were not searched; this grep would search them too.)\n\
-         Read those lines, or the source in one call with read_symbol (`codeglance read Cart`). \
+         Read those lines, or the source in one call: `read_symbol name=\"Cart\"` from the codeglance MCP \
+         server, or `codeglance read Cart` in Bash. \
          For every place they are used, grep the name alone."
     );
     for closed in [

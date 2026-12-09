@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Every refusal names the call to make, its arguments filled in.** The
+  read guard said "map_file from the codeglance MCP server" and left the
+  agent to fill in the call, the grep guard "read_symbol" with only the
+  shell form. A refused Read, `read_file`, `cat`, `sed`, `head` or `tail`
+  now names `map_file path="src/x.ts"`, `codeglance file src/x.ts` and
+  `sed -n <first>,<last>p src/x.ts` for the outline's ranges; a refused
+  grep or rg names `read_symbol name="Cart"` (with `target="<file>"` when
+  it greps one file) beside `codeglance read Cart`.
 - **A worktree's tools answer from the worktree, now pinned by a test.**
   A server started in `.worktrees/x` under the main checkout already took
   the worktree's `.git` file for its top level; `tests/worktrees.rs` holds

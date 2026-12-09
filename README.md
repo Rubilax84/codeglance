@@ -190,9 +190,10 @@ judged. Errors sent away (`2>/dev/null`, `2>&1`) change
 nothing. A `cat` or `sed` whose output a pipe filters, or with another
 redirect, another expansion or a glob in a folder's name, is not judged; quoted names are read as the shell reads them, and a heredoc's
 body is text, not commands.
-The reason the agent reads names each long file and the way in: map_file, or
-`codeglance file <path>` in Bash where the server is not connected, then a
-ranged Read. A path inside a command the hook suggests, here, in a grep's
+The reason the agent reads names each long file and the way in, as a call
+ready to make: `map_file path="<path>"`, or `codeglance file <path>` in Bash
+where the server is not connected, then a ranged Read or `sed -n
+<first>,<last>p <path>` over the outline's ranges. A path inside a command the hook suggests, here, in a grep's
 `--in` and in a diff's file list, is written from the event's `cwd`, where
 the agent runs it (`src/long.ts` from `apps/web`); a cwd outside the
 repository gets the path from its top level. Everything else runs as asked: a range over less of the file, a
@@ -272,7 +273,7 @@ reason is the answer, as find_symbol gives it:
 ```
 codeglance knows where `OrdersService` is defined under apps, libs, which this grep looks for:
 libs/orders/src/orders.service.ts:8  class  OrdersService
-Read those lines, or the source in one call with read_symbol (`codeglance read OrdersService`). For every place it is used, grep the name alone.
+Read those lines, or the source in one call: `read_symbol name="OrdersService"` from the codeglance MCP server, or `codeglance read OrdersService` in Bash. For every place it is used, grep the name alone.
 ```
 
 A pattern names a definition when a keyword (`class`, `interface`, `type`,

@@ -147,3 +147,79 @@ fn what_is_not_a_whole_source_read_nor_a_definition_grep_runs_in_both_shells() {
         );
     }
 }
+
+/// The reason agy's `read_file` of `file` is denied with.
+fn read_file(cwd: &Path, file: &Path) -> Option<String> {
+    let home = tempfile::tempdir().unwrap();
+    let out = hook_at_home(
+        &json!({
+            "conversationId": "c1",
+            "hookEventName": "PreToolUse",
+            "cwd": cwd,
+            "toolCall": { "id": "t1", "name": "read_file", "args": { "AbsolutePath": file } },
+        }),
+        home.path(),
+    );
+    let answer: Value = serde_json::from_str(&out).ok()?;
+    Some(answer["reason"].as_str()?.to_owned())
+}
+
+/// The reason Claude Code's Read of `file` is refused with.
+fn read(cwd: &Path, file: &Path) -> Option<String> {
+    let home = tempfile::tempdir().unwrap();
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": cwd,
+        "tool_input": {"file_path": file},
+        "transcript_path": home.path().join("p/s.jsonl")});
+    refused(&hook_at_home(&event, home.path()))
+}
+
+#[test]
+fn every_refusal_names_the_ready_call_with_its_arguments() {
+    let repo = repo();
+    let long = repo.root().join("src/long.ts");
+    let outline = [
+        "`map_file path=\"src/long.ts\"`",
+        "`codeglance file src/long.ts`",
+        "`sed -n <first>,<last>p src/long.ts`",
+    ];
+    for (kind, reason) in [
+        ("Read", read(repo.root(), &long)),
+        ("read_file", read_file(repo.root(), &long)),
+        ("cat", bash(repo.root(), "cat src/long.ts")),
+        (
+            "run_command cat",
+            run_command(repo.root(), "cat src/long.ts"),
+        ),
+    ] {
+        let reason = reason.unwrap_or_else(|| panic!("{kind} ran"));
+        for call in outline {
+            assert!(reason.contains(call), "{kind} names {call}: {reason}");
+        }
+    }
+    for (command, calls) in [
+        (
+            "grep -rn 'class Cart' src",
+            ["`read_symbol name=\"Cart\"`", "`codeglance read Cart`"],
+        ),
+        (
+            "rg -n 'class Cart' src/cart.ts",
+            [
+                "`read_symbol name=\"Cart\" target=\"src/cart.ts\"`",
+                "`codeglance read Cart --in src/cart.ts`",
+            ],
+        ),
+    ] {
+        for (shell, reason) in [
+            ("Bash", bash(repo.root(), command)),
+            ("run_command", run_command(repo.root(), command)),
+        ] {
+            let reason = reason.unwrap_or_else(|| panic!("{shell} ran `{command}`"));
+            for call in calls {
+                assert!(
+                    reason.contains(call),
+                    "{shell} `{command}` names {call}: {reason}"
+                );
+            }
+        }
+    }
+}
