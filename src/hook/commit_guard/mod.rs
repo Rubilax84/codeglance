@@ -34,6 +34,7 @@ use crate::board::{Entry, ORIENTATION, Outlined, Symbols, Worktree, hits, in_fil
 use crate::repo::Repo;
 use crate::roots::Reach;
 pub(crate) use changes::Git;
+pub use changes::INDEX_FILE_ENV;
 use command::commits;
 use commit::Commit;
 pub(crate) use commit::Take;

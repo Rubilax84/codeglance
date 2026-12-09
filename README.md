@@ -1142,15 +1142,19 @@ codeglance hook install-git          # writes .git/hooks/pre-commit (or core.hoo
 codeglance hook install-git --force  # replaces another hook, kept as pre-commit.before-codeglance
 ```
 
-Without `--force` a pre-commit hook that is not codeglance's is left as it
-is, and the command says so: add `codeglance hook pre-commit || exit 1` to
-it by hand instead. The installed script runs `codeglance hook
-pre-commit`, and lets the commit go when `codeglance` is not on the
-`PATH`.
+Without `--force` a pre-commit hook that is not codeglance's - one with
+lines of its own added to codeglance's counts as another - is left as it
+is, and the command says so: add `codeglance hook pre-commit; [ $? -ne 3 ]
+|| exit 1` to it by hand instead. The installed script runs `codeglance
+hook pre-commit` and blocks the commit only on its refusal; it lets the
+commit go when `codeglance` is not on the `PATH`, and with a one-line
+warning when it fails in any other way (an older release that does not
+know the hook, a crash).
 
 `codeglance hook pre-commit` refuses a commit whose staged changes meet
 an open claim of another agent - a claimed file, a folder holding it, or
-the lines of a claimed symbol as the index has them - with exit status 1,
+the lines of a claimed symbol as the index has them, the temporary one of
+`git commit -a` and `git commit <path>` included - with exit status 3,
 naming each claim, who made it, why and until when:
 
 ```text

@@ -223,25 +223,248 @@ fn a_board_or_a_git_that_cannot_answer_lets_the_commit_go_with_a_warning() {
 /// `git commit` in `repo` with the installed hook, codeglance on the
 /// path and `home` as the home directory.
 fn commit(repo: &TempRepo, home: &Path, envs: &[(&str, &str)]) -> Output {
+    commit_in(repo.root(), home, &[], envs)
+}
+
+/// `git commit` with `args` after its message in `dir`, with codeglance
+/// on the path ahead of the rest, as `commit` does.
+fn commit_in(dir: &Path, home: &Path, args: &[&str], envs: &[(&str, &str)]) -> Output {
     let bin = PathBuf::from(env!("CARGO_BIN_EXE_codeglance"));
+    commit_with_path(dir, home, args, envs, bin.parent().unwrap())
+}
+
+/// `git commit` with `args` in `dir`, `first` ahead on the path.
+fn commit_with_path(
+    dir: &Path,
+    home: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    first: &Path,
+) -> Output {
     let path = format!(
         "{}:{}",
-        bin.parent().unwrap().display(),
+        first.display(),
         std::env::var("PATH").unwrap_or_default()
     );
     Command::new("git")
         .arg("-C")
-        .arg(repo.root())
+        .arg(dir)
         .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
         .args(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "x"])
+        .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("HOME", home)
         .env("PATH", path)
         .env_remove("CODEGLANCE_AS")
+        .env_remove("GIT_INDEX_FILE")
         .envs(envs.iter().copied())
         .output()
         .unwrap()
+}
+
+/// A repository with the hook installed, `src/a.ts` edited and not
+/// staged, and another agent's claim of it on the board of `home`.
+fn edited_and_claimed(home: &Path) -> TempRepo {
+    let repo = staged();
+    repo.git(&["restore", "--staged", "src/a.ts"]);
+    assert!(install(&repo, false).status.success());
+    claim(
+        &home.join(BOARDS_DIR),
+        repo.root(),
+        "codex 7",
+        "src/a.ts",
+        codeglance::board::now() + 30 * MIN,
+        None,
+    );
+    repo
+}
+
+fn assert_refused(out: &Output) {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("codex 7 claimed src/a.ts"), "{stderr}");
+}
+
+/// `commit -a` and `commit <path>` stage into a temporary index git hands
+/// the hook through GIT_INDEX_FILE: the gate reads that one, and a plain
+/// commit of the real index, which does not hold the edit, still goes.
+#[test]
+fn commit_all_and_commit_of_a_path_are_refused_on_a_claimed_file() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = edited_and_claimed(home.path());
+    assert_refused(&commit_in(repo.root(), home.path(), &["-a"], &[]));
+    assert_refused(&commit_in(
+        repo.root(),
+        home.path(),
+        &["--", "src/a.ts"],
+        &[],
+    ));
+    assert_refused(&commit_in(
+        repo.root(),
+        home.path(),
+        &["-o", "src/a.ts"],
+        &[],
+    ));
+    let own = commit_in(
+        repo.root(),
+        home.path(),
+        &["-a"],
+        &[("CODEGLANCE_AS", "codex 7")],
+    );
+    assert!(
+        own.status.success(),
+        "{}",
+        String::from_utf8_lossy(&own.stderr)
+    );
+    repo.write("src/a.ts", "export function first() {}\n");
+    repo.write("src/b.ts", "export const b = 3;\n");
+    repo.git(&["add", "src/b.ts"]);
+    let other = commit(&repo, home.path(), &[]);
+    assert!(
+        other.status.success(),
+        "the index stages only src/b.ts: {}",
+        String::from_utf8_lossy(&other.stderr)
+    );
+}
+
+#[test]
+fn a_commit_all_in_a_worktree_is_refused_on_a_file_claimed_in_the_main_checkout() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = edited_and_claimed(home.path());
+    repo.git(&["stash", "-q"]);
+    repo.git(&["worktree", "add", "-q", ".worktrees/x", "-b", "x"]);
+    let x = repo.root().join(".worktrees/x");
+    std::fs::write(x.join("src/a.ts"), "export function first() {}\n").unwrap();
+    assert_refused(&commit_in(&x, home.path(), &["-a"], &[]));
+    assert_refused(&commit_in(&x, home.path(), &["--", "src/a.ts"], &[]));
+    std::fs::write(x.join("src/b.ts"), "export const b = 4;\n").unwrap();
+    let unclaimed = commit_in(&x, home.path(), &["--", "src/b.ts"], &[]);
+    assert!(
+        unclaimed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&unclaimed.stderr)
+    );
+}
+
+/// A relative GIT_INDEX_FILE is the top level's, wherever the gate is
+/// asked from; without one the real index is read, which stages nothing.
+#[test]
+fn the_index_git_hands_the_hook_is_read_relative_to_the_top_level() {
+    let repo = staged();
+    repo.git(&["restore", "--staged", "src/a.ts"]);
+    let added = Command::new("git")
+        .arg("-C")
+        .arg(repo.root())
+        .args(["add", "src/a.ts"])
+        .env("GIT_INDEX_FILE", ".git/hook-index")
+        .status()
+        .unwrap();
+    assert!(added.success());
+    let home = tempfile::tempdir().unwrap();
+    let boards = home.path().join("boards");
+    claim(
+        &boards,
+        repo.root(),
+        "codex 7",
+        "src/a.ts",
+        NOW + 40 * MIN,
+        None,
+    );
+    let src = repo.root().join("src");
+    let real = gate(&boards, nobody()).verdict(&src, NOW);
+    assert_eq!(real, Verdict::Allow);
+    let handed = gate(&boards, nobody())
+        .with_index_file(Some(".git/hook-index".into()))
+        .verdict(&src, NOW);
+    assert!(refusal(handed).contains("codex 7 claimed src/a.ts"));
+}
+
+/// The script blocks on the refusal's own status and nothing else: an
+/// older codeglance that does not know the hook (clap's status 2), or one
+/// that cannot run, lets the commit go with a warning.
+#[test]
+fn a_codeglance_that_fails_rather_than_refuses_lets_the_commit_go() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = edited_and_claimed(home.path());
+    let stubs = tempfile::tempdir().unwrap();
+    let stub = stubs.path().join("codeglance");
+    std::fs::write(
+        &stub,
+        "#!/bin/sh\necho \"error: unexpected argument 'pre-commit' found\" >&2\nexit 2\n",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let old = commit_with_path(repo.root(), home.path(), &["-a"], &[], stubs.path());
+    let stderr = String::from_utf8_lossy(&old.stderr).into_owned();
+    assert!(old.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("hook failed (status 2), the commit goes"),
+        "{stderr}"
+    );
+}
+
+/// The binary itself: a refusal exits with its own status, and a working
+/// folder it cannot name lets the commit go.
+#[test]
+fn the_refusal_has_a_status_of_its_own_and_a_lost_folder_fails_open() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = staged();
+    claim(
+        &home.path().join(BOARDS_DIR),
+        repo.root(),
+        "codex 7",
+        "src/a.ts",
+        codeglance::board::now() + 30 * MIN,
+        None,
+    );
+    let refused = board_command(&repo, home.path(), &["hook", "pre-commit"], &[]);
+    assert_eq!(
+        refused.status.code(),
+        Some(codeglance::git_hook::REFUSED_STATUS)
+    );
+    let gone = repo.root().join("gone");
+    std::fs::create_dir(&gone).unwrap();
+    let lost = Command::new("sh")
+        .arg("-c")
+        .arg("cd \"$1\" && rmdir \"$1\" && exec \"$2\" hook pre-commit")
+        .args(["sh"])
+        .arg(&gone)
+        .arg(env!("CARGO_BIN_EXE_codeglance"))
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&lost.stderr);
+    assert!(lost.status.success(), "{stderr}");
+    assert!(stderr.contains("the commit goes: No such file"), "{stderr}");
+}
+
+/// An empty CODEGLANCE_AS is no name: the command line writes as `cli`.
+#[test]
+fn an_empty_name_in_the_environment_is_the_command_line_s_own() {
+    let repo = staged();
+    let home = tempfile::tempdir().unwrap();
+    let blank = [("CODEGLANCE_AS", "")];
+    for args in [
+        &["claim", "src/a.ts"][..],
+        &["note", "moving it"],
+        &["board"],
+        &["release"],
+    ] {
+        let out = board_command(&repo, home.path(), args, &blank);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let seen = board_command(&repo, home.path(), &["board", "--as", "lead"], &[]);
+    let seen = String::from_utf8_lossy(&seen.stdout).into_owned();
+    assert!(seen.contains("cli"), "{seen}");
 }
 
 fn install(repo: &TempRepo, force: bool) -> Output {

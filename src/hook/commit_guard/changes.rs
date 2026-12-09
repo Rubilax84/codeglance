@@ -40,18 +40,41 @@ const STAGED: &str = "--cached";
 const AGAINST_HEAD: &str = "HEAD";
 const END_OF_OPTIONS: &str = "--";
 
+/// The variable git names the index of the commit being made with.
+pub const INDEX_FILE_ENV: &str = "GIT_INDEX_FILE";
+
 /// The git program the guard runs.
 pub struct Git {
     program: OsString,
+    /// The index git hands a pre-commit hook: `commit -a` and `commit
+    /// <path>` stage into a temporary one, and the real index is not what
+    /// they commit. `None`: the repository's own.
+    index_file: Option<PathBuf>,
 }
 
 impl Git {
     pub fn new(program: OsString) -> Self {
-        Git { program }
+        Git {
+            program,
+            index_file: None,
+        }
+    }
+
+    /// The same git, reading the index at `file` (an absolute path)
+    /// instead of the repository's own; `None` keeps the repository's.
+    pub fn with_index_file(self, file: Option<PathBuf>) -> Self {
+        Git {
+            index_file: file,
+            ..self
+        }
     }
 
     fn command(&self, dir: &Path) -> Option<Command> {
-        neutral_git::command(&self.program, dir).ok()
+        let mut git = neutral_git::command(&self.program, dir).ok()?;
+        if let Some(file) = &self.index_file {
+            git.env(INDEX_FILE_ENV, file);
+        }
+        Some(git)
     }
 
     /// The lines `take`, run in `dir`, touches in each file, by its path
