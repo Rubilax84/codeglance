@@ -11,6 +11,7 @@ use super::pattern::{self, Wanted};
 use crate::body::READ_MAX;
 use crate::find::Asked;
 use crate::hook::command_paths::CommandPaths;
+use crate::roots::Reach;
 use crate::shown::shown;
 use crate::tools::Exact;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,10 @@ use std::path::{Path, PathBuf};
 /// path is a repository to find, and the answer would be as long as the
 /// grep's lines.
 pub const MOST_PATHS: usize = 8;
+
+/// Said under the answer to a grep that searches a folder's ignored files
+/// too: the tools read only what git keeps, so the answer is not all of it.
+const UNSEARCHED: &str = "(Files git ignores were not searched; this grep would search them too.)";
 
 /// The refusal for one search of the command: the definitions it looks
 /// for, when the tools know every name it looks for at some path it names.
@@ -29,11 +34,12 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
     let all = pattern::wanted(&search.patterns, search.dialect)?;
     let here = std::fs::canonicalize(cwd).ok()?;
     let command_paths = CommandPaths::at(&here);
-    let mut known = Known::default();
+    let mut known = Known::within(Reach::of_cwd(cwd)?);
     let mut places: Vec<String> = Vec::new();
     let mut found = Vec::new();
     let mut reads = Vec::new();
     let mut names = Vec::new();
+    let mut folders = false;
     for wanted in &all {
         let question = asked(wanted, search);
         let mut files = Vec::new();
@@ -59,6 +65,7 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
                 );
             }
             longer |= place.longer_names;
+            folders |= !place.file;
             let lines = match search.context {
                 // The body read of the name would leave out the longer
                 // names the grep also shows.
@@ -95,6 +102,10 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
     let (is, it) = match plural {
         false => ("is", "it"),
         true => ("are", "they"),
+    };
+    let found = match search.ignored && folders {
+        true => format!("{found}\n{UNSEARCHED}"),
+        false => found,
     };
     if search.context {
         let rest = match search.alone {

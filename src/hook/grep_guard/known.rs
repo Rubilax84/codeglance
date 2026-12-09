@@ -2,9 +2,14 @@
 //! however many names and paths the grep has: a scan asks git for every
 //! file, and a grep of three paths for two names would otherwise ask six
 //! times. Finding the repository of a path only looks at the disk.
+//!
+//! Only a repository within the session's reach is read: the answer is a
+//! refusal, given before the harness asks the user anything, so one from
+//! another repository would hand its source over unasked.
 
 use crate::repo::git::HOOK_LIMIT;
 use crate::repo::{Repo, Root};
+use crate::roots::Reach;
 use crate::tools::Tools;
 use std::path::Path;
 
@@ -15,16 +20,28 @@ pub struct Scanned {
     pub repo: Repo,
 }
 
-#[derive(Default)]
 pub struct Known {
+    reach: Reach,
     scanned: Vec<Scanned>,
 }
 
 impl Known {
+    /// None scanned yet; only those within `reach` ever are.
+    pub fn within(reach: Reach) -> Known {
+        Known {
+            reach,
+            scanned: Vec::new(),
+        }
+    }
+
     /// The repository `dir` is in, scanned the first time it is asked
-    /// for; `None` where no repository is read.
+    /// for; `None` where no repository is read, or the one there is out
+    /// of reach.
     pub fn at(&mut self, dir: &Path) -> Option<&Scanned> {
         let root = Root::find(dir).ok()?;
+        if !self.reach.holds(root.dir()) {
+            return None;
+        }
         let at = match self.scanned.iter().position(|s| s.root.dir() == root.dir()) {
             Some(at) => at,
             None => {

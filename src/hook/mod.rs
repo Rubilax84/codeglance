@@ -222,3 +222,15 @@ pub fn context_output(event: &str, text: &str) -> Value {
         }
     })
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::path::Path;
+
+    /// Makes `dir` the top level of a repository as far as a look at the
+    /// disk tells, without starting git: a `.git` with a `HEAD`.
+    pub fn mark_repository(dir: &Path) {
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    }
+}

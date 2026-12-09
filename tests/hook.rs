@@ -33,13 +33,22 @@ fn hook(event: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+/// A Read by a session standing in the repository that holds `path`, or
+/// at `/` outside every one.
 fn read(path: &Path, extra: Value) -> String {
     let mut input = json!({"file_path": path});
     input
         .as_object_mut()
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
-    hook(&json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": "/", "tool_input": input}).to_string())
+    let cwd = session_cwd(path);
+    hook(&json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": cwd, "tool_input": input}).to_string())
+}
+
+fn session_cwd(path: &Path) -> &Path {
+    path.ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(Path::new("/"))
 }
 
 fn bash(cwd: &Path, command: &str) -> String {
@@ -209,13 +218,7 @@ fn a_plain_cat_is_refused_like_a_read_and_anything_more_runs() {
         reason.contains("`codeglance read <name>`), and run the rest of the command"),
         "{reason}"
     );
-    assert!(
-        refused(&bash(
-            Path::new("/"),
-            &format!("cd {} && cat src/long.ts", repo.root().display())
-        ))
-        .is_some()
-    );
+    assert!(refused(&bash(repo.root(), "cd src && cat long.ts")).is_some());
     assert_eq!(
         refused(&bash(repo.root(), "cat src/long.ts | head -20")),
         None
@@ -613,6 +616,7 @@ fn a_grep_for_where_a_name_is_defined_is_answered_with_the_definition() {
         reason,
         "codeglance knows where `Cart` is defined under libs, which this grep looks for:\n\
          libs/cart/src/cart.ts:1  class  Cart\n\
+         (Files git ignores were not searched; this grep would search them too.)\n\
          Read those lines, or the source in one call with read_symbol (`codeglance read Cart`). \
          For every place it is used, grep the name alone."
     );
@@ -1091,7 +1095,7 @@ fn a_grep_over_a_folder_of_repositories_is_answered_from_all_of_them() {
     assert!(
         reason.contains(&format!(
             "`Cart` is defined, which this grep looks for:\n\
-             paths from {}:\nsrc/cart.ts:1  class  Cart\nRead",
+             paths from {}:\nsrc/cart.ts:1  class  Cart\n(Files git ignores",
             root.join("web").display()
         )),
         "{reason}"
@@ -1150,15 +1154,15 @@ fn a_grep_after_a_cd_home_is_answered_from_there() {
     let repo = shop();
     let home = repo.root().parent().unwrap();
     let name = repo.root().file_name().unwrap().to_str().unwrap();
-    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/",
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": repo.root(),
         "tool_input": {"command": format!("cd ~/{name} && grep -rn 'class Cart' libs | head -3")}});
     let reason = refused(&hook_at_home(&event, home)).expect("refused");
     assert!(
-        reason.contains("\nlibs/cart/src/cart.ts:1  class  Cart\nRead those lines"),
+        reason.contains("\nlibs/cart/src/cart.ts:1  class  Cart\n(Files git ignores"),
         "{reason}"
     );
     repo.write("libs/long.ts", &source(LONG_FILE_LINES + 1));
-    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/",
+    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": repo.root(),
         "tool_input": {"command": format!("cd ~/{name} && cat libs/long.ts")}});
     let reason = refused(&hook_at_home(&event, home)).expect("the read guard follows it too");
     assert!(reason.starts_with("libs/long.ts is 151 lines."), "{reason}");
@@ -1213,6 +1217,7 @@ fn a_pattern_that_ends_at_the_name_is_answered_with_the_longer_names_too() {
          grep looks for:\n\
          libs/cart/src/cart.ts:1  class  Cart\n\
          libs/cart/src/item.ts:1  class  CartItem\n\
+         (Files git ignores were not searched; this grep would search them too.)\n\
          Read those lines, or the source in one call with read_symbol (`codeglance read Cart`). \
          For every place they are used, grep the name alone."
     );
@@ -1228,6 +1233,30 @@ fn a_pattern_that_ends_at_the_name_is_answered_with_the_longer_names_too() {
     assert!(reason.contains("CartItem"), "{reason}");
     let reason = refused(&bash(repo.root(), "ag -s 'fn total' .")).expect("case sensitive");
     assert!(reason.contains("function  total"), "{reason}");
+}
+
+/// The tools read only what git keeps: an answer to a grep that searches
+/// a folder's ignored files too says those were not searched.
+#[test]
+fn a_grep_of_ignored_files_too_says_they_were_not_searched() {
+    let repo = shop();
+    let note = "(Files git ignores were not searched; this grep would search them too.)";
+    for command in [
+        "grep -rn 'class Cart' libs",
+        "rg -u 'class Cart' libs",
+        "rg --no-ignore 'class Cart' libs",
+    ] {
+        let reason = refused(&bash(repo.root(), command)).expect(command);
+        assert!(reason.contains(note), "{command}: {reason}");
+    }
+    for command in [
+        "rg 'class Cart' libs",
+        "git grep -n 'class Cart' libs",
+        "grep -n 'class Cart' libs/cart/src/cart.ts",
+    ] {
+        let reason = refused(&bash(repo.root(), command)).expect(command);
+        assert!(!reason.contains(note), "{command}: {reason}");
+    }
 }
 
 /// The UTC time now, as transcripts write it.
@@ -1378,7 +1407,7 @@ fn claude_event_keeps_claude_answer_even_with_hook_event_name_field() {
             "hook_event_name": "PreToolUse",
             "hookEventName": "PreToolUse",
             "tool_name": "Read",
-            "cwd": "/",
+            "cwd": repo.root(),
             "tool_input": { "file_path": file },
         })
         .to_string(),

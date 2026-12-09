@@ -19,7 +19,9 @@
 //!
 //! It only ever refuses, adds context or stays silent: whatever it cannot
 //! judge (another tool, a range over a part of the file, a language
-//! without an outliner, a file outside git or ignored by it, input it
+//! without an outliner, a file outside git or ignored by it, a file of a
+//! repository beyond the session's reach (`Reach`: a refusal comes before
+//! the user is asked, and would show that repository's outline), input it
 //! cannot parse) runs as asked. A refused call made again right after
 //! runs, so a whole file an agent needs is one call away; the outline
 //! still comes first. A context that made `IGNORED_AFTER` refused calls
@@ -50,6 +52,7 @@ use super::verdict::Verdict;
 use crate::outline::Outliners;
 use crate::outlines;
 use crate::render;
+use crate::roots::Reach;
 use in_hand::InHand;
 use message::{base_of, cap_outline, folder_of, name_of};
 use reads::file_reads;
@@ -120,10 +123,14 @@ impl ReadGuard {
     /// What to do with the tool call of this `PreToolUse` event: refuse
     /// it, let it run with a note, or `None` to let it run as it is.
     pub fn verdict(&self, event: &Value) -> Option<Verdict> {
+        let reach = Reach::of_cwd(Path::new(event["cwd"].as_str()?))?;
         let reads: Vec<SourceRead> = file_reads(event)
             .iter()
             .filter_map(|read| SourceRead::of(&self.outliners, read))
             .collect();
+        if !reads.iter().all(|read| read.within(&reach)) {
+            return None;
+        }
         let whole = tracked_whole(&reads);
         let long: Vec<&SourceRead> = whole
             .iter()

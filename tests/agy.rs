@@ -76,7 +76,7 @@ fn agy_view_file_and_read_file_refuse_long_files_and_allow_small_ranges() {
     repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
     let file = repo.root().join("src/long.ts");
     let claude_reason =
-        refused_in_session("Read", Path::new("/"), json!({"file_path": file})).unwrap();
+        refused_in_session("Read", repo.root(), json!({"file_path": file})).unwrap();
 
     assert_eq!(
         agy_denied(&agy_pre_tool_use(
@@ -239,16 +239,15 @@ fn agy_run_command_runs_in_its_own_cwd() {
     let repo = TempRepo::new();
     repo.write("src/long.ts", &source(LONG_FILE_LINES + 1))
         .commit();
-    let elsewhere = tempfile::tempdir().unwrap();
     let cat = |cwd: Option<&Path>| {
-        let mut args = json!({ "CommandLine": "cat src/long.ts" });
+        let mut args = json!({ "CommandLine": "cat long.ts" });
         if let Some(cwd) = cwd {
             args["Cwd"] = json!(cwd);
         }
-        agy_pre_tool_use(elsewhere.path(), "run_command", args)
+        agy_pre_tool_use(repo.root(), "run_command", args)
     };
     assert!(
-        agy_denied(&cat(Some(repo.root()))).is_some(),
+        agy_denied(&cat(Some(&repo.root().join("src")))).is_some(),
         "read in its Cwd"
     );
     assert_eq!(
@@ -262,6 +261,27 @@ fn agy_run_command_runs_in_its_own_cwd() {
         agy_denied(&odd).is_some(),
         "a Cwd that is no path: the event's"
     );
+}
+
+/// A command's `Cwd` is the model's to choose: one in another repository
+/// than the conversation's is never judged, so its files are not shown.
+#[test]
+fn agy_run_command_in_another_repository_prints_nothing() {
+    let repo = TempRepo::new();
+    repo.write("src/long.ts", &source(LONG_FILE_LINES + 1))
+        .commit();
+    let here = TempRepo::new();
+    let args = json!({ "CommandLine": "cat src/long.ts", "Cwd": repo.root() });
+    assert_eq!(
+        agy_pre_tool_use(here.root(), "run_command", args.clone()),
+        ""
+    );
+    let nowhere = tempfile::tempdir().unwrap();
+    assert_eq!(
+        agy_pre_tool_use(nowhere.path(), "run_command", args.clone()),
+        ""
+    );
+    assert!(agy_denied(&agy_pre_tool_use(repo.root(), "run_command", args)).is_some());
 }
 
 #[test]

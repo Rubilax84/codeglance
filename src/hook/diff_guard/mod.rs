@@ -8,7 +8,9 @@
 //! restricted to paths or printed as a stat, a line with other commands in
 //! it, an option that could run a program - all run as asked, as does a
 //! diff that cannot be measured (git fails, GitHub is out of reach or
-//! slower than three seconds). A refused call made again runs.
+//! slower than three seconds), a diff of a repository beyond the session's
+//! reach (`Reach`) or of a pull request of a repository named with `-R`.
+//! A refused call made again runs.
 //!
 //! The cost: a name check for another tool, a parse of the command line
 //! for another Bash call, and for a diff one `git diff --shortstat` (or one
@@ -26,6 +28,8 @@ use super::command_paths::CommandPaths;
 use super::hatch::Hatch;
 use super::{BASH_TOOL, home};
 use crate::repo::Repo;
+use crate::roots::Reach;
+use command::Diff;
 use measure::Measurer;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -60,6 +64,7 @@ impl DiffGuard {
         let command = event["tool_input"]["command"].as_str()?;
         let cwd = Path::new(event["cwd"].as_str()?);
         let diff = command::diff(command, cwd, home().as_deref())?;
+        let root = reached(&diff, cwd)?;
         // Without a place to keep the refusal there is no way past it.
         let memory = self
             .sessions
@@ -73,11 +78,19 @@ impl DiffGuard {
         hatch.open(event);
         // The files are listed for `git diff -- <path>`, run from the cwd.
         let paths = CommandPaths::of(event);
-        let root = Repo::toplevel(diff.dir()).ok();
-        let named = |path: &str| match &root {
-            Some(root) => paths.named(root, path),
-            None => path.to_owned(),
-        };
+        let named = |path: &str| paths.named(&root, path);
         Some(message::refusal(&diff, &overview, LARGE_DIFF_LINES, named))
     }
+}
+
+/// The top level of the repository `diff` is of, when it is within the
+/// reach of the session at `cwd`: the list of files it changes comes
+/// before the user is asked anything. A pull request of a repository it
+/// names (`-R`) is of none here, so never.
+fn reached(diff: &Diff, cwd: &Path) -> Option<PathBuf> {
+    if matches!(diff, Diff::Pr(pr) if !pr.repo.is_empty()) {
+        return None;
+    }
+    let root = Repo::toplevel(diff.dir()).ok()?;
+    Reach::of_cwd(cwd)?.holds(&root).then_some(root)
 }

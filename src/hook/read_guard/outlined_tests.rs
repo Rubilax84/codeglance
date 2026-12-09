@@ -16,7 +16,7 @@ struct Context {
 impl Context {
     fn new() -> Self {
         let repo = tempfile::tempdir().unwrap();
-        fs::create_dir(repo.path().join(".git")).unwrap();
+        crate::hook::tests::mark_repository(repo.path());
         Context {
             repo,
             sessions: tempfile::tempdir().unwrap(),

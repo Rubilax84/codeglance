@@ -6,7 +6,8 @@
 //!
 //! It refuses only with an answer. A command it cannot read, a pattern
 //! that names no one definition, a path outside a repository or one git
-//! ignores, a path holding source in a language it does not outline that
+//! ignores, a repository beyond the session's reach (`Reach`: the refusal
+//! comes before the user is asked, so it would hand that repository over), a path holding source in a language it does not outline that
 //! names it (Python, Go: the grep would find definitions there too; SQL
 //! only for a function or a type), a name nothing it outlines defines as
 //! the keyword says (a `type of` where only a method `of` is), a grep of
@@ -22,7 +23,9 @@
 //! a function) is not in it: a refused grep made again right after runs,
 //! once. A pattern that ends at the name is answered with the longer names
 //! that start with it too; a grep that ignores case, or names more than
-//! `MOST_PATHS` paths, runs. Each repository is scanned once a call.
+//! `MOST_PATHS` paths, runs. Each repository is scanned once a call. A
+//! grep that searches a folder's ignored files too (`grep -r`, `rg -u`)
+//! is answered with a line saying those were not searched.
 
 mod answer;
 mod command;

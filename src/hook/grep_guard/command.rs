@@ -97,6 +97,9 @@ pub struct Search {
     pub context: bool,
     /// Whether it matches whole words only (`-w`).
     pub whole_words: bool,
+    /// Whether it searches the files git ignores too, which the tools
+    /// never read: `grep -r`, `rg --no-ignore`.
+    pub ignored: bool,
 }
 
 /// Every search of `command` the guard can read, in order: each pipeline
@@ -130,6 +133,7 @@ pub fn searches(command: &str, home: Option<&Path>) -> Vec<Search> {
                 alone,
                 context: grep.context,
                 whole_words: grep.whole_words,
+                ignored: grep.ignored,
             })
         })
         .collect()
@@ -150,16 +154,17 @@ fn grep(segment: &Segment) -> Option<Arguments> {
         return None;
     }
     let words = shell::words(&segment.text);
-    let (kind, args) = match shell::command(&words) {
+    let (kind, ignored, args) = match shell::command(&words) {
         [git, sub, args @ ..] if shell::program(git) == GIT && sub == GIT_GREP => {
-            (Program::of(GIT_GREP), args)
+            (Program::of(GIT_GREP), false, args)
         }
         [program, args @ ..] if GREPS.contains(&shell::program(program)) => {
-            (Program::of(shell::program(program)), args)
+            let kind = Program::of(shell::program(program));
+            (kind, kind.0.searches_ignored(), args)
         }
         _ => return None,
     };
-    arguments(kind, args)
+    arguments(kind, ignored, args)
 }
 
 /// Whether a segment after the grep is a pipe that still shows its lines.
@@ -178,12 +183,18 @@ struct Arguments {
     files: Files,
     context: bool,
     whole_words: bool,
+    ignored: bool,
 }
 
-/// The arguments of a grep; `None` for a pattern file, an inverted match, a
+/// The arguments of a grep, `ignored` when it searches the files git
+/// ignores unless an option says otherwise; `None` for a pattern file, an inverted match, a
 /// match that ignores case, a filter on the files it cannot keep or
 /// another output than the lines matched.
-fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option<Arguments> {
+fn arguments(
+    (kind, mut dialect): (Program, Dialect),
+    mut ignored: bool,
+    args: &[String],
+) -> Option<Arguments> {
     let mut patterns = Vec::new();
     let mut positional = Vec::new();
     let mut files = Files::default();
@@ -217,6 +228,7 @@ fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option
             dialect = kind.dialect(&name).unwrap_or(dialect);
             case = kind.case(&name).unwrap_or(case);
             whole_words |= name == WORDS_OPTION;
+            ignored |= kind.unignores(&name);
             if CONTEXT_OPTIONS.contains(&name.as_str()) {
                 context |= value.as_deref() != Some(NO_CONTEXT);
             }
@@ -239,6 +251,7 @@ fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option
             dialect = kind.dialect(&option).unwrap_or(dialect);
             case = kind.case(&option).unwrap_or(case);
             whole_words |= letter == WORDS_LETTER;
+            ignored |= kind.unignores(&option);
             if !kind.letters_with_value().contains(letter) {
                 continue;
             }
@@ -274,6 +287,7 @@ fn arguments((kind, mut dialect): (Program, Dialect), args: &[String]) -> Option
         files,
         context,
         whole_words,
+        ignored,
     })
 }
 
