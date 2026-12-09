@@ -81,8 +81,7 @@ impl Dirs {
     pub fn install(&self, entry: &Entry, sum: &str, bytes: &[u8]) -> Result<PathBuf> {
         trust::matches(bytes, sum)
             .map_err(|why| anyhow!("{}: {why}; nothing was installed", entry.name))?;
-        let dir = self.created_user_dir()?;
-        trust::vet_folder(dir).map_err(|why| anyhow!("{why}: a library there would be refused"))?;
+        let dir = self.vetted_user_dir()?;
         let target = dir.join(entry.file_name());
         atomic::write_readable(&target, bytes)
             .with_context(|| format!("cannot write {}", target.display()))?;
@@ -96,9 +95,10 @@ impl Dirs {
     }
 
     /// `install` of the library downloaded from `url`; the download is
-    /// removed whatever happens.
+    /// removed whatever happens. The folder is vetted first, so nothing is
+    /// written into one a library would be refused from.
     pub fn download(&self, entry: &Entry, url: &str, sum: &str) -> Result<PathBuf> {
-        let dir = self.created_user_dir()?;
+        let dir = self.vetted_user_dir()?;
         let staged = dir.join(format!(
             ".{}.{DOWNLOADING}-{}",
             entry.file_name(),
@@ -131,6 +131,14 @@ impl Dirs {
             ),
             None => bail!("{} is not installed", entry.name),
         }
+    }
+
+    /// The user's folder, made when missing, and refused when a library
+    /// there would be (`trust::vet_folder`).
+    fn vetted_user_dir(&self) -> Result<&Path> {
+        let dir = self.created_user_dir()?;
+        trust::vet_folder(dir).map_err(|why| anyhow!("{why}: a library there would be refused"))?;
+        Ok(dir)
     }
 
     /// The user's folder, made 0755 (and its parents) when missing: a
