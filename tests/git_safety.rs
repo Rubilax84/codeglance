@@ -146,7 +146,7 @@ fn a_scan_runs_no_program_the_repository_configures() {
 fn a_diff_against_the_working_tree_runs_no_filter() {
     let trapped = Trapped::new();
     trapped.armed();
-    let hunks = codeglance::diff::since(trapped.repo.root(), "HEAD").unwrap();
+    let hunks = codeglance::diff::since(&trapped.repo.scan(), "HEAD").unwrap();
     assert!(hunks.contains_key("src/cart.ts"), "{hunks:?}");
     assert_eq!(trapped.ran(), Vec::<String>::new());
 }
@@ -463,7 +463,8 @@ fn a_missing_object_is_never_fetched_from_a_promisor_remote() {
     std::fs::remove_file(&mark).unwrap();
     let (tools, _) = repo.tools();
     let _ = tools.map_file("main.rs");
-    let _ = codeglance::diff::since(repo.root(), "HEAD");
+    let scanned = codeglance::repo::Repo::scan(repo.root().to_path_buf());
+    let _ = scanned.map(|scanned| codeglance::diff::since(&scanned, "HEAD"));
     hook(
         json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": repo.root(),
         "tool_input": {"command": "grep -rn 'fn main' ."}}),
@@ -492,7 +493,7 @@ fn a_refreshed_index_runs_no_hook_the_repository_holds() {
     assert!(mark.exists(), "git itself runs it");
     std::fs::remove_file(&mark).unwrap();
     stat_dirty();
-    codeglance::diff::since(repo.root(), "HEAD").unwrap();
+    codeglance::diff::since(&repo.scan(), "HEAD").unwrap();
     let (tools, _) = repo.tools();
     tools.map_file("main.rs").unwrap();
     assert!(!mark.exists());
@@ -533,7 +534,7 @@ fn a_moved_submodule_is_not_diffed_with_its_external_diff() {
     plain_git(repo.root(), &["diff", "HEAD"]);
     assert!(mark.exists(), "git itself runs it");
     std::fs::remove_file(&mark).unwrap();
-    let hunks = codeglance::diff::since(repo.root(), "HEAD").unwrap();
+    let hunks = codeglance::diff::since(&repo.scan(), "HEAD").unwrap();
     assert!(
         hunks.contains_key("sub"),
         "the move is still seen: {hunks:?}"

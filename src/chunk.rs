@@ -3,7 +3,7 @@
 //! and one chunk per method, each with the comment right above it - the
 //! plain words a question is most likely to share.
 
-use crate::outline::{BINARY, LARGE, Outline, Symbol};
+use crate::outline::{BINARY, LARGE, Outline, Symbol, UNREADABLE};
 use serde::{Deserialize, Serialize};
 
 /// Raised whenever how a file is cut changes: it is part of every vector's key.
@@ -30,9 +30,10 @@ pub struct Chunk {
 }
 
 /// The chunks of `source` at `path`, whose outline is `outline`. A file
-/// without symbols is one chunk; binary and oversized files have none.
+/// without symbols is one chunk; binary, oversized and unreadable files
+/// have none.
 pub fn chunks(path: &str, outline: &Outline, source: &str) -> Vec<Chunk> {
-    if outline.parsed_as == BINARY || outline.parsed_as == LARGE {
+    if [BINARY, LARGE, UNREADABLE].contains(&outline.parsed_as.as_str()) {
         return Vec::new();
     }
     let lines: Vec<&str> = source.lines().collect();

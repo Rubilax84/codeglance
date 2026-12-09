@@ -31,6 +31,21 @@ impl Repo {
         }
     }
 
+    /// The known files changed on disk that cannot be opened now: replaced
+    /// by a symlink or a FIFO, or not readable by this user. Git cannot hash
+    /// one either, and a diff of the working tree fails on it whole.
+    pub fn unopenable(&self) -> Vec<&str> {
+        self.files()
+            .filter(|(_, blob)| **blob == Blob::Changed)
+            .map(|(path, _)| path)
+            .filter(|path| {
+                real_file(self, path)
+                    .and_then(|file| Ok(regular_file::open_regular(&file, Links::Refuse)?))
+                    .is_err()
+            })
+            .collect()
+    }
+
     /// The bytes of a known file of at most `MAX_PARSE_BYTES`; a larger
     /// one is refused without being opened.
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {

@@ -34,7 +34,7 @@ fn changed() -> TempRepo {
 #[test]
 fn a_file_whose_name_git_quotes_is_in_the_diff() {
     let repo = changed();
-    let hunks = since(repo.root(), "HEAD").unwrap();
+    let hunks = since(&repo.scan(), "HEAD").unwrap();
     for path in [QUOTED, "back\\slash.ts", "plain.ts"] {
         assert!(hunks.contains_key(path), "{path}: {hunks:?}");
     }

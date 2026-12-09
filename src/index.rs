@@ -6,8 +6,9 @@ use crate::embed::Embedder;
 use crate::hash::{blob_sha1, verified};
 use crate::outlines::Outlines;
 use crate::repo::{Blob, Repo, read_unless_large};
+use crate::shown::echoed;
 use crate::vectors::{FileVectors, VectorCache};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::sync::Arc;
 
 pub struct Index {
@@ -83,19 +84,23 @@ impl Index {
 /// The chunks of a known file and the blob id of the bytes they were cut
 /// from, so a file edited meanwhile is not mislabelled; no id when the
 /// index names the file by another blob's (`hash::verified`), so nothing
-/// cut from it is kept. A file past `MAX_PARSE_BYTES` is not read: it has
-/// no chunks, and nothing is kept for it.
+/// cut from it is kept. A file past `MAX_PARSE_BYTES` is not read, nor is
+/// one that cannot be read: it has no chunks, and nothing is kept for it.
+/// A path git does not list is an error.
 pub(crate) fn chunks_of(
     outlines: &Outlines,
     repo: &Repo,
     path: &str,
 ) -> Result<(Option<String>, Vec<Chunk>)> {
-    let Some(bytes) = read_unless_large(repo, path)? else {
+    let Some(blob) = repo.blob(path) else {
+        bail!("`{}` is not a file git knows here", echoed(path));
+    };
+    let Ok(Some(bytes)) = read_unless_large(repo, path) else {
         return Ok((None, Vec::new()));
     };
-    let sha = match repo.blob(path) {
-        Some(Blob::Indexed(sha)) => verified(sha, &bytes).map(str::to_owned),
-        _ => Some(blob_sha1(&bytes)),
+    let sha = match blob {
+        Blob::Indexed(sha) => verified(sha, &bytes).map(str::to_owned),
+        Blob::Changed => Some(blob_sha1(&bytes)),
     };
     let outline = outlines.of(repo, path)?;
     Ok((

@@ -33,6 +33,10 @@ pub const TEXT: &str = "text";
 pub const BINARY: &str = "binary";
 /// `Outline::parsed_as` of source past `MAX_PARSE_BYTES`: lines only.
 pub const LARGE: &str = "large";
+/// `Outline::parsed_as` of a known file that could not be read: replaced by
+/// a symlink or a FIFO since git looked, or not readable by this user.
+/// Never cached: it says nothing of a blob.
+pub const UNREADABLE: &str = "unreadable";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

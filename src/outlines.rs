@@ -3,7 +3,7 @@
 
 use crate::cache::OutlineCache;
 use crate::hash::{blob_sha1, verified};
-use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT, shown_symbols};
+use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT, UNREADABLE, shown_symbols};
 pub use crate::repo::MAX_PARSE_BYTES;
 use crate::repo::{Blob, Repo, read_unless_large};
 use anyhow::{Result, bail};
@@ -48,13 +48,16 @@ impl Outlines {
 
     /// A clean file is looked up by the blob id git already has, without
     /// being read; a changed one is read and hashed. One past
-    /// `MAX_PARSE_BYTES` is too large, told by its length and never read.
+    /// `MAX_PARSE_BYTES` is too large, told by its length and never read,
+    /// and one that cannot be read is unreadable: either is an answer about
+    /// that file alone, never an error for every file asked with it.
     pub fn of(&self, repo: &Repo, path: &str) -> Result<Outline> {
         let (sha, bytes) = match repo.blob(path) {
             Some(Blob::Indexed(sha)) => (sha.clone(), None),
             Some(Blob::Changed) => {
-                let Some(bytes) = read_unless_large(repo, path)? else {
-                    return Ok(too_large());
+                let bytes = match bytes_of(repo, path) {
+                    Ok(bytes) => bytes,
+                    Err(unread) => return Ok(unread),
                 };
                 (blob_sha1(&bytes), Some(bytes))
             }
@@ -70,8 +73,9 @@ impl Outlines {
         let (bytes, checked) = match bytes {
             Some(bytes) => (bytes, true),
             None => {
-                let Some(bytes) = read_unless_large(repo, path)? else {
-                    return Ok(too_large());
+                let bytes = match bytes_of(repo, path) {
+                    Ok(bytes) => bytes,
+                    Err(unread) => return Ok(unread),
                 };
                 let checked = verified(&sha, &bytes).is_some();
                 (bytes, checked)
@@ -153,11 +157,20 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
     }
 }
 
-/// The outline of a file past `MAX_PARSE_BYTES`, which was not read: its
-/// lines are not counted.
-fn too_large() -> Outline {
+/// The bytes of the known file `path`, or the outline that stands for it
+/// unread: too large (past `MAX_PARSE_BYTES`), or unreadable.
+fn bytes_of(repo: &Repo, path: &str) -> Result<Vec<u8>, Outline> {
+    match read_unless_large(repo, path) {
+        Ok(Some(bytes)) => Ok(bytes),
+        Ok(None) => Err(unread(LARGE)),
+        Err(_) => Err(unread(UNREADABLE)),
+    }
+}
+
+/// The outline of a file that was not read: its lines are not counted.
+fn unread(parsed_as: &str) -> Outline {
     Outline {
-        parsed_as: LARGE.to_owned(),
+        parsed_as: parsed_as.to_owned(),
         lines: 0,
         symbols: Vec::new(),
     }

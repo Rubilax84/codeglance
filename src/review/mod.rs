@@ -30,11 +30,12 @@ use crate::cache::FileCache;
 use crate::cache_dir::CacheDir;
 use crate::diff;
 use crate::find::Definition;
-use crate::outline::Outliners;
+use crate::outline::{Outliners, UNREADABLE};
 use crate::outlines::Outlines;
 use crate::regions::{CodeRegions, DiskRegions};
 use crate::repo::{RepoSource, SingleRoot};
 use crate::search::is_test;
+use crate::unsearched::Unsearched;
 use anyhow::Result;
 use imports::Imports;
 use std::collections::BTreeSet;
@@ -48,6 +49,15 @@ pub struct Row {
     /// In code that is not a test.
     pub used: Uses,
     pub tests: Uses,
+}
+
+/// What one pass over the repository found: a row per changed
+/// definition, each type the change grew, and the changed files that
+/// could not be read.
+struct Measured {
+    rows: Vec<Row>,
+    shapes: Vec<Shape>,
+    unsearched: Unsearched,
 }
 
 /// A review as text, and each limit a type it grows is past.
@@ -88,27 +98,32 @@ impl Review {
     /// The review, and the limits its grown types are past, from one
     /// pass over the repository.
     pub fn verdict(&self, reference: &str) -> Result<Verdict> {
-        let (rows, shapes) = self.measure(reference)?;
+        let measured = self.measure(reference)?;
+        let text = render::review(&measured.rows, &measured.shapes, reference);
         Ok(Verdict {
-            text: render::review(&rows, &shapes, reference),
-            breaches: shapes.iter().flat_map(limits::breaches).collect(),
+            text: measured.unsearched.after(text),
+            breaches: measured.shapes.iter().flat_map(limits::breaches).collect(),
         })
     }
 
     /// One row per definition the change since `reference` touched, in
     /// the order of the files and lines.
     pub fn rows(&self, reference: &str) -> Result<Vec<Row>> {
-        Ok(self.measure(reference)?.0)
+        Ok(self.measure(reference)?.rows)
     }
 
     /// Each type the change since `reference` grew, whole.
     pub fn shapes(&self, reference: &str) -> Result<Vec<Shape>> {
-        Ok(self.measure(reference)?.1)
+        Ok(self.measure(reference)?.shapes)
     }
 
-    fn measure(&self, reference: &str) -> Result<(Vec<Row>, Vec<Shape>)> {
+    fn measure(&self, reference: &str) -> Result<Measured> {
         let repo = self.source.scan()?;
-        let hunks = diff::since(repo.root(), reference)?;
+        let hunks = diff::since(&repo, reference)?;
+        let mut unsearched = Unsearched::default();
+        for path in repo.unopenable() {
+            unsearched.note(path, UNREADABLE);
+        }
         let changed = changed::definitions(&repo, &self.outlines, &hunks)?;
         let grown = grown::grown(&changed);
         let names: BTreeSet<&str> = changed
@@ -123,7 +138,11 @@ impl Review {
             .map(|definition| row(definition, &found, &imports))
             .collect();
         let shapes = grown::shapes(&repo, &self.outlines, &grown, &found)?;
-        Ok((rows, shapes))
+        Ok(Measured {
+            rows,
+            shapes,
+            unsearched,
+        })
     }
 }
 

@@ -3,9 +3,9 @@
 //! name no answer could show as it is (a newline in it) is left out, as the
 //! scan of the repository leaves it out.
 
-use crate::repo::git;
 use crate::repo::neutral_git::DIFF_OPTIONS;
 use crate::repo::quoted::unquoted;
+use crate::repo::{Repo, git};
 use crate::shown::{echoed, is_plain};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -33,11 +33,22 @@ impl Lines {
 /// Each changed path with the lines it gained since `reference`.
 pub type Hunks = BTreeMap<String, Vec<Lines>>;
 
-/// The lines every file gained between `reference` and the working tree,
-/// untracked files included. The ref is resolved to a commit first, so
-/// nothing a caller typed reaches `git diff` as an option.
-pub fn since(root: &Path, reference: &str) -> Result<Hunks> {
+/// Leaves a path out of a diff, taken as it is written, no glob.
+const EXCLUDED: &str = ":(exclude,literal)";
+
+/// The lines every file of `repo` gained between `reference` and the
+/// working tree, untracked files included. The ref is resolved to a commit
+/// first, so nothing a caller typed reaches `git diff` as an option. A
+/// changed file that cannot be opened is left out, or git would fail the
+/// whole diff on it.
+pub fn since(repo: &Repo, reference: &str) -> Result<Hunks> {
+    let root = repo.root();
     let commit = resolve(root, reference)?;
+    let unopenable: Vec<String> = repo
+        .unopenable()
+        .into_iter()
+        .map(|path| format!("{EXCLUDED}{path}"))
+        .collect();
     let mut args = vec!["-c", "core.quotePath=false", "diff"];
     args.extend(DIFF_OPTIONS);
     args.extend([
@@ -49,6 +60,7 @@ pub fn since(root: &Path, reference: &str) -> Result<Hunks> {
         &commit,
         "--",
     ]);
+    args.extend(unopenable.iter().map(String::as_str));
     let out = git::run(root, &args)?;
     let mut hunks = parse(&String::from_utf8_lossy(&out));
     let untracked = git::run(root, &["ls-files", "-z", "--others", "--exclude-standard"])?;
