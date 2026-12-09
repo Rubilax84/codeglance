@@ -940,21 +940,29 @@ fn a_client_that_names_nothing_sits_as_an_agent_at_its_listing() {
     nameless.finish();
 }
 
-/// `repo` lets one server answer about another local repository: the
-/// answer names it, a bad path is a tool error, and without `repo` the
-/// served repository answers as before. The board's tools and review_diff
-/// do not take it.
+/// `repo` lets one server answer about a repository under the one it
+/// serves: the answer names it, a bad path or a repository elsewhere is a
+/// tool error, and without `repo` the served repository answers as
+/// before. The board's tools and review_diff do not take it.
 #[test]
 fn repo_makes_the_tools_answer_about_another_repository() {
     let served = TempRepo::new();
     served
         .write("src/served.ts", "export function inServed() {}\n")
+        .write(".gitignore", "/other/\n")
         .commit();
-    let other = TempRepo::new();
-    other
-        .write("lib/other.ts", "export function inOther() {}\n")
+    let _gone = support::CacheGone::of(served.root());
+    let other = served.root().join("other");
+    std::fs::create_dir_all(other.join("lib")).unwrap();
+    std::fs::write(other.join("lib/other.ts"), "export function inOther() {}\n").unwrap();
+    support::git_in(&other, &["init", "-q", "-b", "main"]);
+    support::git_in(&other, &["add", "-A"]);
+    support::git_in(&other, &["commit", "-q", "--no-verify", "-m", "fixture"]);
+    let elsewhere = TempRepo::new();
+    elsewhere
+        .write("lib/secret.ts", "export function secret() {}\n")
         .commit();
-    let other_path = other.root().to_str().unwrap();
+    let other_path = other.to_str().unwrap();
     let mut client = Client::start(&served);
     let instructions = client.initialize();
     assert!(instructions.contains("`repo`"), "{instructions}");
@@ -1001,6 +1009,13 @@ fn repo_makes_the_tools_answer_about_another_repository() {
         json!({"name": "inOther", "repo": "relative/path"}),
     );
     assert!(failed && text.contains("absolute"), "{text}");
+    let (failed, text) = client.call(
+        8,
+        "find_symbol",
+        json!({"name": "secret", "repo": elsewhere.root().to_str().unwrap()}),
+    );
+    assert!(failed && text.contains("is outside"), "{text}");
+    assert!(!text.contains("lib/secret.ts"), "{text}");
     client.finish();
 }
 

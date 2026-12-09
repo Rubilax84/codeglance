@@ -1,5 +1,9 @@
 //! Which repository a tool call answers about: the one the server was
-//! started in, or another local one the call names by its absolute path.
+//! started in, or one at or under it the call names by its absolute path
+//! (a repository inside a folder of them, or nested in the served one). A
+//! repository elsewhere on the machine is refused: a prompt-injected model
+//! could otherwise read any repository the user has, past every guard of
+//! the served one.
 //! The others are kept in a small least-recently-used map, so asking about
 //! a repository again costs nothing, and the map never grows past `CAP`.
 
@@ -14,6 +18,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// The most other repositories kept; the least recently asked about goes first.
 pub const CAP: usize = 4;
+/// Why `repo` names nothing when the server stands in no repository.
+const NOWHERE: &str = "`repo` names a repository under the folder the server serves, and this \
+server serves none";
 
 /// What one call is answered with: the tools, the search when there is a
 /// model, and, for a repository other than the served one, where it is.
@@ -83,6 +90,7 @@ impl Roots {
         };
         let root = Root::find(&canonical_absolute(repo)?)?;
         let dir = canonical(root.dir());
+        self.inside(&dir, repo)?;
         if self.served_dir.as_deref() == Some(dir.as_path()) {
             return Ok(self.served.clone());
         }
@@ -98,6 +106,24 @@ impl Roots {
             elsewhere: Some(dir.clone()),
         };
         Ok(self.keep(dir, built))
+    }
+
+    /// Refuses `dir`, the real top level `repo` led to (what holds the
+    /// folder asked about, not only that folder), unless it is at or under
+    /// the served folder.
+    fn inside(&self, dir: &Path, repo: &str) -> Result<()> {
+        let Some(served) = &self.served_dir else {
+            bail!(NOWHERE);
+        };
+        if !dir.starts_with(served) {
+            bail!(
+                "`repo` `{}` is outside {}, the folder this server serves: `repo` names only a \
+                 repository at or under it",
+                echoed(repo),
+                served.display()
+            );
+        }
+        Ok(())
     }
 
     /// The kept entry for `dir`, now the most recently used.

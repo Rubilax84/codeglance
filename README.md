@@ -418,10 +418,12 @@ tools take paths relative to the root.
 
 Over MCP, `list_projects`, `map_project`, `map_file`, `find_symbol`,
 `read_symbol` and `search_code` also take an optional `repo`: the absolute
-path of another local repository (or of a folder of them), so one server
-answers about any repository on the machine instead of the agent falling
-back to grep. A relative path, one with `..`, and one that is no repository
-are refused with a message. The answer's first line is `repo: <path>`, so
+path of a repository at or under the folder the server serves (one of a
+folder of repositories, or one nested in the served repository), so the
+agent asks about it alone instead of falling back to grep. A relative
+path, one with `..`, one that is no repository and one outside the served
+folder (a symlink there that leads out included) are refused with a
+message. The answer's first line is `repo: <path>`, so
 it is never taken for the served repository's; paths stay relative to that
 repository, whose caches are kept like the served one's (*The cache*). Up to four
 other repositories are kept ready, the least recently used dropped first;
@@ -1132,6 +1134,10 @@ so every path goes through one guard:
   entries of the last 14 days, the newest half of that size. The hook keeps
   `board-seen`, `board-self`, `board-told` and `board-place` (the
   session's directory and its repository) in the session's folder.
+- Over MCP, `repo` reaches only repositories at or under the folder the
+  server serves, judged on the real path of the repository that holds what
+  it names: a prompt-injected model cannot point the tools at another
+  repository of the user's.
 - It talks only over stdio.
 
 ## Limits

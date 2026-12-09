@@ -37,6 +37,26 @@ fn path(repo: &TempRepo) -> String {
     repo.root().to_str().unwrap().to_owned()
 }
 
+/// A repository of its own at `name` inside the served one, holding `text`
+/// at `file`, kept out of the served one's status.
+fn nested(served: &TempRepo, name: &str, file: &str, text: &str) -> std::path::PathBuf {
+    let dir = served.root().join(name);
+    std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+    git_in(&dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join(file), text).unwrap();
+    git_in(&dir, &["add", "-A"]);
+    git_in(&dir, &["commit", "-q", "--no-verify", "-m", "fixture"]);
+    let exclude = served.root().join(".git/info/exclude");
+    let mut excluded = std::fs::read_to_string(&exclude).unwrap_or_default();
+    excluded.push_str(&format!("/{name}/\n"));
+    std::fs::write(exclude, excluded).unwrap();
+    dir
+}
+
+fn text(dir: &Path) -> &str {
+    dir.to_str().unwrap()
+}
+
 fn refused(roots: &Roots, repo: &str) -> String {
     match roots.choose(Some(repo)) {
         Ok(_) => panic!("`{repo}` was not refused"),
@@ -83,9 +103,15 @@ fn the_served_root_by_path_reuses_the_served_tools() {
 #[test]
 fn another_repository_answers_with_its_name_and_paths_relative_to_it() {
     let served = repo_with("src/a.rs", RUST);
-    let other = repo_with("lib/other.rs", "pub fn other_thing() {}\n");
+    let _gone = support::CacheGone::of(served.root());
+    let other = nested(
+        &served,
+        "other",
+        "lib/other.rs",
+        "pub fn other_thing() {}\n",
+    );
     let roots = roots_at(served.root(), None);
-    let chosen = roots.choose(Some(&path(&other))).unwrap();
+    let chosen = roots.choose(Some(text(&other))).unwrap();
     assert!(!same(&chosen, &roots.choose(None).unwrap()));
     let answer = chosen
         .named(chosen.tools.find_symbol("other_thing", None))
@@ -93,10 +119,10 @@ fn another_repository_answers_with_its_name_and_paths_relative_to_it() {
     let mut lines = answer.lines();
     assert_eq!(
         lines.next(),
-        Some(format!("repo: {}", other.root().display()).as_str())
+        Some(format!("repo: {}", other.display()).as_str())
     );
     assert!(answer.contains("lib/other.rs"), "{answer}");
-    assert!(!answer.contains(&other.root().display().to_string().repeat(2)));
+    assert!(!answer.contains(&other.display().to_string().repeat(2)));
     let nothing = chosen.tools.find_symbol("load_orders", None).unwrap();
     assert!(
         !nothing.contains("src/a.rs"),
@@ -107,23 +133,48 @@ fn another_repository_answers_with_its_name_and_paths_relative_to_it() {
 #[test]
 fn an_error_from_another_repository_names_it_too() {
     let served = repo_with("src/a.rs", RUST);
-    let other = repo_with("lib/other.rs", "pub fn other_thing() {}\n");
+    let _gone = support::CacheGone::of(served.root());
+    let other = nested(
+        &served,
+        "other",
+        "lib/other.rs",
+        "pub fn other_thing() {}\n",
+    );
     let roots = roots_at(served.root(), None);
-    let chosen = roots.choose(Some(&path(&other))).unwrap();
+    let chosen = roots.choose(Some(text(&other))).unwrap();
     let error = chosen
         .named(chosen.tools.find_symbol("  ", None))
         .unwrap_err();
     let text = format!("{error:#}");
     assert!(
-        text.starts_with(&format!("repo: {}", other.root().display())),
+        text.starts_with(&format!("repo: {}", other.display())),
         "{text}"
     );
     assert!(text.contains("give a name"), "{text}");
 }
 
+/// A folder of repositories that became part of a repository above it
+/// after the server started leads `repo` out of it: what holds the folder
+/// asked about is checked too, not only the folder.
 #[test]
-fn a_folder_of_repositories_is_answered_about_as_one() {
-    let served = repo_with("src/a.rs", RUST);
+fn a_repository_found_above_the_served_folder_is_refused() {
+    let outer = tempfile::tempdir().unwrap();
+    let folder = outer.path().join("folder");
+    let one = folder.join("one");
+    std::fs::create_dir_all(&one).unwrap();
+    git_in(&one, &["init", "-q", "-b", "main"]);
+    std::fs::create_dir(folder.join("loose")).unwrap();
+    let _gone = support::CacheGone::of(&folder);
+    let roots = roots_at(&folder, None);
+    git_in(outer.path(), &["init", "-q", "-b", "main"]);
+    let said = refused(&roots, text(&folder.join("loose")));
+    assert!(said.contains("is outside"), "{said}");
+}
+
+/// A server started in a folder of repositories answers about one of
+/// them by `repo`, with paths relative to it.
+#[test]
+fn in_a_folder_of_repositories_repo_names_one_of_them() {
     let folder = tempfile::tempdir().unwrap();
     let _gone = support::CacheGone::of(folder.path());
     for (name, text) in [
@@ -137,13 +188,43 @@ fn a_folder_of_repositories_is_answered_about_as_one() {
         git_in(&dir, &["add", "-A"]);
         git_in(&dir, &["commit", "-q", "--no-verify", "-m", "fixture"]);
     }
-    let roots = roots_at(served.root(), None);
-    let chosen = roots.choose(Some(folder.path().to_str().unwrap())).unwrap();
+    let roots = roots_at(folder.path(), None);
+    let whole = roots.choose(None).unwrap();
+    let all = whole.tools.find_symbol("in_two", None).unwrap();
+    assert!(all.contains("two/src/m.rs"), "{all}");
+    let two = folder.path().join("two");
+    let chosen = roots.choose(Some(text(&two))).unwrap();
     let answer = chosen
         .named(chosen.tools.find_symbol("in_two", None))
         .unwrap();
     assert!(answer.starts_with("repo: "), "{answer}");
-    assert!(answer.contains("two/src/m.rs"), "{answer}");
+    assert!(answer.contains("\nsrc/m.rs"), "{answer}");
+}
+
+/// A repository elsewhere on the machine is refused, by its path or
+/// through a symlink inside the served one; and a server in no repository
+/// takes none.
+#[test]
+fn a_repository_outside_the_served_folder_is_refused() {
+    let served = repo_with("src/a.rs", RUST);
+    let _gone = support::CacheGone::of(served.root());
+    let outside = repo_with("lib/secret.rs", "pub fn secret() {}\n");
+    let roots = roots_at(served.root(), None);
+    let said = refused(&roots, &path(&outside));
+    assert!(
+        said.contains("is outside") && said.contains("at or under it"),
+        "{said}"
+    );
+    std::os::unix::fs::symlink(outside.root(), served.root().join("link")).unwrap();
+    let link = served.root().join("link");
+    assert!(refused(&roots, text(&link)).contains("is outside"));
+    let homeless = Roots::new(
+        None,
+        Tools::nowhere(served.root().to_path_buf()),
+        None,
+        None,
+    );
+    assert!(refused(&homeless, &path(&served)).contains("serves none"));
 }
 
 #[test]
@@ -156,49 +237,62 @@ fn a_relative_path_a_dotdot_and_a_missing_or_foreign_directory_are_refused() {
     assert!(refused(&roots, &dotdot).contains(".."));
     let missing = format!("{}/not-there", served.root().display());
     assert!(refused(&roots, &missing).contains("does not exist"));
-    let empty = tempfile::tempdir().unwrap();
-    let text = refused(&roots, empty.path().to_str().unwrap());
-    assert!(text.contains("is not inside a git repository"), "{text}");
+    let empty = served.root().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    std::fs::write(served.root().join(".git/info/exclude"), "/empty/\n").unwrap();
+    assert!(
+        roots.choose(Some(text(&empty))).is_ok(),
+        "the served repository's own folder"
+    );
 }
 
 #[test]
 fn other_repositories_are_reused_before_the_cap_and_the_oldest_goes_past_it() {
     let served = repo_with("src/a.rs", RUST);
+    let _gone = support::CacheGone::of(served.root());
     let roots = roots_at(served.root(), None);
-    let others: Vec<TempRepo> = (0..=CAP)
-        .map(|n| repo_with("src/m.rs", &format!("pub fn f{n}() {{}}\n")))
+    let others: Vec<String> = (0..=CAP)
+        .map(|n| {
+            let dir = nested(
+                &served,
+                &format!("r{n}"),
+                "src/m.rs",
+                &format!("pub fn f{n}() {{}}\n"),
+            );
+            text(&dir).to_owned()
+        })
         .collect();
     let first: Vec<Chosen> = others[..CAP]
         .iter()
-        .map(|repo| roots.choose(Some(&path(repo))).unwrap())
+        .map(|repo| roots.choose(Some(repo)).unwrap())
         .collect();
     for (repo, chosen) in others[..CAP].iter().zip(&first) {
-        assert!(
-            same(chosen, &roots.choose(Some(&path(repo))).unwrap()),
-            "reused"
-        );
+        assert!(same(chosen, &roots.choose(Some(repo)).unwrap()), "reused");
     }
     // Order, oldest first: 0 1 2 3. Asking about 1 again makes it 0 2 3 1,
     // and a fifth repository drops 0.
-    roots.choose(Some(&path(&others[1]))).unwrap();
-    roots.choose(Some(&path(&others[CAP]))).unwrap();
+    roots.choose(Some(&others[1])).unwrap();
+    roots.choose(Some(&others[CAP])).unwrap();
     assert!(
-        !same(&first[0], &roots.choose(Some(&path(&others[0]))).unwrap()),
+        !same(&first[0], &roots.choose(Some(&others[0])).unwrap()),
         "the oldest was dropped and is built again"
     );
     // Building 0 again dropped 2, the oldest by then; 1 was kept.
-    assert!(same(
-        &first[1],
-        &roots.choose(Some(&path(&others[1]))).unwrap()
-    ));
+    assert!(same(&first[1], &roots.choose(Some(&others[1])).unwrap()));
 }
 
 #[test]
 fn another_root_is_searched_with_the_embedder_already_loaded_or_not_at_all() {
     let served = repo_with("src/a.rs", RUST);
-    let other = repo_with("lib/other.rs", "pub fn rotate_the_orders() {}\n");
+    let _gone = support::CacheGone::of(served.root());
+    let other = nested(
+        &served,
+        "other",
+        "lib/other.rs",
+        "pub fn rotate_the_orders() {}\n",
+    );
     let with = roots_at(served.root(), Some(FakeEmbedder::new("fake")));
-    let chosen = with.choose(Some(&path(&other))).unwrap();
+    let chosen = with.choose(Some(text(&other))).unwrap();
     let found = chosen
         .named(
             chosen
@@ -213,13 +307,7 @@ fn another_root_is_searched_with_the_embedder_already_loaded_or_not_at_all() {
     assert!(!found.contains("src/a.rs"), "{found}");
 
     let without = roots_at(served.root(), None);
-    assert!(
-        without
-            .choose(Some(&path(&other)))
-            .unwrap()
-            .search
-            .is_none()
-    );
+    assert!(without.choose(Some(text(&other))).unwrap().search.is_none());
     assert!(!without.searches());
     assert!(with.searches());
 }

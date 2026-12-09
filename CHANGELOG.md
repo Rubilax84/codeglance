@@ -38,6 +38,12 @@
   now relative to the current directory, still refused past the root. A
   target or a claim that names nothing there is taken as given (a
   project's name), and the MCP tools keep paths relative to the root.
+- **`repo` stays inside the served folder.** The MCP tools' `repo`
+  answered about any repository on the machine; it now takes only one at
+  or under the folder the server serves (one of a folder of
+  repositories, or one nested in the served repository), judged on the
+  real path of the repository that holds what it names, and refuses any
+  other with a message naming the served folder.
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.

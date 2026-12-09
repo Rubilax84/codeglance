@@ -34,8 +34,8 @@ the code of a function, method, class or type you can name, call read_symbol: on
 of find_symbol and then Read (Read the lines before you edit them). To see what a directory or \
 project holds, call map_project instead of listing and opening files; list_projects names the \
 projects of a monorepo. Use grep in Bash for text and for every place something is used. Every \
-tool but the board's and review_diff takes an optional `repo`, the absolute path of another local \
-repository, to answer about it instead of this one.";
+tool but the board's and review_diff takes an optional `repo`, the absolute path of a repository \
+inside this folder, to answer about it instead of this one.";
 const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
 the code does before guessing names with grep.";
 const SEARCH_TOOL: &str = "search_code";

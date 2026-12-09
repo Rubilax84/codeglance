@@ -13,7 +13,7 @@ use serde::Deserialize;
 /// The repository a call is about, in every tool that can be asked about another.
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct Elsewhere {
-    /// Optional: the absolute path of another local repository, or of a folder of them, to answer about instead of this one.
+    /// Optional: the absolute path of a repository at or under the folder this server serves, to answer about instead of the whole of it.
     pub repo: Option<String>,
 }
 
