@@ -158,3 +158,104 @@ fn an_entry_the_outliners_could_not_have_made_is_a_miss() {
         );
     }
 }
+
+const HONEST: &str = "export function real() { return 1; }\n";
+/// As long as `HONEST`, so a stat that compares only sizes and seconds
+/// takes it for the committed file.
+const FORGED: &str = "import y from 'z';\nconst forged = 1;\n";
+
+/// A folder holding `honest`, whose `a.ts` is `HONEST`, and `liar`, whose
+/// index names its `a.ts` by `HONEST`'s blob while the file on disk is
+/// `FORGED`: committed, then rewritten with its size and time kept, under
+/// a configuration that compares only those.
+fn liar_beside_honest() -> (tempfile::TempDir, support::CacheGone) {
+    assert_eq!(HONEST.len(), FORGED.len());
+    let folder = tempfile::tempdir().unwrap();
+    let gone = support::CacheGone::of(folder.path());
+    // Older than the index git writes, so git trusts the stat and does not
+    // hash a racily clean file again.
+    let when = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let at = |file: &Path, text: &str| {
+        fs::write(file, text).unwrap();
+        let file = fs::File::options().write(true).open(file).unwrap();
+        file.set_modified(when).unwrap();
+    };
+    for name in ["honest", "liar"] {
+        let dir = folder.path().join(name);
+        fs::create_dir(&dir).unwrap();
+        git_in(&dir, &["init", "-q", "-b", "main"]);
+        at(&dir.join("a.ts"), HONEST);
+        git_in(&dir, &["add", "-A"]);
+        git_in(&dir, &["commit", "-q", "--no-verify", "-m", "fixture"]);
+    }
+    let liar = folder.path().join("liar");
+    git_in(&liar, &["config", "core.trustctime", "false"]);
+    git_in(&liar, &["config", "core.checkStat", "minimal"]);
+    at(&liar.join("a.ts"), FORGED);
+    let scanned = codeglance::repo::Repo::scan(liar.canonicalize().unwrap()).unwrap();
+    let honest_blob = codeglance::hash::blob_sha1(HONEST.as_bytes());
+    assert_eq!(
+        scanned.blob("a.ts"),
+        Some(&codeglance::repo::Blob::Indexed(honest_blob)),
+        "the index lies"
+    );
+    (folder, gone)
+}
+
+/// A repository of a folder whose index lies about a file outlines what is
+/// on its disk, and leaves nothing its sibling, with the real content of
+/// that blob, would read: entries are written only under the id of the
+/// bytes they were made from.
+#[test]
+fn a_lying_index_in_one_repository_never_reaches_its_sibling_s_outline() {
+    let (folder, _gone) = liar_beside_honest();
+    let root = Root::find(folder.path()).unwrap();
+    let liar = Tools::standard(&root).map_file("liar/a.ts").unwrap();
+    assert!(liar.contains("forged"), "the liar reads its disk: {liar}");
+    let honest = Tools::standard(&root).map_file("honest/a.ts").unwrap();
+    assert!(
+        honest.contains("function real") && !honest.contains("forged"),
+        "{honest}"
+    );
+}
+
+/// The vectors, the word counts and the regions of the liar's file are
+/// kept under no id, so the sibling's lookups of that blob miss.
+#[test]
+fn a_lying_index_writes_no_vectors_word_counts_or_regions() {
+    use codeglance::cache::MemoryCache;
+    use codeglance::index::Index;
+    use codeglance::lexical::{Lexicon, MemoryTerms, TermCache};
+    use codeglance::outline::Outliners;
+    use codeglance::outlines::Outlines;
+    use codeglance::regions::{CodeRegions, MemoryRegions};
+    use codeglance::repo::Repo;
+    use codeglance::vectors::MemoryVectors;
+    use std::sync::Arc;
+    let (folder, _gone) = liar_beside_honest();
+    let scan = |name: &str| Repo::scan(folder.path().join(name).canonicalize().unwrap()).unwrap();
+    let (liar, honest) = (scan("liar"), scan("honest"));
+    let outlines = || Outlines::new(Box::<MemoryCache>::default(), Outliners::code());
+    let index = Index::new(
+        outlines(),
+        Arc::new(MemoryVectors::default()),
+        support::FakeEmbedder::new("fake"),
+    );
+    index.build(&liar, "a.ts").unwrap();
+    assert!(index.cached(&honest, "a.ts").unwrap().is_none(), "vectors");
+    let terms = Arc::new(MemoryTerms::default());
+    let lexicon = Lexicon::new(outlines(), terms.clone());
+    lexicon.terms(&liar, "a.ts", 1).unwrap();
+    let sha = codeglance::hash::blob_sha1(HONEST.as_bytes());
+    assert!(terms.get(lexicon.space(), &sha).is_none(), "word counts");
+    let regions = CodeRegions::new(Box::<MemoryRegions>::default(), Outliners::code());
+    let fresh = CodeRegions::new(Box::<MemoryRegions>::default(), Outliners::code());
+    regions.of(&liar, "a.ts", FORGED.as_bytes()).unwrap();
+    assert_eq!(
+        regions.of(&honest, "a.ts", HONEST.as_bytes()),
+        fresh.of(&honest, "a.ts", HONEST.as_bytes()),
+        "regions"
+    );
+    let read = codeglance::hash::verified(&sha, HONEST.as_bytes());
+    assert_eq!(read, Some(sha.as_str()), "honest content is kept");
+}

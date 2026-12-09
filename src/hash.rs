@@ -20,6 +20,14 @@ pub fn blob_sha1(bytes: &[u8]) -> String {
     hasher.digest().to_string()
 }
 
+/// `claimed` when it is the blob id of `bytes`, the only id a cache keeps
+/// an entry under: an index that names a file by another blob's id (an
+/// unwatched entry, a crafted index) never writes an entry another
+/// repository, or another file, would read as that blob's.
+pub fn verified<'c>(claimed: &'c str, bytes: &[u8]) -> Option<&'c str> {
+    (blob_sha1(bytes) == claimed).then_some(claimed)
+}
+
 /// The SHA-256 of `bytes` in lowercase hex, as `shasum -a 256` prints it.
 pub fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))

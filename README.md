@@ -1053,6 +1053,11 @@ invalidate.
   commits, as a folder, symlink or submodule) is ignored and left in
   place; delete it when you like. Each repository's folder is 0700 and
   its entries 0600, with a `root` file naming the repository.
+- An entry is written only under the blob id of the bytes it was made
+  from: an index that names a file by another blob's id (a crafted index,
+  a stat git was told to trust) outlines what is on disk and keeps
+  nothing, so no repository - a sibling in a folder of them, or another
+  file of its own - is ever served an entry made from other content.
 - Entries neither written nor read for 30 days are removed when the
   server starts, and so is the folder of a repository unused that long; a
   read keeps an entry, with at most one write a day. A corrupt entry is a

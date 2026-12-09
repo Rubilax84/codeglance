@@ -123,7 +123,9 @@ impl Lexicon {
         }
         let (sha, cut) = chunks_of(&self.outlines, repo, path)?;
         let terms = FileTerms::of(path, &cut);
-        self.cache.put(&self.space, &sha, &terms);
+        if let Some(sha) = sha {
+            self.cache.put(&self.space, &sha, &terms);
+        }
         Ok(terms)
     }
 }

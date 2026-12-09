@@ -14,6 +14,12 @@
   for 30 days is removed when the server starts. An outline read back is
   taken only when its symbols' lines lie inside the file and in order and
   its names hold no control character.
+- **A cache entry is written only for content that hashes to its id.**
+  A repository whose index named a file by another blob's id (a crafted
+  index, or a stat it told git to trust) had its file outlined and kept
+  under that id, where a sibling in the same folder of repositories read
+  it as its own. Outlines, regions, vectors and word counts are now kept
+  only when the bytes read hash to the id they are kept under.
 - **Every filter driver is emptied, whatever its name.** git is run with
   each filter driver its configuration names switched off, read from all
   the keys as bytes, so a driver named with the empty string or with a

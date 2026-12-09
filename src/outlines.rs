@@ -2,7 +2,7 @@
 //! known, parsed only on a miss.
 
 use crate::cache::OutlineCache;
-use crate::hash::blob_sha1;
+use crate::hash::{blob_sha1, verified};
 use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT, shown_symbols};
 use crate::repo::{Blob, Repo};
 use anyhow::{Result, bail};
@@ -66,12 +66,18 @@ impl Outlines {
         {
             return Ok(hit);
         }
-        let bytes = match bytes {
-            Some(bytes) => bytes,
-            None => repo.read(path)?,
+        let (bytes, checked) = match bytes {
+            Some(bytes) => (bytes, true),
+            None => {
+                let bytes = repo.read(path)?;
+                let checked = verified(&sha, &bytes).is_some();
+                (bytes, checked)
+            }
         };
         let outline = self.parse(path, &bytes);
-        self.cache.put(&sha, &outline);
+        if checked {
+            self.cache.put(&sha, &outline);
+        }
         Ok(outline)
     }
 

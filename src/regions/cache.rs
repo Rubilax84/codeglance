@@ -3,7 +3,7 @@
 
 use super::{Regions, read};
 use crate::cache_dir::CacheDir;
-use crate::hash::blob_sha1;
+use crate::hash::{blob_sha1, verified};
 use crate::outline::Outliners;
 use crate::outlines::MAX_PARSE_BYTES;
 use crate::repo::{Blob, Repo};
@@ -99,7 +99,9 @@ impl CodeRegions {
             return Some(hit);
         }
         let regions = read(&grammar, &String::from_utf8_lossy(bytes));
-        self.cache.put(&sha, &regions);
+        if let Some(sha) = verified(&sha, bytes) {
+            self.cache.put(sha, &regions);
+        }
         Some(regions)
     }
 
