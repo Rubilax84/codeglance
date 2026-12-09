@@ -270,6 +270,20 @@ fn the_report_has_a_line_a_session_and_the_share_of_codeglance() {
 }
 
 #[test]
+fn a_line_that_is_not_utf8_is_skipped_and_the_lines_after_it_still_count() {
+    let config = Config::new();
+    let path = config.sessions().join("ffff6666.jsonl");
+    let mut bytes = calls("2026-12-01T00:00:00Z", &[("Grep", json!({}))]).into_bytes();
+    bytes.extend(b"\n{\"type\": \"assistant\", \"text\": \"\xff\xfe broken\"}\n");
+    bytes.extend(calls("2026-12-02T00:00:00Z", &[("Grep", json!({}))]).into_bytes());
+    bytes.push(b'\n');
+    fs::write(&path, bytes).unwrap();
+    let found = session(&path).unwrap();
+    assert_eq!(found.counts.greps(), 2, "the line after the bad one counts");
+    assert_eq!(found.date, "2026-12-02");
+}
+
+#[test]
 fn a_session_is_dated_by_its_latest_call_whatever_the_order() {
     let config = Config::new();
     let path = config.write(

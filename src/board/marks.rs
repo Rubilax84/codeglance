@@ -82,16 +82,31 @@ impl Marks {
         self.present()
             .into_iter()
             .filter(|mark| mark.parent == Some(parent))
-            .filter(|mark| mark.session.as_deref() != Some(session))
-            .filter_map(|mark| {
-                let named = Mark {
-                    session: Some(session.to_owned()),
-                    ..mark
-                };
-                let line = serde_json::to_string(&named).ok()?;
-                write_private(&self.file(named.pid), line.as_bytes()).ok()
-            })
+            .filter(|mark| self.write_session(mark.clone(), session))
             .count()
+    }
+
+    /// Names `session` on the mark of the process `pid` itself, for a
+    /// client that tells the server its session in each call; whether the
+    /// mark changed (not when there is none, or it names it already).
+    pub fn name_session_of(&self, pid: u32, session: &str) -> bool {
+        read(&self.file(pid)).is_some_and(|mark| self.write_session(mark, session))
+    }
+
+    /// Writes `session` on `mark` unless it names it already; whether it
+    /// was written.
+    fn write_session(&self, mark: Mark, session: &str) -> bool {
+        if mark.session.as_deref() == Some(session) {
+            return false;
+        }
+        let named = Mark {
+            session: Some(session.to_owned()),
+            ..mark
+        };
+        serde_json::to_string(&named)
+            .ok()
+            .and_then(|line| write_private(&self.file(named.pid), line.as_bytes()).ok())
+            .is_some()
     }
 
     fn file(&self, pid: u32) -> PathBuf {
@@ -119,6 +134,21 @@ mod tests {
             parent,
             session: None,
         }
+    }
+
+    #[test]
+    fn a_session_goes_on_the_mark_of_one_process_when_the_call_names_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let marks = Marks::of(dir.path());
+        let own = std::process::id();
+        let _mine = marks.write(&mark(own, None)).unwrap();
+        let _theirs = marks.write(&mark(1, None)).unwrap();
+        assert!(marks.name_session_of(own, SESSION));
+        assert_eq!(marks.session_of(own).as_deref(), Some(SESSION));
+        assert_eq!(marks.session_of(1), None, "another process");
+        assert!(!marks.name_session_of(own, SESSION), "named already");
+        assert!(marks.name_session_of(own, "a1b2c3d4e5"), "a new session");
+        assert!(!marks.name_session_of(99, SESSION), "no such mark");
     }
 
     #[test]

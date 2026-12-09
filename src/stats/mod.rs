@@ -168,7 +168,12 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
     let mut tracker = episodes::Tracker::new(is_subagent);
     let mut turns: usize = 0;
     let mut development = development::Development::default();
-    for line in BufReader::new(file).lines().map_while(Result::ok) {
+    // Read as bytes: a line that is not UTF-8 is skipped alone, where
+    // `lines()` would end the read of the whole rest of the transcript.
+    for bytes in BufReader::new(file).split(b'\n').map_while(Result::ok) {
+        let Ok(line) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
         if !line.contains(TOOL_USE_MARK)
             && !line.contains(RESULT_MARK)
             && !line.contains(ASSISTANT_MARK)
@@ -176,7 +181,7 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
         {
             continue;
         }
-        let Ok(event) = serde_json::from_str::<Value>(&line) else {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
             continue;
         };
         if event["type"] == USER {

@@ -122,6 +122,10 @@ const NO_BOARD: &str = "no board: the server has no home directory to keep it in
 const TOOL_USE_ID_META: &str = "claudecode/toolUseId";
 /// Where a client on protocol 2026-07-28 or later says who it is, in every
 /// request, having no `initialize` to say it in.
+/// Where Codex puts its session's id in an MCP call's `_meta`, and the
+/// turn metadata that repeats it as `session_id`.
+const SESSION_ID_META: &str = "sessionId";
+const TURN_METADATA_META: &str = "x-codex-turn-metadata";
 const CLIENT_INFO_META: &str = "io.modelcontextprotocol/clientInfo";
 
 impl Server {
@@ -148,6 +152,9 @@ impl Server {
             let _ = seats
                 .main()
                 .sit(client_of(meta).unwrap_or_default(), board::now());
+            if let Some(session) = session_of(meta) {
+                seats.main().name_session(&session);
+            }
         }
     }
 }
@@ -160,4 +167,105 @@ fn client_of(meta: &RequestMetaObject) -> Option<&str> {
 /// The id of the tool call, when the client sends it.
 fn call_of(meta: &RequestMetaObject) -> Option<&str> {
     meta.0.0.get(TOOL_USE_ID_META)?.as_str()
+}
+
+/// The session the client names in the call, when it does and the id is
+/// plain: Codex's `sessionId`, else the `session_id` of its turn metadata.
+/// Claude Code names its session through its hook instead.
+fn session_of(meta: &RequestMetaObject) -> Option<String> {
+    let direct = meta.0.0.get(SESSION_ID_META).and_then(|id| id.as_str());
+    let turn = || {
+        meta.0
+            .0
+            .get(TURN_METADATA_META)?
+            .get("session_id")?
+            .as_str()
+    };
+    board::session_id(direct.or_else(turn)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    const SESSION: &str = "0b7d3c1e-5f2a-4c8e-9d61-3a4b5c6d7e8f";
+
+    fn meta(value: Value) -> RequestMetaObject {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_codex_call_names_its_session_by_session_id_else_by_its_turn_metadata() {
+        let direct = meta(json!({
+            "sessionId": SESSION,
+            "threadId": "thread-1",
+            "x-codex-turn-metadata": {"session_id": "other-session", "turn_id": "t1"},
+        }));
+        assert_eq!(session_of(&direct).as_deref(), Some(SESSION));
+        let turn = meta(json!({"x-codex-turn-metadata": {"session_id": SESSION}}));
+        assert_eq!(session_of(&turn).as_deref(), Some(SESSION));
+    }
+
+    #[test]
+    fn a_call_naming_no_session_names_none() {
+        assert_eq!(session_of(&meta(json!({}))), None);
+        let claude = meta(json!({"claudecode/toolUseId": "toolu_1"}));
+        assert_eq!(session_of(&claude), None);
+        let thread_only = meta(json!({"threadId": SESSION, "callId": "c1"}));
+        assert_eq!(session_of(&thread_only), None, "a thread is not a session");
+        let no_id = meta(json!({"x-codex-turn-metadata": {"turn_id": "t1"}}));
+        assert_eq!(session_of(&no_id), None);
+    }
+
+    #[test]
+    fn a_session_that_is_not_plain_is_ignored() {
+        for odd in ["", "a b", "../x", "a\nb", &"x".repeat(65)] {
+            assert_eq!(
+                session_of(&meta(json!({"sessionId": odd}))),
+                None,
+                "{odd:?}"
+            );
+            let turn = meta(json!({"x-codex-turn-metadata": {"session_id": odd}}));
+            assert_eq!(session_of(&turn), None, "{odd:?}");
+        }
+        let number = meta(json!({"sessionId": 7}));
+        assert_eq!(session_of(&number), None);
+    }
+
+    #[test]
+    fn claudes_tool_use_id_is_still_the_call_and_the_client_its_name() {
+        let claude = meta(json!({
+            "claudecode/toolUseId": "toolu_1",
+            "io.modelcontextprotocol/clientInfo": {"name": "claude-code"},
+        }));
+        assert_eq!(call_of(&claude), Some("toolu_1"));
+        assert_eq!(client_of(&claude), Some("claude-code"));
+        assert_eq!(call_of(&meta(json!({"callId": "c1"}))), None);
+    }
+
+    #[test]
+    fn the_server_names_the_session_on_its_mark_from_the_first_codex_call() {
+        use crate::board::{Board, Callers, Seat, Seats};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        let board = Board::new(&dir.path().join("boards"), &root);
+        let pid = std::process::id();
+        let seats = Seats::new(
+            Seat::served(board.clone(), root.clone(), pid),
+            Callers::of(&board),
+        );
+        let roots =
+            crate::roots::Roots::new(None, crate::tools::Tools::nowhere(root.clone()), None, None);
+        let server = Server::new(roots, Some(seats), None);
+        server.sit(&meta(
+            json!({"io.modelcontextprotocol/clientInfo": {"name": "codex"}}),
+        ));
+        assert_eq!(board.marks().session_of(pid), None, "no session told yet");
+        server.sit(&meta(json!({"sessionId": "../x"})));
+        assert_eq!(board.marks().session_of(pid), None, "not plain");
+        server.sit(&meta(json!({"sessionId": SESSION})));
+        assert_eq!(board.marks().session_of(pid).as_deref(), Some(SESSION));
+    }
 }

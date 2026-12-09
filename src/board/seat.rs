@@ -93,6 +93,15 @@ impl Seat {
         Ok(())
     }
 
+    /// Names the session of the agent this seat serves on the server's mark,
+    /// for a client that says it in its calls; `session` must be plain
+    /// (`session_id`). A seat no process holds has no mark to name.
+    pub fn name_session(&self, session: &str) {
+        if let Some(pid) = self.pid {
+            self.board.marks().name_session_of(pid, session);
+        }
+    }
+
     /// The seat's name on the board.
     pub fn name(&self) -> String {
         match (self.name.get(), self.pid) {

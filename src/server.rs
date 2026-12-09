@@ -5,6 +5,7 @@
 mod board;
 mod dead;
 mod review;
+mod schema;
 mod structure;
 
 use crate::board::{Board, Callers, Seat, Seats};
@@ -86,6 +87,7 @@ impl Server {
         }
         tool_router.merge(Self::review_router());
         tool_router.merge(Self::dead_router());
+        schema::slim_router(&mut tool_router);
         Server {
             roots: Arc::new(roots),
             searches,
