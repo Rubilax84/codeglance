@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **`head` and `tail` are reads too.** The read guard judged `cat` and
+  `sed -n A,Bp` in a shell command, and `head -n 1000 big.ts` or `tail -n
+  +1 big.ts` printed a long source file whole past it. `head FILE...`
+  (ten lines, or `-n N`, `-nN`, `-N`) and `tail -n +K FILE...` are now
+  reads by range, judged like a Read with an offset and a limit: one that
+  takes most of a long file is refused with its outline. A `tail` counting
+  from the end, `-c` and `-f` are not judged. The parser of these reads
+  moved to `shell::reads`, shared with `codeglance stats`. Claude Code's
+  `Bash` and Antigravity's `run_command` both go through it; a test table
+  (`tests/shell_guards.rs`) pins what each refuses and what it lets run:
+  heredocs, `cat > f`, a pipe into grep, `.json`/`.md`/`.html`/`.txt`/logs/
+  configs, short files, `sed` ranges, greps for text.
+
 ## 0.4.0 - 2026-12-09
 
 - **`codeglance recall` forwards to `envai recall`.** It had gone, and the

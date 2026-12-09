@@ -1,75 +1,22 @@
 //! What a tool call is about to read: each file, from which line and how
 //! many lines. The guard judges the reads; this only finds them, and finds
-//! nothing in what it cannot parse.
+//! nothing in what it cannot parse. The shell's reads are `shell::reads`';
+//! here a `cat`'s globs and braces stand for the files they match.
 
 use crate::hook::glob::{self, ANY_ONE, ANY_RUN};
 use crate::hook::{BASH_TOOL, home};
-use crate::shell;
+use crate::shell::{self, CAT};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+pub use crate::shell::FileRead;
 
 pub const READ_TOOL: &str = "Read";
-const CAT: &str = "cat";
-/// The options of `cat` (GNU's and BSD's) that still print every file
-/// whole: numbered, squeezed or with the invisible characters shown.
-const CAT_FLAGS: &str = "AbeEnstTuv";
-/// After it every word is a file.
-const END_OF_OPTIONS: &str = "--";
-/// The file `-` is what comes in, not a file.
-const STDIN: &str = "-";
-const SED: &str = "sed";
-const SED_QUIET: &str = "-n";
-const SED_SCRIPT: &str = "-e";
-const SED_QUIET_SCRIPT: &str = "-ne";
-const SED_PRINT: char = 'p';
-/// The last line of the file, in a sed address.
-const SED_LAST: &str = "$";
 /// What makes a word of `cat` stand for the files it matches.
 const EXPANDED: &[char] = &[ANY_RUN, ANY_ONE, '{', '}'];
 /// The most files the globs of one `cat` stand for that are judged: past
 /// it the command is not, rather than open them all to count their lines.
 pub const EXPANDED_MAX: usize = 256;
-
-/// A read of `path` from line `first` (1-based), taking `count` lines or,
-/// with none, the rest of the file.
-#[derive(Debug, PartialEq, Eq)]
-pub struct FileRead {
-    pub path: PathBuf,
-    pub first: usize,
-    pub count: Option<usize>,
-}
-
-impl FileRead {
-    fn whole(path: impl Into<PathBuf>) -> Self {
-        FileRead {
-            path: path.into(),
-            first: 1,
-            count: None,
-        }
-    }
-
-    /// The last line it takes of a file of `lines`.
-    pub fn last(&self, lines: usize) -> usize {
-        self.last_asked().unwrap_or(lines).min(lines)
-    }
-
-    /// The last line its range asks for; none to the end. An offset and a
-    /// limit past what a line number holds stop at the last one.
-    pub fn last_asked(&self) -> Option<usize> {
-        self.count
-            .map(|count| self.first.saturating_add(count).saturating_sub(1))
-    }
-
-    /// How many lines it takes of a file of `lines`.
-    pub fn taken(&self, lines: usize) -> usize {
-        (self.last(lines) + 1).saturating_sub(self.first)
-    }
-
-    /// Whether it names a range rather than reading the whole file.
-    pub fn is_ranged(&self) -> bool {
-        self.first > 1 || self.count.is_some()
-    }
-}
 
 /// The reads of a Read call, or of every plain command of a Bash call that
 /// prints a file or a range of it, resolved against the event's cwd.
@@ -105,15 +52,9 @@ pub fn only_file_reads(event: &Value) -> Option<Vec<FileRead>> {
         BASH_TOOL => {
             let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
             let segments = segments(event["tool_input"]["command"].as_str()?);
-            let found = segment_reads(&segments, home().as_deref(), cwd);
-            let reading = |at: usize| found.iter().any(|(read_at, _)| *read_at == at);
-            let only = segments
-                .iter()
-                .enumerate()
-                .all(|(at, segment)| reading(at) || shell::is_cd(segment));
-            only.then_some(())?;
+            let words_of = |text: &str, dir: &Path| words_of(text, &cwd.join(dir));
             resolved(
-                found.into_iter().flat_map(|(_, reads)| reads).collect(),
+                shell::only_reads(&segments, home().as_deref(), &words_of)?,
                 cwd,
             )
         }
@@ -133,13 +74,6 @@ fn resolved(reads: Vec<FileRead>, cwd: &Path) -> Vec<FileRead> {
         .collect()
 }
 
-/// The reads one simple command's words make, or `None` when the words are
-/// not that command.
-type Reader = fn(&[String]) -> Option<Vec<FileRead>>;
-
-/// Every command that prints what it reads. A new one is a reader here.
-const READERS: &[Reader] = &[cat, sed_range];
-
 /// The reads of every plain command of `command` that prints what it reads,
 /// each under the directories its earlier plain `cd`s moved to (`~` from
 /// `home`, the rest from `cwd`). The globs and braces of a `cat` with no
@@ -149,7 +83,8 @@ const READERS: &[Reader] = &[cat, sed_range];
 /// not judged, nor is anything after a `cd` it cannot follow; a pipe into
 /// it is nothing, since these read files.
 fn command_reads(command: &str, home: Option<&Path>, cwd: &Path) -> Vec<FileRead> {
-    segment_reads(&segments(command), home, cwd)
+    let words_of = |text: &str, dir: &Path| words_of(text, &cwd.join(dir));
+    shell::segment_reads(&segments(command), home, &words_of)
         .into_iter()
         .flat_map(|(_, reads)| reads)
         .collect()
@@ -161,62 +96,13 @@ fn segments(command: &str) -> Vec<shell::Segment> {
     shell::segments(&shell::without_error_redirections(command))
 }
 
-/// The reads of `command_reads`, by the place in `segments` of the command
-/// that makes them.
-fn segment_reads(
-    segments: &[shell::Segment],
-    home: Option<&Path>,
-    cwd: &Path,
-) -> Vec<(usize, Vec<FileRead>)> {
-    let mut reads = Vec::new();
-    for (at, dir) in shell::located(segments, home) {
-        let segment = &segments[at];
-        let piped_on = segments.get(at + 1).is_some_and(|next| next.piped);
-        let expands = segment.text.contains(EXPANDED) && shell::is_plain_with_globs(&segment.text);
-        let words = match (piped_on, expands, shell::is_plain(&segment.text)) {
-            (true, _, _) => continue,
-            (false, true, _) => match expanded(&shell::words(&segment.text), &cwd.join(&dir)) {
-                Some(words) => words,
-                None => continue,
-            },
-            (false, false, true) => shell::words(&segment.text),
-            (false, false, false) => continue,
-        };
-        if let Some(found) = READERS.iter().find_map(|reader| reader(&words)) {
-            let found = found.into_iter().map(|read| FileRead {
-                path: dir.join(read.path),
-                ..read
-            });
-            reads.push((at, found.collect()));
-        }
+/// The words a simple command run in `dir` is judged by: a `cat`'s globs
+/// and braces as the files they stand for there, a plain command's own.
+fn words_of(text: &str, dir: &Path) -> Option<Vec<String>> {
+    match text.contains(EXPANDED) && shell::is_plain_with_globs(text) {
+        true => expanded(&shell::words(text), dir),
+        false => shell::plain_words(text, dir),
     }
-    reads
-}
-
-/// `cat` and its files, each read whole: options that still print them
-/// whole (`-n`) before them, `--` to end the options; another option or
-/// `-` makes it another command.
-fn cat(words: &[String]) -> Option<Vec<FileRead>> {
-    let [cat, args @ ..] = words else {
-        return None;
-    };
-    if cat != CAT {
-        return None;
-    }
-    let flags = |word: &&String| {
-        let letters = word.strip_prefix('-').unwrap_or_default();
-        !letters.is_empty() && letters.chars().all(|flag| CAT_FLAGS.contains(flag))
-    };
-    let options = args.iter().take_while(flags).count();
-    let (ended, files) = match &args[options..] {
-        [end, files @ ..] if end == END_OF_OPTIONS => (true, files),
-        files => (false, files),
-    };
-    let plain = |file: &String| file != STDIN && (ended || !file.starts_with('-'));
-    files
-        .iter()
-        .all(plain)
-        .then(|| files.iter().map(FileRead::whole).collect())
 }
 
 /// The words of a `cat` run in `dir`, its globs and braces as the files
@@ -264,55 +150,6 @@ fn matching(pattern: &str, dir: &Path) -> Option<Vec<String>> {
         .into_iter()
         .map(|found| Some(folder.join(found).to_str()?.to_owned()))
         .collect()
-}
-
-/// `sed -n A,Bp file`: lines A to B of one file, to its end for `A,$p`,
-/// all of it for `p`; the script may follow `-e` or `-ne`.
-fn sed_range(words: &[String]) -> Option<Vec<FileRead>> {
-    let [sed, args @ ..] = words else {
-        return None;
-    };
-    if sed != SED {
-        return None;
-    }
-    let (mut quiet, mut script, mut files) = (false, None, Vec::new());
-    let mut args = args.iter();
-    while let Some(word) = args.next() {
-        match word.as_str() {
-            SED_QUIET => quiet = true,
-            SED_SCRIPT | SED_QUIET_SCRIPT if script.is_none() => {
-                quiet |= word == SED_QUIET_SCRIPT;
-                script = Some(args.next()?);
-            }
-            _ if word.starts_with('-') => return None,
-            _ if script.is_none() => script = Some(word),
-            _ => files.push(word),
-        }
-    }
-    let ([file], true) = (files.as_slice(), quiet) else {
-        return None;
-    };
-    let (first, count) = printed(script?.strip_suffix(SED_PRINT)?)?;
-    Some(vec![FileRead {
-        path: file.into(),
-        first,
-        count,
-    }])
-}
-
-/// The first line and how many a sed address prints: none for the whole
-/// file, `A,B` or `A,$` for a range.
-fn printed(address: &str) -> Option<(usize, Option<usize>)> {
-    if address.is_empty() {
-        return Some((1, None));
-    }
-    let (from, to) = address.split_once(',')?;
-    let first = from.parse::<usize>().ok().filter(|first| *first >= 1)?;
-    if to == SED_LAST {
-        return Some((first, None));
-    }
-    let last = to.parse::<usize>().ok().filter(|last| *last >= first)?;
-    Some((first, Some(last - first + 1)))
 }
 
 #[cfg(test)]
@@ -509,7 +346,6 @@ mod tests {
             "cat [ab].ts",
             "cat a.ts > b.ts",
             "cat < a.ts",
-            "head -40 a.ts",
             "echo \"x; cat a.ts\"",
             "echo 'x && cat a.ts'",
             "python3 - <<'EOF'\ncat a.ts\nEOF",

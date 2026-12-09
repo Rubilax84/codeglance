@@ -153,7 +153,8 @@ The codeglance part of the matcher is for the board: before a subagent's
 board call the hook tells the server which subagent makes it (see "A board
 for every agent"); without it the hook guards reads as before.
 `codeglance hook` refuses a Read, or a Bash call with a plain
-`cat FILE...` or `sed -n A,Bp FILE` anywhere in it (agents chain their reads:
+`cat FILE...`, `sed -n A,Bp FILE`, `head [-n N] FILE...` or `tail -n +K FILE...`
+anywhere in it (agents chain their reads:
 `cd src && cat a.ts b.ts; grep ...`, each judged under the `cd`s
 before it, `~` included), that takes most of a file over 150 lines that
 map_file outlines: the whole file, or a range of 80% of its lines or more.
@@ -170,7 +171,10 @@ context saw, or that it works on (below), does not count in those lines. A `cat`
 there, up to 256 of them. `cat` may number or show its lines (`-n`, `-b`,
 `-A` and the other options that still print every line), end its options
 with `--`, and `sed` take its script after `-e` or `-ne`, to the end
-(`'5,$p'`) or whole (`p`); errors sent away (`2>/dev/null`, `2>&1`) change
+(`'5,$p'`) or whole (`p`), `head` take its count as `-n N`, `-nN` or `-N` (ten
+lines without one) and `tail` read from a line on (`-n +K`); a `tail` that
+counts from the end takes lines the command does not show, and is not
+judged. Errors sent away (`2>/dev/null`, `2>&1`) change
 nothing. A `cat` or `sed` whose output a pipe filters, or with another
 redirect, another expansion or a glob in a folder's name, is not judged; quoted names are read as the shell reads them, and a heredoc's
 body is text, not commands.
@@ -223,8 +227,8 @@ makes every refused call again costs it a round trip each time and saves
 nothing. Below two, it is refused as before.
 
 It also refuses reading again what the same context already read. After
-a Read, or a Bash call that does nothing but plain `cat` and `sed -n A,Bp`
-reads (and `cd`s), shown whole, the `PostToolUse` hook keeps each file of a
+a Read, or a Bash call that does nothing but plain `cat`, `sed -n A,Bp`,
+`head` and `tail -n +K` reads (and `cd`s), shown whole, the `PostToolUse` hook keeps each file of a
 repository it read: the path, the lines, the file's size and modification
 time, never its text. A later read of lines wholly inside one kept read,
 of a file whose size and modification time are the same, is refused with
