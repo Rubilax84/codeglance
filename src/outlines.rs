@@ -5,7 +5,7 @@ use crate::cache::OutlineCache;
 use crate::hash::{blob_sha1, verified};
 use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT, shown_symbols};
 pub use crate::repo::MAX_PARSE_BYTES;
-use crate::repo::{Blob, Repo};
+use crate::repo::{Blob, Repo, read_unless_large};
 use anyhow::{Result, bail};
 use std::num::NonZeroUsize;
 use std::panic::resume_unwind;
@@ -53,7 +53,7 @@ impl Outlines {
         let (sha, bytes) = match repo.blob(path) {
             Some(Blob::Indexed(sha)) => (sha.clone(), None),
             Some(Blob::Changed) => {
-                let Some(bytes) = repo.read_unless_large(path)? else {
+                let Some(bytes) = read_unless_large(repo, path)? else {
                     return Ok(too_large());
                 };
                 (blob_sha1(&bytes), Some(bytes))
@@ -70,7 +70,7 @@ impl Outlines {
         let (bytes, checked) = match bytes {
             Some(bytes) => (bytes, true),
             None => {
-                let Some(bytes) = repo.read_unless_large(path)? else {
+                let Some(bytes) = read_unless_large(repo, path)? else {
                     return Ok(too_large());
                 };
                 let checked = verified(&sha, &bytes).is_some();

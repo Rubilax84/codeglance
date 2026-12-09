@@ -1,5 +1,6 @@
 //! The files git knows in one repository, and the only way to read them.
 
+mod contents;
 mod folder;
 pub(crate) mod git;
 mod guard;
@@ -10,26 +11,19 @@ mod real_dirs;
 mod source;
 mod toplevel;
 
+pub use contents::{MAX_PARSE_BYTES, read_unless_large};
 pub use folder::Folder;
 pub use guard::Target;
 pub use lone::LoneFile;
 pub use source::{NoRepository, ONE_REPOSITORY, RepoSource, Root, SingleRoot};
 
-use crate::hash::blob_sha1_file;
-use crate::regular_file::{Capped, read_capped};
-use crate::shown::{echoed, is_plain};
-use anyhow::{Context, Result, bail};
+use crate::shown::is_plain;
+use anyhow::Result;
 use real_dirs::RealDirs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::thread;
-
-/// The most bytes of a known file that are read: a larger one is told by
-/// its length, never opened. Parsing a generated bundle costs time and its
-/// outline helps nobody, and an untracked dump of gigabytes would be held
-/// whole in memory on every scan of the repository.
-pub const MAX_PARSE_BYTES: usize = 1024 * 1024;
 
 /// How the content of a known file is identified.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,61 +192,6 @@ impl Repo {
 
     pub fn blob(&self, path: &str) -> Option<&Blob> {
         self.files.get(path)
-    }
-
-    /// The blob id of a known file's content: the one git holds when it is
-    /// unchanged, otherwise hashed from what is on disk now, a chunk at a
-    /// time, whatever its length.
-    pub fn blob_id(&self, path: &str) -> Result<String> {
-        match self.blob(path) {
-            Some(Blob::Indexed(sha)) => Ok(sha.clone()),
-            Some(Blob::Changed) => {
-                blob_sha1_file(&self.real_file(path)?).with_context(|| format!("hashing `{path}`"))
-            }
-            None => bail!("`{}` is not a file git knows here", echoed(path)),
-        }
-    }
-
-    /// The bytes of a known file of at most `MAX_PARSE_BYTES`; a larger
-    /// one is refused without being opened.
-    pub fn read(&self, path: &str) -> Result<Vec<u8>> {
-        match self.read_capped(path)? {
-            Capped::Bytes(bytes) => Ok(bytes),
-            Capped::Larger(size) => bail!(
-                "`{}` is {size} bytes, past the {MAX_PARSE_BYTES} codeglance reads",
-                echoed(path)
-            ),
-        }
-    }
-
-    /// The bytes of a known file, or `None`, without opening it, when it is
-    /// past `MAX_PARSE_BYTES`: what an outline takes as too large.
-    pub fn read_unless_large(&self, path: &str) -> Result<Option<Vec<u8>>> {
-        Ok(match self.read_capped(path)? {
-            Capped::Bytes(bytes) => Some(bytes),
-            Capped::Larger(_) => None,
-        })
-    }
-
-    fn read_capped(&self, path: &str) -> Result<Capped> {
-        read_capped(&self.real_file(path)?, MAX_PARSE_BYTES as u64)
-            .with_context(|| format!("reading `{}`", echoed(path)))
-    }
-
-    /// Where a known file is on disk. Anything git does not list is
-    /// refused, so an ignored secret or a path outside the root is never
-    /// read.
-    fn real_file(&self, path: &str) -> Result<PathBuf> {
-        if !self.files.contains_key(path) {
-            bail!("`{}` is not a file git knows here", echoed(path));
-        }
-        if !RealDirs::new(&self.root).holds_file(path) {
-            bail!(
-                "`{}` is not a regular file inside the repository",
-                echoed(path)
-            );
-        }
-        Ok(self.root.join(path))
     }
 }
 

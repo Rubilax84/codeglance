@@ -7,6 +7,7 @@ mod support;
 use codeglance::index::Index;
 use codeglance::outline::{LARGE, Outliners};
 use codeglance::outlines::{MAX_PARSE_BYTES, Outlines};
+use codeglance::repo::read_unless_large;
 use codeglance::vectors::MemoryVectors;
 use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
@@ -58,12 +59,12 @@ fn a_known_file_past_the_cap_is_refused_unread_and_one_within_it_is_read() {
         error.contains("past the 1048576 codeglance reads"),
         "{error}"
     );
-    assert_eq!(scanned.read_unless_large("dump.sql").unwrap(), None);
+    assert_eq!(read_unless_large(&scanned, "dump.sql").unwrap(), None);
     assert_eq!(
-        scanned.read_unless_large("small.ts").unwrap().as_deref(),
+        read_unless_large(&scanned, "small.ts").unwrap().as_deref(),
         Some(&b"export const a = 1;\n"[..])
     );
-    let gone = scanned.read_unless_large("nowhere.ts").unwrap_err();
+    let gone = read_unless_large(&scanned, "nowhere.ts").unwrap_err();
     assert!(gone.to_string().contains("not a file git knows"), "{gone}");
 }
 

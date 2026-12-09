@@ -5,7 +5,7 @@ use crate::chunk::{self, CHUNKER_VERSION, Chunk};
 use crate::embed::Embedder;
 use crate::hash::{blob_sha1, verified};
 use crate::outlines::Outlines;
-use crate::repo::{Blob, Repo};
+use crate::repo::{Blob, Repo, read_unless_large};
 use crate::vectors::{FileVectors, VectorCache};
 use anyhow::{Context, Result};
 use std::sync::Arc;
@@ -90,7 +90,7 @@ pub(crate) fn chunks_of(
     repo: &Repo,
     path: &str,
 ) -> Result<(Option<String>, Vec<Chunk>)> {
-    let Some(bytes) = repo.read_unless_large(path)? else {
+    let Some(bytes) = read_unless_large(repo, path)? else {
         return Ok((None, Vec::new()));
     };
     let sha = match repo.blob(path) {
