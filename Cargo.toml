@@ -1,6 +1,6 @@
 [package]
 name = "codeglance"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.89"
 description = "An MCP server and CLI that shows an AI coding agent the shape of a repository - project maps, file outlines, definitions by name, semantic search, a review map - and a board the agents of one repository share"
