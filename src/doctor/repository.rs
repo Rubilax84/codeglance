@@ -146,7 +146,7 @@ mod tests {
         let check = RepositoryProbe::new(dir.path(), Some(gone), None).check();
         assert_eq!(check.state, State::Warn, "{check:?}");
         assert!(
-            check.detail.contains("could not be listed"),
+            check.detail.contains(": its files could not be listed: "),
             "{}",
             check.detail
         );
