@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The server's instructions carry a cheat sheet.** In Antigravity the
+  MCP tools load lazily and the client's own instructions say to search
+  with `rg`/`grep`, so an agent reached for the shell before it ever
+  looked a codeglance tool up. The instructions now end with one line a
+  tool, what each takes: `map_file {path}`, `find_symbol {name}`,
+  `read_symbol {name, or Class.method}` and, where search runs,
+  `search_code {query}`. codeglance writes no `GEMINI.md`, so the server's
+  instructions are the one place.
 - **`codeglance stats` counts shell reads as reads.** A `cat` of a file
   went under "Where the rest went" and a `sed -n A,Bp` was not a read at
   all, so most reads of an agent that reads through the shell were not in

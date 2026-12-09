@@ -121,6 +121,13 @@ comes in the prompt from the first turn, with no configuration. Other clients
 ignore the key. `review_diff` is the one left deferred: it is called once a
 review, not before every Read.
 
+The server's instructions end with a cheat sheet, one line a tool: what
+`map_file`, `find_symbol`, `read_symbol` and (where the repository can be
+searched) `search_code` take and answer. A client that loads MCP tools
+lazily, Antigravity among them, shows the agent only the instructions
+before the first call, and its own instructions send it to `rg`; the
+sheet is enough to call a tool by name without looking it up first.
+
 ### Antigravity
 
 In Antigravity (`agy`), the same `codeglance hook` command guards `view_file`,
