@@ -4,15 +4,13 @@
 use crate::cache::OutlineCache;
 use crate::hash::{blob_sha1, verified};
 use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT, shown_symbols};
-use crate::repo::{Blob, Repo};
+pub use crate::repo::MAX_PARSE_BYTES;
+use crate::repo::{Blob, Repo, read_unless_large};
 use anyhow::{Result, bail};
 use std::num::NonZeroUsize;
 use std::panic::resume_unwind;
 use std::thread;
 
-/// Source past this is shown by its length only: parsing a generated
-/// bundle costs time and its outline helps nobody.
-pub const MAX_PARSE_BYTES: usize = 1024 * 1024;
 /// How far into a file a NUL byte marks it as binary, as git looks.
 const BINARY_SNIFF_BYTES: usize = 8000;
 /// The most threads outlines are read on: past it the disk, not the
@@ -49,12 +47,15 @@ impl Outlines {
     }
 
     /// A clean file is looked up by the blob id git already has, without
-    /// being read; a changed one is read and hashed.
+    /// being read; a changed one is read and hashed. One past
+    /// `MAX_PARSE_BYTES` is too large, told by its length and never read.
     pub fn of(&self, repo: &Repo, path: &str) -> Result<Outline> {
         let (sha, bytes) = match repo.blob(path) {
             Some(Blob::Indexed(sha)) => (sha.clone(), None),
             Some(Blob::Changed) => {
-                let bytes = repo.read(path)?;
+                let Some(bytes) = read_unless_large(repo, path)? else {
+                    return Ok(too_large());
+                };
                 (blob_sha1(&bytes), Some(bytes))
             }
             None => bail!("`{path}` is not a file git knows here"),
@@ -69,7 +70,9 @@ impl Outlines {
         let (bytes, checked) = match bytes {
             Some(bytes) => (bytes, true),
             None => {
-                let bytes = repo.read(path)?;
+                let Some(bytes) = read_unless_large(repo, path)? else {
+                    return Ok(too_large());
+                };
                 let checked = verified(&sha, &bytes).is_some();
                 (bytes, checked)
             }
@@ -147,6 +150,16 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
     Outline {
         symbols: shown_symbols(outliner.outline(&source).unwrap_or_default()),
         ..only_lines(outliner.language())
+    }
+}
+
+/// The outline of a file past `MAX_PARSE_BYTES`, which was not read: its
+/// lines are not counted.
+fn too_large() -> Outline {
+    Outline {
+        parsed_as: LARGE.to_owned(),
+        lines: 0,
+        symbols: Vec::new(),
     }
 }
 

@@ -43,7 +43,9 @@ pub fn latest_transcripts(config: &Path, dir: &Path, limit: usize) -> Result<Vec
         }
     }
     bail!(
-        "no Claude Code sessions for {} or a folder above it under {}: pass --transcript",
+        "no Claude Code sessions for {} or a folder above it under {}: run it in a project's \
+         folder, or pass --repo <dir> for another, or --config-dir <dir> for every project of \
+         a configuration",
         dir.display(),
         projects.display()
     )
@@ -225,10 +227,15 @@ mod tests {
     }
 
     #[test]
-    fn with_no_sessions_anywhere_up_the_tree_it_asks_for_a_transcript() {
+    fn with_no_sessions_anywhere_up_the_tree_it_names_the_flags_stats_has() {
         let setup = Setup::new();
         let error = setup.latest(&setup.project, 10).unwrap_err().to_string();
-        assert!(error.contains("pass --transcript"), "{error}");
+        assert!(error.contains("pass --repo <dir>"), "{error}");
+        assert!(error.contains("--config-dir <dir>"), "{error}");
+        assert!(
+            !error.contains("--transcript"),
+            "stats has no such flag: {error}"
+        );
         assert!(
             error.contains(&setup.project.display().to_string()),
             "{error}"

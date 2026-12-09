@@ -7,6 +7,7 @@ use crate::chunk::Span;
 use crate::find::Definition;
 use crate::nx::Project;
 use crate::outline::{BINARY, LARGE, Outline, Symbol, SymbolKind};
+use crate::outlines::MAX_PARSE_BYTES;
 use crate::scope::Scope;
 use crate::search::Hit;
 use crate::shown::{echoed, shown};
@@ -84,7 +85,7 @@ pub fn file_outline(outline: &Outline) -> String {
     }
     let footer = match outline.parsed_as.as_str() {
         BINARY => "binary file".to_owned(),
-        LARGE => format!("{} lines (too large to outline)", outline.lines),
+        LARGE => format!("too large to outline: over {} MiB", MAX_PARSE_BYTES >> 20),
         _ => format!("{} lines", outline.lines),
     };
     let mut text = capped(None, lines, 0);
@@ -302,6 +303,7 @@ fn declared(line: Option<usize>) -> String {
 fn length(outline: &Outline) -> String {
     match outline.parsed_as.as_str() {
         BINARY => "binary".to_owned(),
+        LARGE => "large".to_owned(),
         _ => outline.lines.to_string(),
     }
 }

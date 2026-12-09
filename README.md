@@ -176,7 +176,10 @@ redirect, another expansion or a glob in a folder's name, is not judged; quoted 
 body is text, not commands.
 The reason the agent reads names each long file and the way in: map_file, or
 `codeglance file <path>` in Bash where the server is not connected, then a
-ranged Read. Everything else runs as asked: a range over less of the file, a
+ranged Read. A path inside a command the hook suggests, here, in a grep's
+`--in` and in a diff's file list, is written from the event's `cwd`, where
+the agent runs it (`src/long.ts` from `apps/web`); a cwd outside the
+repository gets the path from its top level. Everything else runs as asked: a range over less of the file, a
 short file, another language, a file over 1 MiB, outside git, ignored by it
 or a link out of the repository, any other tool, and input it cannot parse.
 The outline comes first, but the refused call made again right after runs (the
@@ -320,7 +323,8 @@ in full: a name defined nowhere
 it outlines, a path outside a repository, one git ignores or not there,
 or a file in a language it does not outline (Swift, Kotlin, Ruby; SQL for a
 function or a type) that holds the name - such files that never mention
-it do not count, up to 256 files and 16 MiB of them read. A grep for the bare
+it do not count, up to 256 files and 16 MiB of them read (one over 1 MiB
+is never read, and counts as holding the name). A grep for the bare
 name, every use, is never judged. Each judged grep scans each repository
 it names once, however many paths and names it has, and costs about one
 `find_symbol` a name and path, about half a second on 7,000 files;
@@ -1048,10 +1052,11 @@ invalidate.
 - Every call asks git again (`git ls-files -s`, `git status`), so an edit
   made a second ago is seen.
 - The cache is the user's, never the repository's: nothing is written
-  into the repository, and nothing it holds is read as the cache. A
-  `.agent-cache` folder older releases wrote there (or one a repository
-  commits, as a folder, symlink or submodule) is ignored and left in
-  place; delete it when you like. Each repository's folder is 0700 and
+  into the repository, and nothing it holds is read as the cache. The
+  `.agent-cache/codeglance` folder every release up to 0.3.11 wrote there
+  (or an `.agent-cache` a repository commits, as a folder, symlink or
+  submodule) is ignored and left in place; delete it by hand when you
+  like. Each repository's folder is 0700 and
   its entries 0600, with a `root` file naming the repository.
 - An entry is written only under the blob id of the bytes it was made
   from: an index that names a file by another blob's id (a crafted index,
@@ -1170,7 +1175,9 @@ so every path goes through one guard:
 - `stats --config-dir` takes a session by when its transcript was last
   written; a subagent's transcript is counted with its session, whenever
   it was written.
-- A source file over 1 MiB is shown by its line count only.
+- A file over 1 MiB is listed as `large` and never read: no outline, no
+  line count, no chunks for search; a changed one is still hashed for its
+  blob id, a chunk at a time.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined (fields are only counted); nor are Markdown's underlined
   (setext) headings or a numbered item that fits on one line, nor Rust's

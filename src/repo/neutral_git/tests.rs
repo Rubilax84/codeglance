@@ -267,3 +267,17 @@ fn a_configuration_git_cannot_read_refuses_the_command() {
         .to_string();
     assert_eq!(error, "running git (is it installed?)");
 }
+
+/// Whatever the caller's environment points git at, it is run on `dir`.
+#[test]
+fn no_inherited_variable_points_git_at_another_repository() {
+    let git = bare(OsStr::new("git"), Path::new("."));
+    let removed: Vec<&OsStr> = git
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| name)
+        .collect();
+    for name in REDIRECTING {
+        assert!(removed.contains(&OsStr::new(name)), "{name}");
+    }
+}

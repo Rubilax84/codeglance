@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- **git is run on the folder asked about, whatever the environment
+  says.** An exported `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+  `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`,
+  `GIT_COMMON_DIR` or `GIT_NAMESPACE` (a git hook codeglance runs under,
+  a shell that set one) pointed every git call at another tree:
+  `GIT_WORK_TREE=<other> codeglance map .` printed `dir .  0 files`. They
+  are removed for every git codeglance starts.
+- **`stats` names the flags it has.** With no sessions found, or no
+  configuration, it said to pass `--transcript`, which it does not take;
+  it now names `--repo` and `--config-dir`.
+- **A hook's advice runs from where the agent stands.** The command line
+  now takes paths from the current directory, but the guards still wrote
+  them from the repository's top level: a read refused in `apps/web` said
+  `codeglance file apps/web/src/long.ts`, which from there looks for
+  `apps/web/apps/web/src/long.ts`. Every path a guard prints inside a
+  command to run - the read guard's `codeglance file`, the grep guard's
+  `--in`, the diff guard's file list for `git diff -- <path>` - is now
+  written from the event's `cwd`, in one place for all three. The diff's
+  list asks git for paths from the top level (`--no-relative`), whatever
+  `diff.relative` says.
+- **A file over 1 MiB is never read.** Every file git lists, an untracked
+  one included, was read whole before its size was looked at: an
+  untracked 3 GB `dump.sql` made `codeglance map .`, and the hook before
+  every grep, hold 3 GB in memory. A file past 1 MiB is now told by its
+  length alone, listed as `large` and outlined as `too large to outline`,
+  without its lines counted; a changed one's blob id is hashed a chunk at
+  a time. A file in a language codeglance does not outline is read for
+  the grep guard only up to 1 MiB: past it, it may hold the name, and the
+  grep runs.
 - **The cache moved out of the repository.** Outlines, vectors, word
   counts and regions are kept in `~/.cache/codeglance/repos/<key>/`, one
   folder per repository (0700, entries 0600), keyed by a hash of its
@@ -9,8 +38,11 @@
   nothing it holds is read as the cache: a clone committing
   `.agent-cache` as a folder under any spelling, a symlink or a submodule
   filled the cache with outlines it chose, and a submodule there got past
-  every check. The `.agent-cache` folder older releases wrote is ignored
-  and left alone; delete it when you like. A repository's folder unused
+  every check. The `.agent-cache/codeglance` folder every release up to
+  0.3.11 wrote inside each repository is no longer used, read or removed:
+  delete it by hand when you like, and `.agent-cache` itself when no
+  other tool keeps anything there. A
+  repository's folder unused
   for 30 days is removed when the server starts. An outline read back is
   taken only when its symbols' lines lie inside the file and in order and
   its names hold no control character.

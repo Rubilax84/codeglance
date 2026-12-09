@@ -307,6 +307,19 @@ fn the_command_counts_the_project_it_runs_in() {
         String::from_utf8_lossy(&out.stdout)
     );
     assert!(!run(&["--sessions", "0"]).status.success());
+    let homeless = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .arg("stats")
+        .env_remove("HOME")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .current_dir(&config.project)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&homeless.stderr);
+    assert!(said.contains("or pass --config-dir <dir>"), "{said}");
+    assert!(
+        !said.contains("--transcript"),
+        "stats has no such flag: {said}"
+    );
 }
 
 /// `codeglance stats` with these arguments, `HOME` the config's.

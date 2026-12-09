@@ -22,6 +22,7 @@ mod board_memory;
 mod board_news;
 mod board_session;
 mod board_tool;
+mod command_paths;
 mod commit_guard;
 mod context_size;
 pub(crate) mod diff_guard;

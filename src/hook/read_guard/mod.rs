@@ -42,13 +42,14 @@ pub use together::TOGETHER_LINES;
 
 use super::BASH_TOOL;
 use super::board_memory::Memory;
+use super::command_paths::CommandPaths;
 use super::hatch::Hatch;
 use super::verdict::Verdict;
 use crate::outline::Outliners;
 use crate::outlines;
 use crate::render;
 use in_hand::InHand;
-use message::{cap_outline, folder_of, name_of};
+use message::{base_of, cap_outline, folder_of, name_of};
 use reads::file_reads;
 use serde_json::Value;
 use source::SourceRead;
@@ -154,10 +155,14 @@ impl ReadGuard {
             true => return None,
         };
         let names: Vec<String> = refused.iter().map(|read| name_of(read, folder())).collect();
+        let command = match base_of(refused[0], folder()) {
+            Some(base) => CommandPaths::of(event).named(base, &names[0]),
+            None => names[0].clone(),
+        };
         let bash = event["tool_name"].as_str() == Some(BASH_TOOL);
-        let mut reason = message::refusal(&refused, &names, together, bash);
+        let mut reason = message::refusal(&refused, &names, &command, together, bash);
         let outline = match (together, refused.as_slice()) {
-            (false, [one]) => self.outline_of(one, &names[0]),
+            (false, [one]) => self.outline_of(one, &command),
             _ => None,
         };
         let shown = |outline: &Option<String>| {
@@ -214,15 +219,15 @@ impl ReadGuard {
         .others(unseen)
     }
 
-    /// The file's outline as `codeglance file <name>` prints it, capped to
-    /// `OUTLINE_MAX_LINES` lines; `None` when the file has no symbols to show.
-    fn outline_of(&self, read: &SourceRead, name: &str) -> Option<String> {
+    /// The file's outline as `codeglance file <command>` prints it, capped
+    /// to `OUTLINE_MAX_LINES` lines; `None` when the file has no symbols to show.
+    fn outline_of(&self, read: &SourceRead, command: &str) -> Option<String> {
         let bytes = read.bytes()?;
         let outline = outlines::parse(&self.outliners, &read.relative, &bytes);
         if outline.symbols.is_empty() {
             return None;
         }
-        Some(cap_outline(&render::file_outline(&outline), name))
+        Some(cap_outline(&render::file_outline(&outline), command))
     }
 }
 

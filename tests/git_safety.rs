@@ -535,3 +535,38 @@ fn a_moved_submodule_is_not_diffed_with_its_external_diff() {
     hook_at_home(&event, home.path());
     assert!(!mark.exists());
 }
+
+/// A working tree, git directory or index exported by the caller (a git
+/// hook codeglance runs under) points git elsewhere: each is ignored, and
+/// the answer is about the repository the command stands in.
+#[test]
+fn an_exported_git_dir_work_tree_or_index_is_not_followed() {
+    let repo = TempRepo::new();
+    repo.write("src/a.ts", "export function inRepo() {}\n")
+        .commit();
+    let other = TempRepo::new();
+    other
+        .write("b.ts", "export function inOther() {}\n")
+        .commit();
+    let home = tempfile::tempdir().unwrap();
+    let other_git = other.root().join(".git");
+    let other_index = other_git.join("index");
+    for (name, value) in [
+        ("GIT_WORK_TREE", other.root()),
+        ("GIT_DIR", other_git.as_path()),
+        ("GIT_INDEX_FILE", other_index.as_path()),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(["map", "."])
+            .current_dir(repo.root())
+            .env("HOME", home.path())
+            .env(name, value)
+            .output()
+            .unwrap();
+        let map = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            map.contains("src/a.ts") && !map.contains("b.ts"),
+            "{name}: {map}"
+        );
+    }
+}
