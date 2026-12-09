@@ -51,6 +51,19 @@ const ENVIRONMENT: [(&str, &str); 3] = [
     ("GIT_NO_LAZY_FETCH", "1"),
     ("GIT_ALLOW_PROTOCOL", ""),
 ];
+/// What would point git at another repository, working tree, index or
+/// object store than the folder it is run in: set by a caller (a git hook
+/// codeglance runs under, a shell that exported one), it made every answer
+/// about another tree, or empty. Each is removed.
+const REDIRECTING: [&str; 7] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+];
 /// The keys of a filter driver that name a program.
 const FILTER_PROGRAMS: [&str; 3] = ["clean", "smudge", "process"];
 /// The section every filter driver's keys are in, as git prints it.
@@ -91,9 +104,13 @@ pub fn command(program: &OsStr, dir: &Path) -> Result<Command> {
     Ok(git)
 }
 
-/// Git in `dir` with the options no configuration is read for.
+/// Git in `dir`, and only there, with the options no configuration is
+/// read for.
 fn bare(program: &OsStr, dir: &Path) -> Command {
     let mut git = Command::new(program);
+    for name in REDIRECTING {
+        git.env_remove(name);
+    }
     git.arg("-C")
         .arg(dir)
         .args(NEUTRAL)
