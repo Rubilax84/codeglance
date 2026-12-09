@@ -12,7 +12,7 @@ mod repo_path;
 mod source;
 mod toplevel;
 
-pub use contents::{MAX_PARSE_BYTES, read_unless_large};
+pub use contents::{MAX_PARSE_BYTES, read_unless_large, unopenable};
 pub use folder::Folder;
 pub use guard::Target;
 pub use lone::LoneFile;

@@ -31,21 +31,6 @@ impl Repo {
         }
     }
 
-    /// The known files changed on disk that cannot be opened now: replaced
-    /// by a symlink or a FIFO, or not readable by this user. Git cannot hash
-    /// one either, and a diff of the working tree fails on it whole.
-    pub fn unopenable(&self) -> Vec<&str> {
-        self.files()
-            .filter(|(_, blob)| **blob == Blob::Changed)
-            .map(|(path, _)| path)
-            .filter(|path| {
-                real_file(self, path)
-                    .and_then(|file| Ok(regular_file::open_regular(&file, Links::Refuse)?))
-                    .is_err()
-            })
-            .collect()
-    }
-
     /// The bytes of a known file of at most `MAX_PARSE_BYTES`; a larger
     /// one is refused without being opened.
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {
@@ -67,6 +52,21 @@ pub fn read_unless_large(repo: &Repo, path: &str) -> Result<Option<Vec<u8>>> {
         Capped::Bytes(bytes) => Some(bytes),
         Capped::Larger(_) => None,
     })
+}
+
+/// The known files of `repo` changed on disk that cannot be opened now:
+/// replaced by a symlink or a FIFO, or not readable by this user. Git
+/// cannot hash one either, and a diff of the working tree fails on it whole.
+pub fn unopenable(repo: &Repo) -> Vec<&str> {
+    repo.files()
+        .filter(|(_, blob)| **blob == Blob::Changed)
+        .map(|(path, _)| path)
+        .filter(|path| {
+            real_file(repo, path)
+                .and_then(|file| Ok(regular_file::open_regular(&file, Links::Refuse)?))
+                .is_err()
+        })
+        .collect()
 }
 
 fn read_capped(repo: &Repo, path: &str) -> Result<Capped> {

@@ -44,8 +44,7 @@ const EXCLUDED: &str = ":(exclude,literal)";
 pub fn since(repo: &Repo, reference: &str) -> Result<Hunks> {
     let root = repo.root();
     let commit = resolve(root, reference)?;
-    let unopenable: Vec<String> = repo
-        .unopenable()
+    let unopenable: Vec<String> = crate::repo::unopenable(repo)
         .into_iter()
         .map(|path| format!("{EXCLUDED}{path}"))
         .collect();

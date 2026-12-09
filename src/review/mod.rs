@@ -39,7 +39,7 @@ use crate::search::is_test;
 use crate::unsearched::Unsearched;
 use anyhow::Result;
 use imports::Imports;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use uses::Found;
 
@@ -122,7 +122,7 @@ impl Review {
         let repo = self.source.scan()?;
         let hunks = diff::since(&repo, reference)?;
         let mut unsearched = Unsearched::default();
-        for path in repo.unopenable() {
+        for path in crate::repo::unopenable(&repo) {
             unsearched.note(path, UNREADABLE);
         }
         let changed = changed::definitions(&repo, &self.outlines, &hunks)?;
@@ -151,16 +151,21 @@ impl Review {
 }
 
 /// For each of `changed`, the word its module is imported by when it is
-/// the module's default export: its file read once for each.
+/// the module's default export: each file read once.
 fn default_exports<'d>(repo: &Repo, changed: &'d [Definition]) -> Vec<Option<&'d str>> {
+    let mut texts: HashMap<&str, Option<String>> = HashMap::new();
     changed
         .iter()
         .map(|definition| {
-            let top = definition.parent.is_none();
-            let text = top.then(|| repo.read(&definition.path).ok()).flatten()?;
-            let text = String::from_utf8_lossy(&text);
-            default_import::is_default_export(&text, &definition.name)
-                .then(|| default_import::module_word(&definition.path))
+            if definition.parent.is_some() {
+                return None;
+            }
+            let text = texts.entry(&definition.path).or_insert_with(|| {
+                let bytes = repo.read(&definition.path).ok()?;
+                Some(String::from_utf8_lossy(&bytes).into_owned())
+            });
+            let exported = default_import::is_default_export(text.as_deref()?, &definition.name);
+            exported.then(|| default_import::module_word(&definition.path))
         })
         .collect()
 }
