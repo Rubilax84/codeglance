@@ -20,6 +20,10 @@
   byte that is no UTF-8 no longer runs. When the configuration cannot be
   listed (a failure, or past 4 s), git is not run at all instead of run
   without the list.
+- **Go, Python, Java and C# tests are told from code.** `*_test.go`,
+  `test_*.py`, `*_test.py`, `*Test(s).java` and `*Test(s).cs` rank below
+  the code they exercise and are left out of `similar` and of the files
+  `review` maps, like `*.spec.ts` already were.
 - **A method called `method` keeps its name.** Only a constructor named
   after its kind is shown once (`constructor L2-2`); any other member
   whose name is its kind is shown with both.

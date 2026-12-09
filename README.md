@@ -615,8 +615,9 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   question's words: identifiers split at case, `_`, `-` and digits,
   common English words dropped, plurals folded). The score shown is
   `cosine z + chunk BM25 / best + 2 x file BM25 / best`, less 1 for tests,
-  specs, stories, fixtures and mocks, so they come after the code they
-  exercise, and less 2 for a chunk of three lines or fewer (a constant, a
+  specs, stories, fixtures and mocks (`*.spec.*`, `*_test.go`,
+  `test_*.py`, `*_test.py`, `*Test.java`, `*Tests.cs`, a `tests/` folder
+  and the like), so they come after the code they exercise, and less 2 for a chunk of three lines or fewer (a constant, a
   type, a one-line constructor: mostly names, close to many questions and
   the answer to few). On 36 plain-language questions about a TypeScript
   monorepo this put the right symbol first 53% of the time (cosine alone:
