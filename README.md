@@ -1157,6 +1157,11 @@ invalidate.
   a control character in it.
 - An outline outlives a release: it is made again only when the outliners
   read the same source differently.
+- The vectors of semantic search are kept in the main checkout's folder
+  for the main checkout and every git worktree of it (the folder of the
+  git directory they share, a bare repository's own for its worktrees),
+  so a worktree embeds only the files whose content the others never had.
+  The other caches stay per worktree: they cost no model to make.
 
 There are no background threads, no file watcher and no network calls.
 

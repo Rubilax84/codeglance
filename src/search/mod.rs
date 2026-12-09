@@ -66,11 +66,13 @@ impl Search {
         }
     }
 
-    /// Search over `root` with every cache on disk, the terms also in memory.
+    /// Search over `root` with every cache on disk, the terms also in memory
+    /// and the vectors in the folder its worktrees share.
     pub fn standard(root: &Root, embedder: Arc<dyn Embedder>) -> Search {
         let cache = root.cache();
         let outlines = || Outlines::new(Box::new(FileCache::new(&cache)), Outliners::code());
-        let index = Index::new(outlines(), Arc::new(DiskVectors::new(&cache)), embedder);
+        let vectors = DiskVectors::new(&root.shared_cache());
+        let index = Index::new(outlines(), Arc::new(vectors), embedder);
         let terms = MemoTerms::new(DiskTerms::new(&cache));
         let lexicon = Lexicon::new(outlines(), Arc::new(terms));
         Search::new(root.source(), index, lexicon, INLINE_BUDGET)

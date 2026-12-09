@@ -138,3 +138,53 @@ fn search_code_in_a_worktree_searches_its_own_files() {
         assert!(!at_x.contains(absent), "{absent}: {at_x}");
     }
 }
+
+#[test]
+fn a_worktree_embeds_only_the_files_the_main_checkout_did_not() {
+    let (main, x, y) = checkouts();
+    let _gone = [main.root(), &x, &y].map(CacheGone::of);
+    let index = |dir: &Path| {
+        let embedder = FakeEmbedder::new("fake-shared");
+        let search = Search::standard(&Root::find(dir).unwrap(), embedder.clone());
+        let report = search.index(None, &mut |_, _| {}).unwrap();
+        (report, embedder)
+    };
+    let (at_main, _) = index(main.root());
+    assert_eq!((at_main.files, at_main.embedded), (2, 2), "{at_main:?}");
+    // y holds main's two files unchanged and one of its own.
+    let (at_y, embedder) = index(&y);
+    assert_eq!((at_y.files, at_y.embedded), (3, 1), "{at_y:?}");
+    assert!(embedder.texts() > 0);
+    // x deleted gone.ts, added x.ts and edited shared.ts: both are new
+    // content, and nothing of y's is.
+    let (at_x, _) = index(&x);
+    assert_eq!((at_x.files, at_x.embedded), (2, 2), "{at_x:?}");
+    let (again, embedder) = index(&y);
+    assert_eq!((again.embedded, embedder.texts()), (0, 0), "{again:?}");
+}
+
+#[test]
+fn the_shared_cache_is_the_main_checkout_s_the_bare_repository_s_or_its_own() {
+    use codeglance::cache_dir::CacheDir;
+    use codeglance::repo::shared_cache;
+    let folder = |cache: CacheDir| cache.path().unwrap().to_path_buf();
+    let (main, x, _y) = checkouts();
+    let own = folder(CacheDir::of(main.root()));
+    assert_eq!(folder(shared_cache(main.root())), own, "the main checkout");
+    assert_eq!(folder(shared_cache(&x)), own, "a worktree of it");
+    let outside = tempfile::tempdir().unwrap();
+    assert_eq!(
+        folder(shared_cache(outside.path())),
+        folder(CacheDir::of(outside.path())),
+        "git cannot say: its own"
+    );
+    let bare = outside.path().join("bare.git");
+    git_in(main.root(), &["clone", "-q", "--bare", ".", bare.to_str().unwrap()]);
+    let tree = outside.path().join("tree");
+    git_in(&bare, &["worktree", "add", "-q", tree.to_str().unwrap(), "-b", "t"]);
+    assert_eq!(
+        folder(shared_cache(&tree)),
+        folder(CacheDir::of(&bare)),
+        "a bare repository's worktree"
+    );
+}

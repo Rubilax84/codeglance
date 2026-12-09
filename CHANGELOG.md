@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Worktrees of one repository share their vectors.** Every cache was
+  kept per checkout path, so a new worktree embedded again every file the
+  main checkout had embedded already, though vectors are keyed by the
+  blob id of the content. Semantic search and `similar` now keep them in
+  the main checkout's folder, found from the git directory the worktrees
+  share (`git rev-parse --git-common-dir`, once per server or command): a
+  repository without worktrees keeps them where it always did.
+  `tests/worktrees.rs` indexes the main checkout, then a worktree that
+  holds two of its files unchanged and one of its own, which embeds one.
+
 - **Line numbers right after an edit are pinned by a test.** An agent
   reported stale lines after an edit. `tests/fresh_lines.rs` edits a file
   and calls find_symbol and map_file at once: lines added, an edit that

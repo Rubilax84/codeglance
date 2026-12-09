@@ -66,6 +66,7 @@ pub fn run(cli: Cli) -> Result<()> {
             let cache = root.cache();
             FileCache::new(&cache).prune(PRUNE_AGE);
             DiskVectors::new(&cache).prune(PRUNE_AGE);
+            DiskVectors::new(&root.shared_cache()).prune(PRUNE_AGE);
             DiskTerms::new(&cache).prune(PRUNE_AGE);
             DiskRegions::new(&cache).prune(PRUNE_AGE);
             if let Some(caches) = caches_dir() {
