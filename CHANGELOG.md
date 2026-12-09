@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`map_file` and `codeglance file` say what a type holds.** A SOLID
+  check reads a type whole, and the outline gave it the lines but not the
+  size. The line of a class, a struct or an `impl` now ends with its
+  counts: `class X L362-3510  48 fields, 95 methods, 14 injects`. A Rust
+  struct counts the methods of every `impl` of it in the file, trait impls
+  included; injects are a class's injected dependencies (constructor
+  parameters typed with a class, `inject()` fields). Counted from the
+  symbols already parsed, in two passes over each list of siblings. The
+  counting helpers the review used (`own_type`, the method kinds) moved to
+  `outline::members`, shared by both.
 - **Every refusal names the call to make, its arguments filled in.** The
   read guard said "map_file from the codeglance MCP server" and left the
   agent to fill in the call, the grep guard "read_symbol" with only the

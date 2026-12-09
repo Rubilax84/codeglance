@@ -92,7 +92,7 @@ fn the_server_does_not_speak_mcp_or_a_failing_tool_kills_it() {
         ),
         (
             false,
-            "export @Injectable class OrdersService L1-4  (declared at L2)\n  method load L3-3\n4 lines".into()
+            "export @Injectable class OrdersService L1-4  (declared at L2)  0 fields, 1 method\n  method load L3-3\n4 lines".into()
         )
     );
     assert_eq!(

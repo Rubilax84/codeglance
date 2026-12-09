@@ -79,7 +79,7 @@ fn a_map_row_shows_private_symbols_or_drops_the_decorator_and_line_count() {
     );
     assert_eq!(
         tools.map_file("libs/orders/src/page.ts").unwrap(),
-        "export @Component class OrdersPage L1-4  (declared at L2)\n  method open L3-3\nfunction local L5-5\n5 lines"
+        "export @Component class OrdersPage L1-4  (declared at L2)  0 fields, 1 method\n  method open L3-3\nfunction local L5-5\n5 lines"
     );
     assert_eq!(
         tools.map_file("libs/orders/src/styles.css").unwrap(),

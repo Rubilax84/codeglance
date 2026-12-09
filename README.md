@@ -13,7 +13,7 @@ outline it reads the 40 lines it needs:
 
 ```
 map_file libs/orders/src/orders.service.ts
-export @Injectable class OrdersService L8-212
+export @Injectable class OrdersService L8-212  2 fields, 3 methods, 2 injects
   constructor L12-16
   method load L18-55
   method save L57-98
@@ -495,7 +495,15 @@ src/lib/orders.service.ts  212  @Injectable class OrdersService L8-212
 top-level const of one file, with methods, the constructor, getters and
 setters under their class. A range starts at the decorators; when the name
 is further down, its line follows: `@Module class AppModule L12-60  (declared
-at L58)`.
+at L58)`. A class, a struct or an `impl` says what it holds after its
+range, counted from the outline already parsed: `class X L362-3510  48
+fields, 95 methods, 14 injects`. A struct counts the methods of every
+`impl` of it in the file (its own and a trait's, under the same parent);
+the `impl` line counts its own. Injects are a class's injected dependencies,
+a constructor parameter typed with a class or a field set by `inject()`,
+apart from its fields; none is said when there are none, and a type that
+holds nothing (`struct Marker;`) says nothing. `codeglance file` prints the
+same.
 
 ```
 export interface Order L1-12

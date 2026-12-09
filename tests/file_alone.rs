@@ -51,3 +51,44 @@ fn outside_every_repository_a_long_line_of_the_outline_is_cut() {
     let first = printed.lines().next().unwrap();
     assert!(first.ends_with(" … 14 more"), "{first}");
 }
+
+#[test]
+fn a_type_s_line_counts_its_fields_methods_and_injects_across_its_impls() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let dir = nowhere.path().canonicalize().unwrap();
+    std::fs::write(
+        dir.join("cart.rs"),
+        "pub struct Cart {\n    items: Vec<u8>,\n    total: u64,\n}\n\
+         impl Cart {\n    fn add(&self) {}\n    fn clear(&self) {}\n}\n\
+         impl Display for Cart {\n    fn fmt(&self) {}\n}\n\
+         struct Marker;\n\
+         impl Send for Marker {}\n\
+         mod inner {\n    struct Box {\n        a: u8,\n    }\n    impl Box {\n        fn new() {}\n    }\n}\n",
+    )
+    .unwrap();
+    let ran = codeglance(&dir, &["file", "cart.rs"]);
+    let text = String::from_utf8_lossy(&ran.stdout);
+    for line in [
+        "export struct Cart L1-4  2 fields, 3 methods\n",
+        "impl Cart L5-8  2 methods\n",
+        "impl Display for Cart L9-11  1 method\n",
+        "struct Marker L12-12\n",
+        "impl Send for Marker L13-13\n",
+        "  struct Box L15-17  1 field, 1 method\n",
+        "  impl Box L18-20  1 method\n",
+    ] {
+        assert!(text.contains(line), "{line:?} in:\n{text}");
+    }
+    std::fs::write(
+        dir.join("page.ts"),
+        "export class OrdersPage {\n  private http = inject(HttpClient);\n  count = 0;\n\
+         constructor(private readonly api: ApiService) {}\n  load() {}\n}\n",
+    )
+    .unwrap();
+    let ran = codeglance(&dir, &["file", "page.ts"]);
+    let text = String::from_utf8_lossy(&ran.stdout);
+    assert!(
+        text.starts_with("export class OrdersPage L1-6  1 field, 2 methods, 2 injects\n"),
+        "{text}"
+    );
+}
