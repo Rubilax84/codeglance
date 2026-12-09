@@ -1053,8 +1053,16 @@ has the folder's board, not each repository's.
 current directory looked code up, their subagents included: codeglance
 (by tool, MCP or command), grep (the tool, or `grep`/`rg`/`ag` starting a
 command in Bash that nothing pipes into), a language server, and files
-read whole or by a line range (a picture or a PDF the Read tool shows is
-looked at, not looked up, and is not counted). It is how to see whether the agents reach
+read whole or by a line range: by the Read tool, or by a shell command
+that does nothing but print files (`cat a.rs` whole, `sed -n 1,40p a.rs`,
+`head` and `tail -n +K` by range, as the read guard finds them), both in
+the same `read` counts and per-extension breakdown. A `cat` piped into
+something else, or chained with another command, stays under its program
+in "Where the rest went". A picture or a PDF the Read tool shows is
+looked at, not looked up, and is not counted. Calls of `codeglance
+recall` made while developing it, handed a `--transcript` or run inside
+codeglance's own source tree (a `Cargo.toml` naming the `codeglance`
+package), are left out. It is how to see whether the agents reach
 for the map at all, before and after a change to their instructions.
 
 ```

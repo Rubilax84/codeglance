@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`codeglance stats` counts shell reads as reads.** A `cat` of a file
+  went under "Where the rest went" and a `sed -n A,Bp` was not a read at
+  all, so most reads of an agent that reads through the shell were not in
+  the `read` line. A shell command that does nothing but print files now
+  counts as a read whole (`cat`, `sed -n p`) or by range (`sed -n A,Bp`,
+  `head`, `tail -n +K`), in the same counts, answer bytes and extension
+  breakdown as the Read tool, found by the same parser the read guard
+  uses. Calls of `codeglance recall` handed a `--transcript` or run inside
+  codeglance's own tree are left out of the tally: they were the command's
+  own development.
 - **`head` and `tail` are reads too.** The read guard judged `cat` and
   `sed -n A,Bp` in a shell command, and `head -n 1000 big.ts` or `tail -n
   +1 big.ts` printed a long source file whole past it. `head FILE...`

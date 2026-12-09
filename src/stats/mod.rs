@@ -3,11 +3,14 @@
 //! to a language server, and how files were read, whole or by range; and
 //! how much text each kind of call answered with, the part of the context
 //! it took.
+//! A shell command that only prints files is a read like the Read tool's.
+//! Calls of `codeglance recall` made while developing it are left out.
 //! Measured on the work that was done, not on a test run, so a rule added
 //! to CLAUDE.md can be judged by the sessions after it. Only the counts
 //! are printed, never what a session said.
 
 mod call;
+mod development;
 mod episodes;
 mod grep_target;
 mod json;
@@ -15,7 +18,7 @@ mod other;
 mod reads;
 mod render;
 
-pub use call::{Call, classify};
+pub use call::{Call, classify, read_file};
 pub use episodes::{Episode, EpisodeSummary, Episodes};
 pub use other::{Breakdown, Bucket, Turns, read_group};
 
@@ -164,6 +167,7 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
     let mut asked: HashMap<String, Asked> = HashMap::new();
     let mut tracker = episodes::Tracker::new(is_subagent);
     let mut turns: usize = 0;
+    let mut development = development::Development::default();
     for line in BufReader::new(file).lines().map_while(Result::ok) {
         if !line.contains(TOOL_USE_MARK)
             && !line.contains(RESULT_MARK)
@@ -195,12 +199,19 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
             .filter(|block| block["type"] == "tool_use")
             .collect();
         let mut classified: Vec<(&Value, Call)> = Vec::with_capacity(calls.len());
+        let cwd = event["cwd"].as_str().unwrap_or_default();
         for block in &calls {
             let call = classify(block["name"].as_str().unwrap_or_default(), &block["input"]);
+            if development.is_development(&call, &block["input"], cwd) {
+                continue;
+            }
             let detail = match &call {
                 Call::Other(key) => Detail::Other(key.clone()),
                 Call::ReadWhole | Call::ReadRange => {
-                    let ext = read_group(&block["input"]);
+                    let ext = read_group(&read_file(
+                        block["name"].as_str().unwrap_or_default(),
+                        &block["input"],
+                    ));
                     counts.breakdown.add_read_call(ext);
                     Detail::ReadExt(ext)
                 }

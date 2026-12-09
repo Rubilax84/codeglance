@@ -911,3 +911,67 @@ fn episodes_split_by_model_and_subagent_and_compute_odd_and_even_medians() {
         ]
     );
 }
+
+#[test]
+fn a_shell_read_counts_as_a_read_and_a_recall_under_development_not_at_all() {
+    let config = Config::new();
+    let own = tempfile::tempdir().unwrap();
+    fs::write(
+        own.path().join("Cargo.toml"),
+        "[package]\nname = \"codeglance\"\n",
+    )
+    .unwrap();
+    let at = "2026-12-05T10:00:00Z";
+    let in_own_tree = |line: String| {
+        let mut event: Value = serde_json::from_str(&line).unwrap();
+        event["cwd"] = json!(own.path());
+        event.to_string()
+    };
+    let main = config.write(
+        "ffff2222.jsonl",
+        &[
+            calls(
+                at,
+                &[
+                    ("Bash", json!({"command": "cat src/a.rs"})),
+                    ("Bash", json!({"command": "sed -n 1,9p src/b.ts"})),
+                    ("Bash", json!({"command": "cat notes.md 2>/dev/null"})),
+                    ("Bash", json!({"command": "cat src/a.rs | grep fn"})),
+                    (
+                        "Bash",
+                        json!({"command": "codeglance recall --transcript t.jsonl x"}),
+                    ),
+                    ("Bash", json!({"command": "codeglance recall orders"})),
+                ],
+            ),
+            answers(&[
+                (&format!("{at}-0"), json!("a".repeat(40))),
+                (&format!("{at}-1"), json!("b".repeat(20))),
+                (&format!("{at}-2"), json!("m".repeat(10))),
+                (&format!("{at}-3"), json!("c".repeat(5))),
+                (&format!("{at}-4"), json!("r".repeat(1000))),
+                (&format!("{at}-5"), json!("s".repeat(7))),
+            ]),
+            in_own_tree(calls(
+                "2026-12-05T10:01:00Z",
+                &[("Bash", json!({"command": "codeglance recall orders"}))],
+            )),
+        ],
+    );
+    let parsed: Value = serde_json::from_str(&report_json(&[main])).unwrap();
+    assert_eq!(parsed["whole_file_reads"], 2, "{parsed}");
+    assert_eq!(parsed["ranged_reads"], 1, "{parsed}");
+    assert_eq!(
+        parsed["read_by_ext"],
+        json!({
+            "code": {"calls": 2, "bytes": 60},
+            "md": {"calls": 1, "bytes": 10},
+        })
+    );
+    assert_eq!(
+        parsed["other_by_key"],
+        json!({"cat": {"calls": 1, "bytes": 5}})
+    );
+    assert_eq!(parsed["codeglance_by_tool"], json!({"cli recall": 1}));
+    assert_eq!(parsed["output_bytes"]["codeglance"], 7);
+}
