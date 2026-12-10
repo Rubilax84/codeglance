@@ -42,27 +42,6 @@ pub fn file_reads(event: &Value) -> Vec<FileRead> {
     }
 }
 
-/// The reads of a call that does nothing but read: a Read call, or a Bash
-/// call whose every simple command is a `cd` or a read `file_reads` finds.
-/// `None` for any other call, whose other commands may change what it
-/// reads, and for one that reads nothing.
-pub fn only_file_reads(event: &Value) -> Option<Vec<FileRead>> {
-    let reads = match event["tool_name"].as_str()? {
-        READ_TOOL => file_reads(event),
-        BASH_TOOL => {
-            let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
-            let segments = segments(event["tool_input"]["command"].as_str()?);
-            let words_of = |text: &str, dir: &Path| words_of(text, &cwd.join(dir));
-            resolved(
-                shell::only_reads(&segments, home().as_deref(), &words_of)?,
-                cwd,
-            )
-        }
-        _ => return None,
-    };
-    (!reads.is_empty()).then_some(reads)
-}
-
 /// `reads` from the directory the command started in.
 fn resolved(reads: Vec<FileRead>, cwd: &Path) -> Vec<FileRead> {
     reads
@@ -256,20 +235,6 @@ mod tests {
             assert_eq!(reads(command), [whole("a.ts")], "{command}");
         }
         assert_eq!(reads("cat -- -a.ts"), [whole("-a.ts")]);
-    }
-
-    #[test]
-    fn a_call_that_only_reads_may_send_its_errors_away() {
-        let only = |command: &str| {
-            let event = serde_json::json!({"tool_name": BASH_TOOL, "cwd": "/r",
-                "tool_input": {"command": command}});
-            only_file_reads(&event)
-        };
-        let a = || Some(vec![FileRead::whole("/r/a.ts")]);
-        assert_eq!(only("cat a.ts 2>/dev/null"), a());
-        assert_eq!(only("cd /r && cat -n a.ts 2>&1"), a());
-        assert_eq!(only("cat a.ts > b.ts"), None);
-        assert_eq!(only("cat a.ts; rm b.ts"), None);
     }
 
     #[test]

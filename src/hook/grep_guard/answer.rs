@@ -1,8 +1,6 @@
 //! The answer to one search of a refused grep: where the names it looks
-//! for are defined, as find_symbol lists them - or, when the grep asks for
-//! the lines around each match (`-A`, `-B`, `-C`), their source, as
-//! `codeglance read <name> --in <path>` prints it: the grep wants the
-//! body, and an answer with only the place would be followed by a read.
+//! for are defined, as find_symbol lists them. Only a grep that is the
+//! whole command and asks for no lines around its matches gets here.
 
 use super::command::Search;
 use super::files::Files;
@@ -69,16 +67,6 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
             }
             longer |= place.longer_names;
             folders |= !place.file;
-            let lines = match search.context {
-                // The body read of the name would leave out the longer
-                // names the grep also shows.
-                true if place.longer_names => return None,
-                true => scanned
-                    .tools
-                    .read_symbol_in(&scanned.repo, &wanted.name, place.target.as_deref())
-                    .ok()?,
-                false => lines,
-            };
             let target = place.target.filter(|target| !places.contains(target));
             places.extend(target);
             found.push(match scanned.root.dir() == here {
@@ -111,33 +99,11 @@ pub fn answer(search: &Search, cwd: &Path) -> Option<String> {
         true => format!("{found}\n{UNSEARCHED}"),
         false => found,
     };
-    if search.context {
-        let rest = match search.alone {
-            true => String::new(),
-            false => " Run the rest of the command again without this grep.".to_owned(),
-        };
-        return Some(format!(
-            "codeglance knows where {names} {is} defined{under}, and this grep asks for the \
-             lines around {it}: the source, as {reads} prints it:\n\
-             {found}\n\
-             That is what the grep was after.{rest} For every place {it} {is} used, grep the \
-             name alone."
-        ));
-    }
-    let next = match search.alone {
-        true => format!(
-            "Read those lines, or the source in one call: {calls} from the codeglance MCP \
-             server, or {reads} in Bash."
-        ),
-        false => format!(
-            "Run the command again with {reads} in place of this grep: \
-             it prints the source, and the rest of the command runs as you wrote it."
-        ),
-    };
     Some(format!(
         "codeglance knows where {names} {is} defined{under}, which this grep looks for:\n\
          {found}\n\
-         {next} For every place {it} {is} used, grep the name alone."
+         Read those lines, or the source in one call: {calls} from the codeglance MCP server, \
+         or {reads} in Bash. For every place {it} {is} used, grep the name alone."
     ))
 }
 

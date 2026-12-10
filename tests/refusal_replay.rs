@@ -96,17 +96,16 @@ impl Session {
     }
 
     fn claimed(&self, relative: &str) {
+        self.claimed_as("claude 1", relative, Some(SESSION));
+    }
+
+    /// `relative` claimed by `who` on the repository's board, for
+    /// `session` or for none.
+    fn claimed_as(&self, who: &str, relative: &str, session: Option<&str>) {
         let now = codeglance::board::now();
-        let claim = Entry::claim(
-            "claude 1",
-            vec![relative.into()],
-            "",
-            now,
-            now + 600_000_000,
-            None,
-        )
-        .unwrap()
-        .with_session(Some(SESSION));
+        let claim = Entry::claim(who, vec![relative.into()], "", now, now + 600_000_000, None)
+            .unwrap()
+            .with_session(session);
         Board::new(&self.home.path().join(BOARDS_DIR), self.repo.root())
             .append(&claim, self.repo.root())
             .unwrap();
@@ -190,20 +189,12 @@ fn a_session_that_ignores_refusals_pays_for_two_and_then_reads_with_the_outline(
     assert_eq!(notes, 6 - IGNORED_AFTER);
 }
 
+/// The lines around a match are what a read of the definition prints: the
+/// grep runs, and costs no round trip.
 #[test]
-fn a_grep_for_the_lines_around_a_definition_is_answered_with_its_body() {
+fn a_grep_for_the_lines_around_a_definition_runs() {
     let session = Session::new();
     let mut cost = Cost::default();
-    // The agent wanted the body: a refusal without it is a read to follow.
-    let has_body = |reason: &str| {
-        let alone = "That is what the grep was after. For every place it is used, grep the name \
-                     alone.";
-        assert!(
-            reason.contains(alone) && !reason.contains("Run the rest"),
-            "{reason}"
-        );
-        reason.contains("return 41 + 1;")
-    };
     for command in [
         "grep -n -A 8 'class Cart' src",
         "rg -C 3 'class Cart' src/cart.ts | head -20",
@@ -211,18 +202,12 @@ fn a_grep_for_the_lines_around_a_definition_is_answered_with_its_body() {
     ] {
         session.call(
             &session.event("Bash", json!({"command": command})),
-            has_body,
+            never,
             &mut cost,
         );
     }
     eprintln!("3 greps for a body: {cost:?}");
-    assert_eq!(
-        cost,
-        Cost {
-            refused: 3,
-            made_again: 0
-        }
-    );
+    assert_eq!(cost, Cost::default());
     let mut located = Cost::default();
     session.call(
         &session.event("Bash", json!({"command": "grep -rn 'class Cart' src"})),
@@ -251,13 +236,14 @@ fn a_note_never_hides_another_guard_s_refusal() {
         cost.made_again, IGNORED_AFTER,
         "the session ignores refusals"
     );
+    // A long file read whole now runs with its outline as a note; the
+    // commit in the same line takes a change another agent claimed.
+    session.claimed_as("codex", "src/cart.ts", None);
+    session.repo.write("src/cart.ts", "export class Cart {}\n");
+    session.repo.git(&["add", "src/cart.ts"]);
     let file = session.file("c.ts");
-    let cat = json!({"command": format!("cat {}", file.display())});
-    let mut shown = session.event("Bash", cat.clone());
-    shown["hook_event_name"] = json!("PostToolUse");
-    shown["tool_response"] = json!({"stdout": source(LONG_FILE_LINES * 2), "stderr": ""});
-    hook_at_home(&shown, session.home.path());
-    let out = hook_at_home(&session.event("Bash", cat), session.home.path());
-    let reason = deny_reason(&out).expect("the reread guard still refuses");
-    assert!(reason.starts_with("Already read"), "{reason}");
+    let line = json!({"command": format!("cat {} && git commit -m x", file.display())});
+    let out = hook_at_home(&session.event("Bash", line), session.home.path());
+    let reason = deny_reason(&out).expect("the commit guard still refuses");
+    assert!(reason.contains("codex claimed src/cart.ts"), "{reason}");
 }

@@ -68,31 +68,6 @@ fn large_diffs_refused_in_one_batch_each_run_when_the_batch_is_made_again() {
     assert_eq!(batch(&diffs, home.path()), ["", ""], "made again, both run");
 }
 
-#[test]
-fn rereads_refused_in_one_batch_each_run_when_the_batch_is_made_again() {
-    let home = tempfile::tempdir().unwrap();
-    let repo = tempfile::tempdir().unwrap();
-    std::fs::create_dir(repo.path().join(".git")).unwrap();
-    let transcript = home.path().join(".claude/projects/-repo/5e551on.jsonl");
-    let mut rereads = Vec::new();
-    for file in ["a.rs", "b.rs"] {
-        let text = format!("fn {}() {{}}\n", &file[..1]);
-        std::fs::write(repo.path().join(file), &text).unwrap();
-        let cat = format!("cat {file}");
-        let event = |name| bash(repo.path(), &transcript, name, &cat, &text);
-        assert_eq!(hook_at_home(&event("PreToolUse"), home.path()), "");
-        hook_at_home(&event("PostToolUse"), home.path());
-        let again = format!("cat -n {file}");
-        rereads.push(bash(repo.path(), &transcript, "PreToolUse", &again, &text));
-    }
-    assert!(batch(&rereads, home.path()).iter().all(|out| denied(out)));
-    assert_eq!(
-        batch(&rereads, home.path()),
-        ["", ""],
-        "made again, both run"
-    );
-}
-
 /// The answer lists what the outlines hold: a class inside a function is
 /// not in it, so a refused grep made again runs, once, and one refused
 /// without a session to keep it in says no way past.

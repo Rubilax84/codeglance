@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct DeadCodeArgs {
-    /// Optional: a project name, alias, directory or file to look in instead of the whole repository.
+    /// Optional: project, alias, directory or file to look in.
     pub target: Option<String>,
     #[serde(flatten)]
     pub at: Elsewhere,
@@ -19,7 +19,7 @@ pub struct DeadCodeArgs {
 #[tool_router(router = dead_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "List definitions nothing seems to use: top-level ones no other file names and their own file only declares, tests, entry files, class and impl members and decorated or attributed definitions left out. Found by name, so approximate: read each before deleting it.",
+        description = "List top-level definitions no other file names (tests, entry files, members and decorated ones left out). Found by name, so approximate: read each before deleting.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

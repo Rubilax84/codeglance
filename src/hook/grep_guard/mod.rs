@@ -4,6 +4,13 @@
 //! of that name under the grep's path, as find_symbol lists them. The
 //! agent gets in one line what the grep would have told it in a page.
 //!
+//! It refuses only a grep that is the whole command and asks only for the
+//! place: then the refusal is the answer and costs no call made again. A
+//! grep among other commands runs, since the refusal would have the agent
+//! send the rest again, one more model response that reads the whole
+//! context; so does a grep that asks for the lines around each match (`-A`,
+//! `-B`, `-C`), whose lines are what a read of the definition would print.
+//!
 //! It refuses only with an answer. A command it cannot read, a pattern
 //! that names no one definition, a path outside a repository or one git
 //! ignores, a repository beyond the session's reach (`Reach`: the refusal
@@ -16,16 +23,14 @@
 //! narrows the answer to them. A grep for the bare name, every use, is
 //! never judged. A grep of named files for a name more files define than
 //! read_symbol shows (`mod tests`) runs; one for another name is answered
-//! with the read of that file (`--in`). A grep that asks for the lines
-//! around each match (`-A`, `-B`, `-C`) wants the body: its answer is the
-//! source, as that read prints it, so no read has to follow. The answer
-//! lists what the outlines hold, so a definition they miss (a class inside
-//! a function) is not in it: a refused grep made again right after runs,
-//! once. A pattern that ends at the name is answered with the longer names
-//! that start with it too; a grep that ignores case, or names more than
-//! `MOST_PATHS` paths, runs. Each repository is scanned once a call. A
-//! grep that searches a folder's ignored files too (`grep -r`, `rg -u`)
-//! is answered with a line saying those were not searched.
+//! with the read of that file (`--in`). The answer lists what the outlines
+//! hold, so a definition they miss (a class inside a function) is not in
+//! it: a refused grep made again right after runs, once. A pattern that
+//! ends at the name is answered with the longer names that start with it
+//! too; a grep that ignores case, or names more than `MOST_PATHS` paths,
+//! runs. Each repository is scanned once a call. A grep that searches a
+//! folder's ignored files too (`grep -r`, `rg -u`) is answered with a line
+//! saying those were not searched.
 
 mod answer;
 mod command;
@@ -41,11 +46,6 @@ pub use answer::MOST_PATHS;
 use answer::answer;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-
-/// The longest command, in characters, refused for a grep inside it: the
-/// agent sends all of it again, a heredoc or a script included, and past
-/// about a hundred tokens that costs more than the grep's lines would.
-pub const RESEND_LIMIT: usize = 400;
 
 /// The guard's name for the refused calls it keeps.
 const REFUSED_FILE: &str = "grep-refused";
@@ -71,10 +71,9 @@ impl GrepGuard {
         }
         let command = event["tool_input"]["command"].as_str()?;
         let cwd = Path::new(event["cwd"].as_str()?);
-        let resendable = command.chars().count() <= RESEND_LIMIT;
         let answer = command::searches(command, home().as_deref())
             .iter()
-            .filter(|search| search.alone || resendable)
+            .filter(|search| search.alone && !search.context)
             .find_map(|search| answer(search, cwd))?;
         let memory = self
             .sessions

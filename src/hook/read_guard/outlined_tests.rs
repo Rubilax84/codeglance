@@ -1,6 +1,5 @@
 use super::outlined::OUTLINED_CAP;
 use super::*;
-use crate::hook::reread_guard::RereadGuard;
 use serde_json::json;
 use std::fs;
 use std::path::Path;
@@ -243,19 +242,23 @@ fn a_failing_outliner_records_nothing() {
 fn a_file_outlined_does_not_count_in_the_lines_of_files_read_together() {
     let ctx = Context::new();
     let names = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"];
+    // Five pass the lines together, four do not, and none is long alone.
+    let each = TOGETHER_LINES / names.len() + 1;
+    assert!(each <= LONG_FILE_LINES && (names.len() - 1) * each <= TOGETHER_LINES);
     for name in names {
-        ctx.file(name, 125);
+        ctx.file(name, each);
     }
     let cat = |command: &str| ctx.event("Bash", json!({"command": command}), TRANSCRIPT, None);
     let reason = ctx
         .guard()
         .refusal(&cat("cat a.ts b.ts c.ts d.ts e.ts"))
         .unwrap();
-    assert!(reason.contains("625 lines together"), "{reason}");
+    let together = format!("{} lines together", names.len() * each);
+    assert!(reason.contains(&together), "{reason}");
     ctx.outlined_by_bash("codeglance file a.ts");
     assert!(
         !ctx.refused(&cat("cat  a.ts b.ts c.ts d.ts e.ts")),
-        "the rest are 500 lines"
+        "the rest are not past the lines together"
     );
     assert!(
         ctx.refused(&cat("cat b.ts c.ts d.ts e.ts b.ts")),
@@ -298,8 +301,29 @@ fn a_compaction_forgets_the_outlines() {
     ctx.outlined_by_bash("codeglance file long.ts");
     assert!(!ctx.refused(&ctx.read(&file, json!({}))));
     let compact = ctx.event("", json!({}), TRANSCRIPT, None);
-    RereadGuard::new(ctx.sessions.path().to_path_buf()).forget(&compact);
+    super::forget_outlines(ctx.sessions.path(), &compact);
     assert!(ctx.refused(&ctx.read(&file, json!({}))));
+}
+
+#[test]
+fn a_session_started_after_a_compaction_or_a_clear_forgets_the_outlines_and_another_keeps_them() {
+    let ctx = Context::new();
+    let file = ctx.long("long.ts");
+    ctx.outlined_by_bash("codeglance file long.ts");
+    for source in ["startup", "resume"] {
+        let mut start = ctx.event("", json!({}), TRANSCRIPT, None);
+        start["source"] = json!(source);
+        super::forget_outlines_at_start(ctx.sessions.path(), &start);
+        assert!(!ctx.refused(&ctx.read(&file, json!({}))), "{source}");
+    }
+    // Each read its own call: the same call refused just before would run.
+    for (source, read) in [("compact", json!({})), ("clear", json!({"offset": 1}))] {
+        let mut start = ctx.event("", json!({}), TRANSCRIPT, None);
+        start["source"] = json!(source);
+        super::forget_outlines_at_start(ctx.sessions.path(), &start);
+        assert!(ctx.refused(&ctx.read(&file, read)), "{source}");
+        ctx.outlined_by_bash("codeglance file long.ts");
+    }
 }
 
 #[test]

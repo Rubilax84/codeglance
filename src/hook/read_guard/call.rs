@@ -2,7 +2,6 @@
 //! command of Bash, or the MCP server's `map_file`. A call that failed,
 //! came back cut short or was piped into another command shows none.
 
-use crate::hook::reread_guard::bash_whole;
 use crate::hook::{BASH_TOOL, home, read_guard::repository_of};
 use crate::shell;
 use serde_json::Value;
@@ -12,6 +11,8 @@ const PROGRAM: &str = "codeglance";
 const FILE_COMMAND: &str = "file";
 const MCP_PREFIX: &str = "mcp__";
 const MAP_FILE_SUFFIX: &str = "__map_file";
+/// Set on a Bash answer too long to show: the agent saw a part of it.
+const PERSISTED: &str = "persistedOutputPath";
 
 /// The files (canonical, in a repository) whose outline `event` showed.
 pub fn outlined_files(event: &Value) -> Vec<PathBuf> {
@@ -79,6 +80,16 @@ fn in_bash(event: &Value, cwd: &Path) -> Vec<PathBuf> {
         .filter(|(at, _)| !segments[*at].piped)
         .filter_map(|(at, dir)| Some(cwd.join(dir).join(file_of(&segments[at].text)?)))
         .collect()
+}
+
+/// Whether a Bash answer came back whole: not interrupted, nothing on
+/// stderr (a file it could not read), not too long to show.
+fn bash_whole(response: &Value) -> bool {
+    response["stdout"].is_string()
+        && response["interrupted"] != true
+        && response["isImage"] != true
+        && response[PERSISTED].is_null()
+        && response["stderr"].as_str().unwrap_or_default().is_empty()
 }
 
 /// `PATH` of `codeglance file PATH`; any other command, none.

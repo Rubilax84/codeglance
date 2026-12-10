@@ -22,7 +22,7 @@ const HASH_CHARS: usize = 16;
 /// ignore the guard's refusals.
 pub const IGNORED_AFTER: usize = 2;
 /// The start of the file a guard counts the calls made again in; not the
-/// guard's own prefix, which `clear` and the trim empty.
+/// guard's own prefix, which the trim empties.
 const RETRIED_PREFIX: &str = "retried-";
 
 pub struct Hatch<'a> {
@@ -71,13 +71,6 @@ impl<'a> Hatch<'a> {
         let kept = self.memory.names_oldest_first(&self.prefix());
         for name in kept.iter().take(kept.len().saturating_sub(KEPT)) {
             self.memory.forget(name);
-        }
-    }
-
-    /// Forgets every refused call of the guard.
-    pub fn clear(&self) {
-        for name in self.memory.names_oldest_first(&self.prefix()) {
-            self.memory.forget(&name);
         }
     }
 
@@ -161,9 +154,6 @@ mod tests {
         assert!(hatch.take(&call(1)));
         assert_eq!((hatch.retries(), hatch.ignored()), (1, false));
         hatch.open(&call(3));
-        hatch.clear();
-        assert_eq!(hatch.retries(), 1, "clear keeps the count");
-        hatch.open(&call(3));
         assert!(hatch.take(&call(3)));
         assert_eq!((hatch.retries(), hatch.ignored()), (IGNORED_AFTER, true));
         assert!(!other.ignored(), "another guard counts its own");
@@ -193,24 +183,22 @@ mod tests {
     }
 
     #[test]
-    fn another_guard_keeps_its_own_calls_and_clear_forgets_them_all() {
+    fn another_guard_keeps_its_own_calls() {
         let home = tempfile::tempdir().unwrap();
         let memory = memory(home.path());
-        let (read, reread) = (
+        let (read, grep) = (
             Hatch::new(&memory, "read-refused"),
-            Hatch::new(&memory, "reread-refused"),
+            Hatch::new(&memory, "grep-refused"),
         );
         read.open(&call(1));
-        reread.open(&call(2));
+        grep.open(&call(2));
         assert!(!read.take(&call(2)), "another guard's refusal");
-        read.open(&call(3));
-        read.clear();
-        assert!(!read.take(&call(1)) && !read.take(&call(3)));
-        assert!(reread.take(&call(2)), "clearing one guard spares another");
+        assert!(read.take(&call(1)), "taking one guard's spares another");
+        assert!(grep.take(&call(2)));
     }
 
     #[test]
-    fn a_temp_file_another_hook_is_writing_is_neither_trimmed_nor_cleared() {
+    fn a_temp_file_another_hook_is_writing_is_not_trimmed() {
         let home = tempfile::tempdir().unwrap();
         let memory = memory(home.path());
         let hatch = Hatch::new(&memory, "test-refused");
@@ -220,8 +208,6 @@ mod tests {
             hatch.open(&call(n));
         }
         assert_eq!(memory.read(&in_flight).as_deref(), Some("half"), "trim");
-        hatch.clear();
-        assert_eq!(memory.read(&in_flight).as_deref(), Some("half"), "clear");
     }
 
     #[test]

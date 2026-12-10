@@ -1,6 +1,6 @@
 //! Where the sessions of Claude Code and their per-session files are: the
 //! folder each session keeps its own files in (`session_dir`, read by the
-//! board, the reread guard and the other hooks), and a project's
+//! board, the read guard and the other hooks), and a project's
 //! transcripts (`project`), which `stats` and the neighbours read.
 
 pub mod project;

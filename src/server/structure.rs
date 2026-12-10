@@ -13,7 +13,7 @@ use serde::Deserialize;
 /// The repository a call is about, in every tool that can be asked about another.
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct Elsewhere {
-    /// Optional: the absolute path of a repository at or under the folder this server serves, to answer about instead of the whole of it.
+    /// Optional: absolute path of another repository in the served folder.
     pub repo: Option<String>,
 }
 
@@ -25,9 +25,9 @@ pub struct ListProjectsArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapProjectArgs {
-    /// A project name or import alias from list_projects, or a directory or file path relative to the repository root.
+    /// Project name or import alias, or a directory or file path from the repository root.
     pub target: String,
-    /// Optional: fit the map in about this many tokens, the files and definitions other files name most first and the rest counted.
+    /// Optional: fit the map in about this many tokens, most-used files first.
     pub budget_tokens: Option<usize>,
     #[serde(flatten)]
     pub at: Elsewhere,
@@ -35,7 +35,7 @@ pub struct MapProjectArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapFileArgs {
-    /// A file path relative to the repository root.
+    /// File path from the repository root.
     pub path: String,
     #[serde(flatten)]
     pub at: Elsewhere,
@@ -43,9 +43,9 @@ pub struct MapFileArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct FindSymbolArgs {
-    /// The symbol's name: exact matches come first, then names starting with it (any case).
+    /// The name (any case).
     pub name: String,
-    /// Optional: a project name, alias or directory to search in instead of the whole repository.
+    /// Optional: project, alias or directory to search in.
     pub target: Option<String>,
     #[serde(flatten)]
     pub at: Elsewhere,
@@ -53,9 +53,9 @@ pub struct FindSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ReadSymbolArgs {
-    /// The exact name, or `Class.method` for the method of one class.
+    /// Exact name, or `Class.method`.
     pub name: String,
-    /// Optional: a project name, alias, directory or file to search in instead of the whole repository.
+    /// Optional: project, alias, directory or file to search in.
     pub target: Option<String>,
     #[serde(flatten)]
     pub at: Elsewhere,
@@ -63,9 +63,9 @@ pub struct ReadSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SearchCodeArgs {
-    /// What the code does, in plain words: "where orders are saved", "retry a failed upload".
+    /// What the code does, in plain words: "retry a failed upload".
     pub query: String,
-    /// Optional: a project name, alias, directory or file to search in instead of the whole repository.
+    /// Optional: project, alias, directory or file to search in.
     pub target: Option<String>,
     #[serde(flatten)]
     pub at: Elsewhere,
@@ -74,7 +74,7 @@ pub struct SearchCodeArgs {
 #[tool_router(router = structure_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "List the projects of this repository (from project.json files): name, root directory, tags, import alias. Start here in a monorepo.",
+        description = "List the monorepo's projects (project.json): name, root, tags, import alias.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -87,7 +87,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Map a project or directory: one line per file with its line count and exported symbols with line ranges. Use it instead of listing and opening files to find where something lives. With budget_tokens, a large project fits: the most referenced files and definitions first.",
+        description = "Map a project or directory: each file's line count and exported symbols with line ranges. Use instead of listing and opening files.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -102,7 +102,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Outline one file: every class, function, type, const and method with its line range. Use it before reading a large file, then read only the line range you need.",
+        description = "Outline a file: each definition with its line range. Use before reading a long file, then read only the range you need.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -115,7 +115,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Find where a symbol is defined: path:line, kind and the class it is in. Exact name first, then names starting with it. Use it instead of grep for a definition.",
+        description = "Where a name is defined: path:line, kind, class. Exact matches first, then longer names. Use instead of grep for a definition.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -130,7 +130,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Read the source of a definition by its exact name (or Class.method): its lines numbered, at most 3 definitions of the name and 120 lines each. Use it instead of find_symbol and then Read when you want to see the code.",
+        description = "Source of a definition by name, lines numbered: up to 3 definitions, 120 lines each. One call instead of find_symbol and Read.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -145,7 +145,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Find code by what it does when you do not know its name: the 10 closest functions, methods and classes as path:start-end, kind, name and a similarity score. Then read only those lines.",
+        description = "Find code by what it does, name unknown: the 10 closest functions and classes as path:start-end with a score.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

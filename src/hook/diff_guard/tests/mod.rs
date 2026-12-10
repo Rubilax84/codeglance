@@ -253,7 +253,7 @@ fn the_call_refused_runs_when_made_again_once() {
 }
 
 #[test]
-fn the_hatch_of_the_diff_guard_is_not_the_one_of_the_reread_guard() {
+fn the_hatch_of_the_diff_guard_is_not_the_one_of_the_read_guard() {
     let session = Session::new(500);
     let guard = session.guard("exit 1");
     let event = session.event("Bash", "git diff HEAD~1", session.repo.path());
@@ -261,7 +261,7 @@ fn the_hatch_of_the_diff_guard_is_not_the_one_of_the_reread_guard() {
     let memory = Memory::of(session.sessions.path(), &event).unwrap();
     assert_eq!(memory.names_oldest_first("diff-refused-").len(), 1);
     assert_eq!(
-        memory.names_oldest_first("reread-refused-"),
+        memory.names_oldest_first("read-refused-"),
         Vec::<String>::new(),
         "the files are named after the guard and the call's hash"
     );

@@ -70,8 +70,9 @@ fn a_refused_read_below_the_root_names_the_file_from_the_cwd() {
     let home = tempfile::tempdir().unwrap();
     let web = repo.root().join("apps/web");
     let text = reason(read_event(&web, &web.join("src/long.ts")), home.path());
+    let lines = format!("{} lines", LONG_FILE_LINES * 2);
     assert!(
-        text.starts_with("apps/web/src/long.ts is 300 lines"),
+        text.starts_with(&format!("apps/web/src/long.ts is {lines}")),
         "{text}"
     );
     assert!(text.contains("`codeglance file src/long.ts`"), "{text}");
@@ -80,7 +81,7 @@ fn a_refused_read_below_the_root_names_the_file_from_the_cwd() {
         "the capped outline names it from the cwd too: {text}"
     );
     let outline = runs_from(&web, &command_in(&text, "codeglance file"), home.path());
-    assert!(outline.contains("300 lines"), "{outline}");
+    assert!(outline.contains(&lines), "{outline}");
     let beside = reason(
         read_event(&web, &repo.root().join("libs/cart/long.ts")),
         home.path(),

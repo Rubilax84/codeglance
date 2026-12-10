@@ -2,8 +2,7 @@ mod support;
 
 use codeglance::body::READ_MAX;
 use codeglance::hook::{
-    LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, MOST_PATHS, OUTLINE_MAX_LINES, RESEND_LIMIT,
-    TOGETHER_LINES,
+    LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, MOST_PATHS, OUTLINE_MAX_LINES, TOGETHER_LINES,
 };
 use codeglance::outlines::MAX_PARSE_BYTES;
 use codeglance::tools::{OTHER_CODE_READ_BYTES, OTHER_CODE_READ_FILES};
@@ -60,38 +59,46 @@ fn a_long_source_file_read_whole_is_refused_with_its_outline_as_the_way_in() {
     let repo = TempRepo::new();
     repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
     let reason = refused(&read(&repo.root().join("src/long.ts"), json!({}))).unwrap();
-    assert!(reason.starts_with("src/long.ts is 151 lines."), "{reason}");
+    let first = format!("src/long.ts is {} lines.", LONG_FILE_LINES + 1);
+    assert!(reason.starts_with(&first), "{reason}");
     assert!(reason.contains("map_file"), "{reason}");
     assert!(reason.contains("`codeglance file src/long.ts`"), "{reason}");
     assert!(reason.contains("offset and limit"), "{reason}");
     assert!(!reason.contains("the rest of the command"), "{reason}");
 }
 
+/// The lines of the long file the two tests below read, and the fewest of
+/// them a range takes to take most of it.
+const LONG_ONE: usize = LONG_FILE_LINES + 50;
+const MOST: usize = LONG_ONE * MOST_OF_A_FILE_PERCENT / 100;
+
 #[test]
 fn a_file_up_to_the_limit_or_a_range_over_a_part_of_it_runs() {
     let repo = TempRepo::new();
     repo.write("short.ts", &source(LONG_FILE_LINES))
-        .write("long.ts", &source(LONG_FILE_LINES + 50));
+        .write("long.ts", &source(LONG_ONE));
     let long = repo.root().join("long.ts");
     assert_eq!(
         refused(&read(&repo.root().join("short.ts"), json!({}))),
-        None
+        None,
+        "up to the limit"
     );
     assert_eq!(
         refused(&read(&long, json!({"offset": 120, "limit": 40}))),
         None
     );
     assert_eq!(
-        refused(&read(&long, json!({"limit": 159}))),
+        refused(&read(&long, json!({"limit": MOST - 1}))),
         None,
         "leaves more than a fifth unread"
     );
     assert_eq!(
-        refused(&read(&long, json!({"offset": 42}))),
+        refused(&read(&long, json!({"offset": LONG_ONE - MOST + 2}))),
         None,
-        "the rest from line 42 is 159 lines"
+        "the rest is one line short of most"
     );
-    assert_eq!(refused(&bash(repo.root(), "sed -n 1,159p long.ts")), None);
+    let sed = format!("sed -n 1,{}p long.ts", MOST - 1);
+    assert_eq!(refused(&bash(repo.root(), &sed)), None);
 }
 
 /// An agent refused once reads the file through a range that covers it:
@@ -99,35 +106,71 @@ fn a_file_up_to_the_limit_or_a_range_over_a_part_of_it_runs() {
 #[test]
 fn a_range_over_most_of_a_long_file_is_refused_like_a_whole_read() {
     let repo = TempRepo::new();
-    repo.write("long.ts", &source(LONG_FILE_LINES + 50));
+    repo.write("long.ts", &source(LONG_ONE));
     let long = repo.root().join("long.ts");
-    assert_eq!(MOST_OF_A_FILE_PERCENT, 80, "the cases below are its edge");
-    let reason = refused(&read(&long, json!({"offset": 1, "limit": 200}))).unwrap();
-    assert!(
-        reason.starts_with("lines 1-200 of long.ts are most of its 200 lines."),
-        "{reason}"
+    assert_eq!(
+        MOST * 100,
+        LONG_ONE * MOST_OF_A_FILE_PERCENT,
+        "an exact edge"
     );
+    let of = |first: usize, last: usize| {
+        format!("lines {first}-{last} of long.ts are most of its {LONG_ONE} lines.")
+    };
+    let reason = refused(&read(&long, json!({"offset": 1, "limit": LONG_ONE}))).unwrap();
+    assert!(reason.starts_with(&of(1, LONG_ONE)), "{reason}");
     assert!(reason.contains("`codeglance file long.ts`"), "{reason}");
-    let reason = refused(&read(&long, json!({"limit": 160}))).unwrap();
+    let reason = refused(&read(&long, json!({"limit": MOST}))).unwrap();
+    assert!(reason.starts_with(&of(1, MOST)), "{reason}");
+    let from = LONG_ONE - MOST + 1;
+    let reason = refused(&read(&long, json!({"offset": from}))).unwrap();
+    assert!(reason.starts_with(&of(from, LONG_ONE)), "{reason}");
+    let reason = refused(&read(&long, json!({"offset": 30, "limit": 9999}))).unwrap();
     assert!(
-        reason.starts_with("lines 1-160 of long.ts are most of its 200 lines."),
+        reason.starts_with(&format!("lines 30-{LONG_ONE} of long.ts")),
         "{reason}"
     );
-    let reason = refused(&read(&long, json!({"offset": 41}))).unwrap();
+    let reason = refused(&read(&long, json!({"limit": LONG_ONE}))).unwrap();
     assert!(
-        reason.starts_with("lines 41-200 of long.ts are most of its 200 lines."),
+        reason.starts_with(&format!("lines 1-{LONG_ONE} of long.ts")),
         "{reason}"
     );
-    let reason = refused(&read(&long, json!({"offset": 30, "limit": 999}))).unwrap();
-    assert!(reason.starts_with("lines 30-200 of long.ts"), "{reason}");
-    let reason = refused(&read(&long, json!({"limit": 200}))).unwrap();
-    assert!(reason.starts_with("lines 1-200 of long.ts"), "{reason}");
-    let reason = refused(&bash(repo.root(), "git status; sed -n 1,160p long.ts")).unwrap();
-    assert!(
-        reason.starts_with("lines 1-160 of long.ts are most of its 200 lines."),
-        "{reason}"
-    );
+    let command = format!("git status; sed -n 1,{MOST}p long.ts");
+    let reason = refused(&bash(repo.root(), &command)).unwrap();
+    assert!(reason.starts_with(&of(1, MOST)), "{reason}");
     assert!(reason.contains("run the rest of the command"), "{reason}");
+}
+
+/// A file the size the old limit refused most often, 236 lines (the median
+/// of the files refused in two days of agents' transcripts), reads as
+/// asked: refused, it cost one more response, more than its lines.
+#[test]
+fn a_file_of_the_size_most_often_refused_before_runs() {
+    let repo = TempRepo::new();
+    repo.write("median.ts", &source(236))
+        .write("big.ts", &source(401));
+    assert_eq!(
+        refused(&read(&repo.root().join("median.ts"), json!({}))),
+        None
+    );
+    assert_eq!(refused(&bash(repo.root(), "cat median.ts")), None);
+    assert!(
+        refused(&bash(repo.root(), "cat big.ts")).is_some(),
+        "past 400"
+    );
+}
+
+/// A range over most of a file up to the limit runs: the outline would
+/// cost the agent one more response for what a read of it costs.
+#[test]
+fn a_range_over_most_of_a_file_up_to_the_limit_runs() {
+    let repo = TempRepo::new();
+    repo.write("short.ts", &source(LONG_FILE_LINES));
+    let short = repo.root().join("short.ts");
+    for input in [json!({"limit": LONG_FILE_LINES}), json!({"offset": 2})] {
+        assert_eq!(refused(&read(&short, input.clone())), None, "{input}");
+    }
+    let sed = format!("sed -n 1,{LONG_FILE_LINES}p short.ts");
+    assert_eq!(refused(&bash(repo.root(), &sed)), None);
 }
 
 #[test]
@@ -257,16 +300,18 @@ fn a_long_file_cat_anywhere_in_a_compound_command_is_refused_by_name() {
         "cat REVIEW.md; grep -n x src/short.ts | head; cd src && cat short.ts long.ts",
     ))
     .unwrap();
-    assert!(reason.starts_with("src/long.ts is 151 lines."), "{reason}");
+    let first = format!("src/long.ts is {} lines", LONG_FILE_LINES + 1);
+    assert!(reason.starts_with(&format!("{first}.")), "{reason}");
     let reason = refused(&bash(
         repo.root(),
         "cd src; cat long.ts; cd lib && cat other.ts",
     ))
     .unwrap();
-    assert!(
-        reason.starts_with("src/long.ts is 151 lines, src/lib/other.ts is 159 lines."),
-        "{reason}"
+    let both = format!(
+        "{first}, src/lib/other.ts is {} lines.",
+        LONG_FILE_LINES + 9
     );
+    assert!(reason.starts_with(&both), "{reason}");
     assert!(reason.contains("`codeglance file src/long.ts`"), "{reason}");
     assert!(
         !reason.contains("\n\n"),
@@ -685,7 +730,7 @@ fn tested_files(n: usize) -> TempRepo {
 #[test]
 fn a_grep_of_one_file_for_a_name_many_files_define_runs() {
     let many = tested_files(READ_MAX + 1);
-    let grep = r#"grep -n "mod tests" -A12 src/f0.rs"#;
+    let grep = r#"grep -n "mod tests" src/f0.rs"#;
     assert_eq!(refused(&bash(many.root(), grep)), None, "in many files");
     let reason = refused(&bash(many.root(), r#"grep -rn "mod tests" src"#))
         .expect("a folder is still answered");
@@ -696,12 +741,34 @@ fn a_grep_of_one_file_for_a_name_many_files_define_runs() {
     let few = tested_files(READ_MAX);
     let reason = refused(&bash(few.root(), grep)).expect("in no more files than read shows");
     assert!(
-        reason.contains("as `codeglance read tests --in src/f0.rs` prints it:\n"),
+        reason.contains("or `codeglance read tests --in src/f0.rs` in Bash."),
         "{reason}"
     );
+}
+
+/// The lines around each match are what a read of the definition prints:
+/// a refusal would save nothing and cost the agent one more response.
+#[test]
+fn a_grep_for_the_lines_around_a_known_definition_runs() {
+    let repo = shop();
+    for command in [
+        "grep -n -A4 'export class Cart' libs/cart/src/cart.ts",
+        "grep -rn -B2 'class Cart' libs",
+        "rg -C3 'fn total' src",
+        "grep -n --after-context=4 'export class Cart' libs/cart/src/cart.ts",
+    ] {
+        assert_eq!(refused(&bash(repo.root(), command)), None, "{command}");
+    }
+    let few = tested_files(READ_MAX);
+    let grep = r#"grep -n "mod tests" -A12 src/f0.rs"#;
+    assert_eq!(refused(&bash(few.root(), grep)), None, "the body asked for");
     assert!(
-        reason.contains("\tmod tests {\n"),
-        "the body asked for: {reason}"
+        refused(&bash(
+            repo.root(),
+            "grep -n -A0 'export class Cart' libs/cart/src/cart.ts"
+        ))
+        .is_some(),
+        "no lines around it: the place alone, answered"
     );
 }
 
@@ -1111,47 +1178,22 @@ fn a_grep_over_a_folder_of_repositories_is_answered_from_all_of_them() {
     );
 }
 
+/// A refusal of a grep among other commands has the agent send the rest
+/// again: one more response that reads the whole context, for a few lines.
 #[test]
-fn a_grep_among_other_commands_is_answered_and_the_rest_asked_again() {
+fn a_grep_among_other_commands_runs() {
     let repo = shop();
-    let reason = refused(&bash(
-        repo.root(),
+    for command in [
         "sed -n 1,3p src/lib.rs; grep -n 'export class Cart' libs/cart/src/cart.ts; git status",
-    ))
-    .expect("refused with the answer");
-    assert_eq!(
-        reason,
-        "codeglance knows where `Cart` is defined under libs/cart/src/cart.ts, which this grep looks for:\n\
-         libs/cart/src/cart.ts:1  class  Cart\n\
-         Run the command again with `codeglance read Cart --in libs/cart/src/cart.ts` in place of this grep: it prints the source, \
-         and the rest of the command runs as you wrote it. For every place it is used, grep the name alone."
-    );
-    let reason = refused(&bash(
-        repo.root(),
         "sed -n 1,3p src/lib.rs; grep -n -A4 'export class Cart' libs/cart/src/cart.ts; git status",
-    ))
-    .expect("lines around the match: refused with the body");
-    assert!(
-        reason.starts_with(
-            "codeglance knows where `Cart` is defined under libs/cart/src/cart.ts, and this grep \
-             asks for the lines around it: the source, as \
-             `codeglance read Cart --in libs/cart/src/cart.ts` prints it:\n"
-        ),
-        "{reason}"
-    );
-    assert!(reason.contains("\n4\t  }\n"), "the body: {reason}");
-    assert!(
-        reason.ends_with(
-            "That is what the grep was after. Run the rest of the command again without this \
-             grep. For every place it is used, grep the name alone."
-        ),
-        "{reason}"
-    );
-    let reason = refused(&bash(
-        repo.root(),
         "grep -rn 'class Basket' .; grep -rn 'Cart' . | head; cd src && grep -n 'fn total' lib.rs",
-    ))
-    .expect("the first grep the guard can answer");
+        "grep -rn 'class Cart' libs; echo done",
+        "git status && grep -rn 'class Cart' libs",
+    ] {
+        assert_eq!(refused(&bash(repo.root(), command)), None, "{command}");
+    }
+    let reason = refused(&bash(repo.root(), "cd src && grep -n 'fn total' lib.rs"))
+        .expect("a cd before it leaves it alone");
     assert!(
         reason.starts_with("codeglance knows where `total` is defined under src/lib.rs,"),
         "{reason}"
@@ -1174,32 +1216,21 @@ fn a_grep_after_a_cd_home_is_answered_from_there() {
     let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": repo.root(),
         "tool_input": {"command": format!("cd ~/{name} && cat libs/long.ts")}});
     let reason = refused(&hook_at_home(&event, home)).expect("the read guard follows it too");
-    assert!(reason.starts_with("libs/long.ts is 151 lines."), "{reason}");
+    assert!(
+        reason.starts_with(&format!("libs/long.ts is {} lines.", LONG_FILE_LINES + 1)),
+        "{reason}"
+    );
 }
 
 #[test]
-fn a_chain_too_long_to_send_again_runs_but_a_long_grep_alone_is_answered() {
+fn a_long_grep_alone_is_answered() {
     let repo = shop();
-    let chain = |length: usize| {
-        let start = "grep -rn 'class Cart' libs; echo ";
-        format!("{start}{}", "x".repeat(length - start.len()))
-    };
-    assert_eq!(chain(RESEND_LIMIT).chars().count(), RESEND_LIMIT);
-    assert!(
-        refused(&bash(repo.root(), &chain(RESEND_LIMIT))).is_some(),
-        "up to the limit"
-    );
-    assert_eq!(
-        refused(&bash(repo.root(), &chain(RESEND_LIMIT + 1))),
-        None,
-        "past it"
-    );
     let long_path = format!("libs{}", "/.".repeat(30));
     let alone = format!(
         "grep -rn 'class Cart' {}",
         [long_path.as_str(); MOST_PATHS].join(" ")
     );
-    assert!(alone.chars().count() > RESEND_LIMIT);
+    assert!(alone.chars().count() > 400);
     assert!(
         refused(&bash(repo.root(), &alone)).is_some(),
         "nothing to send again"
@@ -1425,31 +1456,24 @@ fn claude_event_keeps_claude_answer_even_with_hook_event_name_field() {
     assert_eq!(refused(&both), Some(expected));
 }
 
+/// Reading a file again is not refused: most refused rereads were made
+/// again at once, each one more response that reads the whole context.
 #[test]
-fn a_file_read_again_unchanged_is_refused_until_a_compaction_or_a_clear() {
+fn a_file_read_again_unchanged_runs() {
     let home = tempfile::tempdir().unwrap();
     let repo = tempfile::tempdir().unwrap();
     std::fs::create_dir(repo.path().join(".git")).unwrap();
-    std::fs::write(repo.path().join("a.rs"), "fn a() {}\n").unwrap();
+    std::fs::write(repo.path().join("a.rs"), "fn a() {}\n".repeat(40)).unwrap();
     let transcript = home.path().join(".claude/projects/-repo/5e551on.jsonl");
     let event = |name: &str, command: &str| {
         json!({"hook_event_name": name, "tool_name": "Bash", "cwd": repo.path(),
                "tool_input": {"command": command}, "transcript_path": transcript,
-               "tool_response": {"stdout": "fn a() {}\n", "stderr": "", "interrupted": false}})
+               "tool_response": {"stdout": "fn a() {}\n".repeat(40), "stderr": "", "interrupted": false}})
     };
-    let (cat, again) = ("cat a.rs", "cat -n a.rs");
-    assert_eq!(hook_at_home(&event("PreToolUse", cat), home.path()), "");
-    hook_at_home(&event("PostToolUse", cat), home.path());
-    let refused = hook_at_home(&event("PreToolUse", again), home.path());
-    assert!(refused.contains("\"deny\"") && refused.contains("Already read"));
-    hook_at_home(&event("PostCompact", cat), home.path());
-    // Another call than the one refused, which would run again anyway.
-    assert_eq!(hook_at_home(&event("PreToolUse", cat), home.path()), "");
-    hook_at_home(&event("PostToolUse", cat), home.path());
-    let mut start = event("SessionStart", cat);
-    start["source"] = json!("clear");
-    hook_at_home(&start, home.path());
-    assert_eq!(hook_at_home(&event("PreToolUse", again), home.path()), "");
+    for command in ["cat a.rs", "cat -n a.rs", "sed -n 1,30p a.rs", "cat a.rs"] {
+        assert_eq!(hook_at_home(&event("PreToolUse", command), home.path()), "");
+        hook_at_home(&event("PostToolUse", command), home.path());
+    }
 }
 
 #[test]

@@ -7,8 +7,7 @@
 //! changed it a moment ago. `diff_guard` answers a `git diff`, `git show`
 //! or `gh pr diff` that would print a large diff whole with the files it
 //! changes. `commit_guard` refuses once a `git commit` that takes changes
-//! in what another agent working now claimed on the board. `reread_guard` refuses reading again a file
-//! the context read already and that has not changed. `context_size`
+//! in what another agent working now claimed on the board. `context_size`
 //! nudges a long session on `UserPromptSubmit` to compact or hand off once
 //! its context crosses a threshold. `board_news` brings the board to a session
 //! without its asking, `board_caller` tells the server which subagent
@@ -34,7 +33,6 @@ mod hatch;
 mod orientation;
 mod own_claims;
 mod read_guard;
-mod reread_guard;
 mod roster;
 mod same_file;
 mod verdict;
@@ -45,14 +43,13 @@ pub use board_session::BoardSession;
 pub use commit_guard::CommitGuard;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
-pub use grep_guard::{GrepGuard, MOST_PATHS, RESEND_LIMIT};
+pub use grep_guard::{GrepGuard, MOST_PATHS};
 pub use hatch::IGNORED_AFTER;
 pub use orientation::{MAX_LINES as ORIENTATION_MAX_LINES, Orientation};
 pub use read_guard::{
     Boards, LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, ReadGuard, SCAN_MAX_BYTES,
     TOGETHER_LINES, refusal_output,
 };
-pub use reread_guard::RereadGuard;
 pub use roster::Roster;
 pub use same_file::SameFile;
 pub use verdict::Verdict;
@@ -96,14 +93,14 @@ pub fn answer(event: &Value) -> Option<Value> {
         }
         POST_COMPACT => {
             if let Some(sessions) = sessions_dir() {
-                RereadGuard::new(sessions).forget(event);
+                read_guard::forget_outlines(&sessions, event);
             }
             None
         }
         SESSION_START => {
             name_session(event);
             let sessions = sessions_dir().unwrap_or_default();
-            RereadGuard::new(sessions.clone()).forget_at_start(event);
+            read_guard::forget_outlines_at_start(&sessions, event);
             let roster = Roster.context(event, SystemTime::now());
             let board = board_news(&sessions).and_then(|news| news.at_start(event, board::now()));
             joined(SESSION_START, [roster, board])
@@ -125,7 +122,6 @@ pub fn answer(event: &Value) -> Option<Value> {
                 .then(|| ContextSize::new(sessions.clone()).notice(event))
                 .flatten();
             if name == POST_TOOL_USE {
-                RereadGuard::new(sessions.clone()).record(event);
                 read_guard::record_outlines(&sessions, event);
             }
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
@@ -171,7 +167,6 @@ fn other_refusal(event: &Value) -> Option<String> {
     GrepGuard::new(sessions_dir().unwrap_or_default())
         .refusal(event)
         .or_else(|| DiffGuard::standard(sessions_dir()?).refusal(event))
-        .or_else(|| RereadGuard::new(sessions_dir()?).refusal(event))
         .or_else(|| {
             let (sessions, boards) = board_places(&sessions_dir()?)?;
             CommitGuard::standard(sessions, boards).refusal(event, board::now())

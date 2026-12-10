@@ -168,12 +168,16 @@ for every agent"); without it the hook guards reads as before.
 `cat FILE...`, `sed -n A,Bp FILE`, `head [-n N] FILE...` or `tail -n +K FILE...`
 anywhere in it (agents chain their reads:
 `cd src && cat a.ts b.ts; grep ...`, each judged under the `cd`s
-before it, `~` included), that takes most of a file over 150 lines that
+before it, `~` included), that takes most of a file over 400 lines that
 map_file outlines: the whole file, or a range of 80% of its lines or more.
+A refusal costs the agent one more model response, which reads its whole
+context again (about 15,000 input-token equivalents a refusal, measured on
+agents' transcripts with cache reads at a tenth of the price); a file up to
+400 lines costs about that to read whole, so it reads as asked.
 A range is the way an agent refused once reads the file anyway, so it is
 refused the same way, by its lines. Files that are not long are judged
 together: when one call reads several of them whole and their lines pass
-600 (four long files' worth), it is refused the same way, naming each file
+1,600 (four long files' worth), it is refused the same way, naming each file
 with its lines. Each short file is cheaper to read than to outline, and so
 are the few an agent names to change them together, so no call of up to
 four short files is refused; the rule is for a folder's worth printed at
@@ -227,7 +231,7 @@ in `edited-files` of the session's (or subagent's) folder. This is looked
 up only for a long file about to be refused: the new part of the
 transcript and one read of each board, a few milliseconds even on a
 200 MB transcript. Codex's transcript is not read. Files read together
-are looked up the same way, only when their lines pass 600.
+are looked up the same way, only when their lines pass 1,600.
 
 A context that ignores the refusals stops being refused. Each refused call
 made again is counted (`retried-read-refused` in its folder, never cleared
@@ -239,36 +243,16 @@ permission rules as it would without the hook. Refusing an agent that
 makes every refused call again costs it a round trip each time and saves
 nothing. Below two, it is refused as before.
 
-It also refuses reading again what the same context already read. After
-a Read, or a Bash call that does nothing but plain `cat`, `sed -n A,Bp`,
-`head` and `tail -n +K` reads (and `cd`s), shown whole, the `PostToolUse` hook keeps each file of a
-repository it read: the path, the lines, the file's size and modification
-time, never its text. A later read of lines wholly inside one kept read,
-of a file whose size and modification time are the same, is refused with
-the earlier read named. The same call made again right after runs, so an
-output that was lost or cut short never blocks an agent. Each subagent has
-its reads apart from the session's (by the `agent_id` of its events), a
-compaction or `/clear` forgets them, and only the last 200 are kept. An
-output too long to show (persisted to a file), failed (anything on stderr)
-or interrupted is not kept, nor are the lines past where a Read stopped
-short. A call that does anything else, a file outside git or ignored by
-it, a range only partly read before and a range of at most 20 lines (an
-agent aiming at the lines it is about to edit; the refusal and the call
-made again would cost more) run as asked. A Read is refused only after a
-read Claude Code counts as the one an Edit needs: a Read shown whole (not
-cut short with no `limit`), or a Bash view of one file in one command with
-no pipe, redirection or expansion
-([tools reference](https://code.claude.com/docs/en/tools-reference), Edit
-tool behavior). After any other (`cat a.rs b.rs`, `cd src && cat a.rs`,
-`cat a.rs 2>/dev/null`) the agent needs the Read to edit the file, so it
-runs; a Bash call printing the same lines again is still refused. Kept
-reads written by an older version are dropped.
+Reading a file again is not refused. Most refused rereads were made again
+at once: each cost a response that reads the whole context, to save the
+lines read twice.
 
 It also answers a grep in Bash that looks for where a name is defined:
 `grep -rn "class OrdersService" apps libs`, `rg 'fn\s+total(' src`,
 `cd api && git grep -n "export const LIMIT"`. When the name is defined in
-code it outlines under the grep's paths, the call is refused and the
-reason is the answer, as find_symbol gives it:
+code it outlines under the grep's paths, and the grep is the whole command
+(after its `cd`s), the call is refused and the reason is the answer, as
+find_symbol gives it, so no call has to be made again:
 
 ```
 codeglance knows where `OrdersService` is defined under apps, libs, which this grep looks for:
@@ -287,8 +271,7 @@ method, not by a field. A pattern that ends at the name (`class Order`)
 matches longer names too, so its answer holds every definition whose name
 starts with it (`Order`, `OrderService`); one that closes the name
 (`class Order\b`, `fn total(`, a blank after it, or `-w`) is answered
-with that name alone, and a body asked for (`-A`) where a longer name
-matches as well runs. `\w`, `\S`, `\d` after the name may lengthen it,
+with that name alone. `\w`, `\S`, `\d` after the name may lengthen it,
 so they let the grep run. A grep that ignores case (`-i`, grep's `-y`,
 ag's default and `-S` with no capital in the pattern) runs: the outlines
 tell cases apart. An alternation is read choice by choice, as the
@@ -302,12 +285,9 @@ definitions of either kind, `fn a\|fn b` and `rg 'class (Cart|Basket)'`
 with both names; one choice that is text, more than 16 choices or groups
 nested deeper than 32 let it run. A grep that asks for the lines around
 each match (`-A`, `-B` or `-C` with more than 0 lines, or
-`--after-context`, `--before-context`, `--context`) wants the body, not
-the place: its answer is the source of each definition, as `codeglance
-read <name>` (with `--in <path>` for each path the grep names) prints it,
-capped as `read` is (3 definitions, 120 lines each), so no read has to
-follow; one among other commands asks for the rest of the command again
-without the grep. The answer lists what the outlines hold, so a
+`--after-context`, `--before-context`, `--context`) runs: its lines are
+what a read of the definition would print, so a refusal would save
+nothing and cost a response. The answer lists what the outlines hold, so a
 definition they miss (a class declared inside a function) is not in it: a
 refused grep made again right after runs, once.
 
@@ -320,14 +300,12 @@ rules could ask about `codeglance` where they allowed `grep`, it needs
 `codeglance` on the agent's `PATH`, and auto mode may deny a call a hook
 changed after its review.
 
-It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and `git grep` anywhere in
-a chained command (`cd ~/shop && sed -n 1,40p a.ts; grep -n -A20 "export function total" b.ts; git status`), under the plain
-`cd`s before it, `~` included, piped only to `head`, `tail`, `sort` or
-`cat`, with `2>/dev/null` or `2>&1`; when the grep is not the whole
-command, the answer asks for the command again with `codeglance read
-<name>` in its place, so the source comes back with the rest in one call
-- only for a command of up to 400 characters, since a longer one (a
-heredoc, a script) costs more to send again than the grep's lines. A grep
+It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and `git grep` as the whole
+command, under the plain `cd`s before it, `~` included, piped only to
+`head`, `tail`, `sort` or `cat`, with `2>/dev/null` or `2>&1`. A grep among
+other commands (`sed -n 1,40p a.ts; grep -n "export function total" b.ts`)
+runs: refused, the agent would send the rest of the command again, one
+more response that reads its whole context for a grep's few lines. A grep
 inside `$( ... )` or `<( ... )` feeds another command and is not judged.
 A filter that names the files by their name (grep's `--include`,
 ripgrep's `-g` and `-t`) narrows the answer to those files. Anything more
@@ -1379,12 +1357,12 @@ so every path goes through one guard:
   kept there (`terms.cgs`, `summary.txt`). The text kept there is
   `neighbours-told`: the short names of other sessions and the paths of
   files this one was told they edited, so it is told once. And
-  `reread-records` (with `reread-refused`, the call refused last; the diff
-  guard keeps its own as `diff-refused`), 0600,
-  per session and per subagent (`<session>-agent-<id>`): the paths, line
-  ranges, sizes and modification times of the last 200 reads, no text,
-  removed at a compaction or `/clear`. Beside them, per session and per
-  subagent: `edited-files` (how far the transcript was read, then the
+  `outlined-files`, 0600, per session and per subagent
+  (`<session>-agent-<id>`): the paths, sizes and modification times of
+  the last 256 files whose outline the context was shown, no text,
+  removed at a compaction or `/clear`; each guard keeps the call it
+  refused last as `<guard>-refused` (`read-refused`, `diff-refused`).
+  Beside them, per session and per subagent: `edited-files` (how far the transcript was read, then the
   paths of the last 256 files it edited) and `retried-<guard>` (how many
   refused calls were made again, a number).
 - The orientation a subagent is given is kept in

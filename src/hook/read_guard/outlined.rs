@@ -7,27 +7,28 @@
 //! records. Per context, as `Memory` tells them apart, one record to a file
 //! (path, size and modification time), the last `OUTLINED_CAP` of them.
 //! Together refusals judge files that are not long, which have no outline
-//! to show, so being outlined does not lift them.
+//! to show, so being outlined does not lift them. A compaction or a
+//! `/clear` forgets them: the outlines left the context.
 
 use super::call;
+use super::stamp::{Stamp, Stamped};
 use crate::hook::board_memory::Memory;
-use crate::hook::reread_guard::{Record, Stamp, Store};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 const OUTLINED_FILE: &str = "outlined-files";
 /// The most files kept: an older one is dropped.
 pub const OUTLINED_CAP: usize = 256;
+/// The `SessionStart` sources after which the context holds no outline.
+const EMPTIED_SOURCES: &[&str] = &["compact", "clear"];
 
 pub struct Outlined<'a> {
-    store: Store<'a>,
+    memory: &'a Memory,
 }
 
 impl<'a> Outlined<'a> {
     pub fn new(memory: &'a Memory) -> Self {
-        Outlined {
-            store: Store::in_file(memory, OUTLINED_FILE, OUTLINED_CAP),
-        }
+        Outlined { memory }
     }
 
     /// Whether the outline of `file` (canonical) was shown while it was as
@@ -35,8 +36,7 @@ impl<'a> Outlined<'a> {
     /// matches, and is outlined again: the outline shown may have moved.
     pub fn has(&self, file: &Path) -> bool {
         Stamp::of(file).is_some_and(|stamp| {
-            self.store
-                .records()
+            self.records()
                 .iter()
                 .any(|record| record.path == file && record.stamp == stamp)
         })
@@ -44,19 +44,32 @@ impl<'a> Outlined<'a> {
 
     /// Keeps `files` (canonical) as outlined, each once, the newest last.
     pub fn add(&self, files: &[PathBuf]) {
-        let added: Vec<Record> = files.iter().filter_map(|file| record_of(file)).collect();
+        let added: Vec<Stamped> = files.iter().filter_map(|file| Stamped::of(file)).collect();
         if added.is_empty() {
             return;
         }
-        let kept = self.store.records();
+        let kept = self.records();
         let others = kept
             .iter()
             .filter(|record| added.iter().all(|new| new.path != record.path));
-        self.store.keep(others.chain(&added));
+        let mut lines: Vec<String> = others.chain(&added).filter_map(Stamped::to_line).collect();
+        let dropped = lines.len().saturating_sub(OUTLINED_CAP);
+        lines.drain(..dropped);
+        self.memory.write(OUTLINED_FILE, &(lines.join("\n") + "\n"));
     }
 
     pub fn forget(&self) {
-        self.store.clear();
+        self.memory.forget(OUTLINED_FILE);
+    }
+
+    /// Every file kept, oldest first.
+    fn records(&self) -> Vec<Stamped> {
+        self.memory
+            .read(OUTLINED_FILE)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(Stamped::from_line)
+            .collect()
     }
 }
 
@@ -72,12 +85,19 @@ pub fn record(sessions: &Path, event: &Value) {
     }
 }
 
-fn record_of(file: &Path) -> Option<Record> {
-    Some(Record {
-        path: file.to_path_buf(),
-        first: 1,
-        last: None,
-        stamp: Stamp::of(file)?,
-        opens_edit: false,
-    })
+/// Forgets the outlines of the context of `event`, after `PostCompact`.
+pub fn forget(sessions: &Path, event: &Value) {
+    if !sessions.is_absolute() {
+        return;
+    }
+    if let Some(memory) = Memory::of(sessions, event) {
+        Outlined::new(&memory).forget();
+    }
+}
+
+/// Forgets them on a `SessionStart` after a compaction or a `/clear`.
+pub fn forget_at_start(sessions: &Path, event: &Value) {
+    if EMPTIED_SOURCES.contains(&event["source"].as_str().unwrap_or_default()) {
+        forget(sessions, event);
+    }
 }

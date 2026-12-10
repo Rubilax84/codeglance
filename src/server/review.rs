@@ -15,17 +15,17 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ReviewDiffArgs {
-    /// The git ref the change is measured from: a branch, a tag or a commit, such as origin/dev.
+    /// Git ref to measure from: branch, tag or commit, e.g. origin/dev.
     #[serde(rename = "ref")]
     pub reference: String,
-    /// Optional: how many levels of callers to follow by name for the tests that reach each definition, 1 to 3 (default 2; 1 is direct uses only).
+    /// Optional: levels of callers followed for tests, 1 to 3 (default 2).
     pub depth: Option<usize>,
 }
 
 #[tool_router(router = review_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Review a change since a git ref: for each definition it adds or rewrites, where it is used and which tests name it, and (by name, approximate) the callers of its callers and the tests reached through them; then each type it grows measured whole (fields, deps, methods, every file it spans), asked whether it still does one job past the limits. Call it before reviewing a branch or giving a SOLID verdict, then read every part it lists.",
+        description = "Review a change since a git ref: each definition it adds or rewrites with its uses and the tests reaching it (by name, approximate), then each type it grows measured whole. Call before reviewing a branch or a SOLID verdict; read every part it lists.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

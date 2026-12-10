@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+Measured on two days of agents' transcripts, the hook's refusals cost more
+than they saved: each one is one more model response that reads the whole
+context again, about 15,000 input-token equivalents, and most refused
+reads were of files under 250 lines.
+
+- **The read guard refuses only files over 400 lines** (was 150), whole or
+  a range of 80% of them, and files read together only past 1,600 lines
+  (was 600). A file up to 400 lines costs about what the refusal does.
+- **The grep guard refuses only a grep that is the whole command** and
+  asks for the place of a definition: the refusal is the answer, with no
+  call to make again. A grep among other commands runs (the agent had to
+  send the rest again), and so does one that asks for the lines around a
+  match (`-A`, `-B`, `-C`), whose lines are what the definition's read
+  prints.
+- **Reading a file again is no longer refused.** Most refused rereads were
+  made again at once, each a response for nothing. The reread guard and
+  its `reread-records` are gone; `outlined-files` keeps only the path,
+  size and modification time (an older version's lines are dropped, and
+  such a file is outlined once more).
+- **Shorter tool text.** The tool and parameter descriptions are 42%
+  shorter (5,086 to 2,965 characters) and the server's instructions 43%
+  (1,707 to 965); names and schemas are unchanged, and `tools/list` is
+  7,288 characters of JSON instead of 9,411. They ride in every request of
+  every agent.
+
 ## 0.7.1 - 2026-12-10
 
 - **`codeglance doctor` reads a hook behind envai's guard.** envai 0.18.1

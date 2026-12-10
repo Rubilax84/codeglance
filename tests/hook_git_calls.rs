@@ -3,6 +3,7 @@
 
 mod support;
 
+use codeglance::hook::TOGETHER_LINES;
 use serde_json::json;
 use std::ffi::OsStr;
 use std::fs;
@@ -12,6 +13,9 @@ use support::TempRepo;
 use support::hook_run::hook_with_env;
 
 const FILES: usize = 40;
+/// The lines of each, so that the files git keeps pass the lines read
+/// together and two of them do not.
+const EACH: usize = TOGETHER_LINES / (FILES - FILES / 10) + 1;
 
 /// A `git` first on the path that logs each call to `log` and runs git.
 fn logging_git(bin: &Path, log: &Path) -> std::ffi::OsString {
@@ -45,7 +49,7 @@ fn files_read_together_are_asked_of_git_in_one_call() {
             0 => format!("src/vendor{n}.ts"),
             _ => format!("src/f{n}.ts"),
         };
-        repo.write(&name, &"export const x = 1;\n".repeat(20));
+        repo.write(&name, &"export const x = 1;\n".repeat(EACH));
     }
     repo.commit();
     let tools = tempfile::tempdir().unwrap();

@@ -28,27 +28,20 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub const SERVER_NAME: &str = "codeglance";
-const INSTRUCTIONS: &str = "Use these tools before Read and grep in Bash: their answers come from \
-a cache and cost a small part of the tokens. Before reading a source file longer than about 150 \
-lines, call map_file and then Read only the line range you need. To find where a function, \
-class, type or constant is defined, call find_symbol instead of grep. To see \
-the code of a function, method, class or type you can name, call read_symbol: one call instead \
-of find_symbol and then Read (Read the lines before you edit them). To see what a directory or \
-project holds, call map_project instead of listing and opening files; list_projects names the \
-projects of a monorepo. Use grep in Bash for text and for every place something is used. Every \
-tool but the board's and review_diff takes an optional `repo`, the absolute path of a repository \
-inside this folder, to answer about it instead of this one.";
-const SEARCH_INSTRUCTIONS: &str = " When you do not know the name, call search_code with what \
-the code does before guessing names with grep.";
+const INSTRUCTIONS: &str = "Prefer these tools to Read and grep in Bash: they answer from a cache \
+for a fraction of the tokens. Before reading a source file over about 400 lines, call map_file, \
+then Read only the range you need. Find a definition with find_symbol, not grep; see its code \
+with read_symbol (Read the lines before editing them). See what a directory holds with \
+map_project; list_projects names a monorepo's projects. Use grep in Bash for text and every use \
+of a name. Most tools take `repo`, to ask about another repository in this folder.";
+const SEARCH_INSTRUCTIONS: &str = " Not knowing the name, ask search_code what the code does \
+before guessing names with grep.";
 /// One line a tool, with what it takes: for a client whose tools load
 /// lazily (Antigravity), where an agent its own instructions send to `rg`
 /// does not look the tools up before the first call.
-const CHEAT_SHEET: &str = " The tools in short, called by name even before they load: \
-map_file {path} outlines one file, each definition with its line range; find_symbol {name} \
-lists where a name is defined, as path:line; read_symbol {name, or Class.method} prints the \
-source of one definition.";
-const SEARCH_CHEAT_SHEET: &str = " search_code {query: what the code does, in plain words} \
-lists the closest functions and classes as path:start-end.";
+const CHEAT_SHEET: &str = " Callable by name before they load: map_file {path}, find_symbol \
+{name}, read_symbol {name, or Class.method}.";
+const SEARCH_CHEAT_SHEET: &str = " search_code {query}.";
 const SEARCH_TOOL: &str = "search_code";
 /// The `_meta` key Claude Code reads to list a tool in the prompt itself instead of deferring it
 /// behind tool search: an agent skips the search step, so a deferred tool is a tool never called.

@@ -35,13 +35,16 @@ mod message;
 mod outlined;
 mod reads;
 mod source;
+mod stamp;
 mod together;
 
 pub use edited::SCAN_MAX_BYTES;
 pub use in_hand::Boards;
-pub(super) use outlined::{Outlined, record as record_outlines};
-pub(super) use reads::{FileRead, READ_TOOL, only_file_reads};
-pub(super) use source::{ignored_by_git, repository_of};
+pub(super) use outlined::{
+    forget as forget_outlines, forget_at_start as forget_outlines_at_start,
+    record as record_outlines,
+};
+pub(super) use source::repository_of;
 pub use together::TOGETHER_LINES;
 
 use super::BASH_TOOL;
@@ -55,14 +58,22 @@ use crate::render;
 use crate::roots::Reach;
 use in_hand::InHand;
 use message::{base_of, cap_outline, folder_of, name_of};
+use outlined::Outlined;
 use reads::file_reads;
 use serde_json::Value;
-use source::SourceRead;
+use source::{SourceRead, ignored_by_git};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
 /// A file up to this many lines is cheaper to read than to outline first.
-pub const LONG_FILE_LINES: usize = 150;
+/// A refusal costs one more model response, which reads the whole context
+/// again: about 15,000 input-token equivalents measured over 335 refusals
+/// in agents' transcripts, cache reads at a tenth of the price. A file of
+/// this many lines is about 4,000 tokens, written to the cache once and
+/// read again by every later response; only past it does what the outline
+/// leaves unread pay for that response. At 150, half the files refused
+/// were under 250 lines and the refusals cost more than they saved.
+pub const LONG_FILE_LINES: usize = 400;
 /// A range that takes at least this share of a long file, in percent,
 /// reads it whole: what it leaves unread is too little for the outline to
 /// pay for itself.
