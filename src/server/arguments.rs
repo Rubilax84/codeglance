@@ -102,17 +102,24 @@ fn kind(schema: &Value) -> Option<String> {
 }
 
 /// Up to the first full stop that ends a sentence, without it.
+/// Whether a period followed by `rest` ends a sentence: the end of the
+/// text, or a space and then a capital. "e.g. `origin/dev`" goes on.
+fn ends_sentence(rest: &str) -> bool {
+    let mut chars = rest.chars();
+    match chars.next() {
+        None => true,
+        Some(c) if c.is_whitespace() => chars
+            .find(|c| !c.is_whitespace())
+            .is_none_or(char::is_uppercase),
+        Some(_) => false,
+    }
+}
+
 fn first_sentence(text: &str) -> &str {
     let text = text.trim();
     let end = text
         .char_indices()
-        .find(|(at, c)| {
-            *c == '.'
-                && text[at + 1..]
-                    .chars()
-                    .next()
-                    .is_none_or(char::is_whitespace)
-        })
+        .find(|(at, c)| *c == '.' && ends_sentence(&text[at + 1..]))
         .map_or(text.len(), |(at, _)| at);
     text[..end].trim()
 }
@@ -197,6 +204,11 @@ mod tests {
         assert_eq!(first_sentence("Rank v1.2 files"), "Rank v1.2 files");
         assert_eq!(first_sentence("One. Two."), "One");
         assert_eq!(first_sentence("Ends here."), "Ends here");
+        assert_eq!(
+            first_sentence("A ref, e.g. `dev`, or a tag. More."),
+            "A ref, e.g. `dev`, or a tag"
+        );
+        assert_eq!(first_sentence("Trailing.  "), "Trailing");
     }
 
     #[test]
