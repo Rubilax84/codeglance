@@ -190,6 +190,14 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Print as one JSON array the permission rules, `mcp(<server>/<tool>)`,
+    /// for every tool of the server that only reads, for an agent's
+    /// launcher to allow. Needs no repository.
+    AgyAllow {
+        /// The name the server is registered under in the agent.
+        #[arg(long, value_name = "NAME", default_value = super::agy_allow::DEFAULT_SERVER)]
+        server: String,
+    },
     /// Download the semantic search model once (macOS, 252 MB): checked
     /// against its pinned checksum, unpacked into ~/.cache/codeglance/coreml.
     Model,

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **A call with wrong arguments is told what the tool takes.** rmcp
+  answered `failed to deserialize parameters: missing field ...` and
+  nothing else, and an agent that had never seen the schemas kept
+  guessing. The message now stays first and a line follows, written from
+  the listed schema: `review_diff takes: ref (required, string) - ...;
+  depth (integer) - ...`.
+- **`codeglance agy-allow [--server NAME]`** prints, as one JSON array,
+  `mcp(NAME/tool)` for every tool that declares itself read-only (the
+  board's writing tools are not in it), for Antigravity launcher scripts
+  that had the list typed by hand. No repository is needed; a name outside
+  `[A-Za-z0-9_-]` is refused.
+
 ## 0.8.1 - 2026-12-10
 
 - **A grep in Bash for where a name is defined is told where it is.**

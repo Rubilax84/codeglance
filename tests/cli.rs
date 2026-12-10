@@ -379,3 +379,34 @@ fn a_command_s_paths_are_relative_to_the_current_directory() {
         "{from_elsewhere}"
     );
 }
+
+/// What `codeglance agy-allow` prints for `args`, from a folder that is no
+/// repository.
+fn agy_allow(args: &[&str]) -> std::process::Output {
+    let nowhere = tempfile::tempdir().unwrap();
+    Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .arg("agy-allow")
+        .args(args)
+        .current_dir(nowhere.path())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn agy_allow_prints_the_read_only_tools_as_one_json_array_for_the_default_server() {
+    let out = agy_allow(&[]);
+    assert!(out.status.success());
+    let rules: Vec<String> = serde_json::from_str(&stdout(&out)).unwrap();
+    assert!(rules.contains(&"mcp(codeglance/review_diff)".to_owned()));
+    assert!(!rules.iter().any(|rule| rule.contains("/claim)")));
+    let named = agy_allow(&["--server", "cg_x"]);
+    assert!(stdout(&named).contains("mcp(cg_x/dead_code)"));
+}
+
+#[test]
+fn agy_allow_refuses_a_server_name_that_would_break_the_rule() {
+    let out = agy_allow(&["--server", "a\")"]);
+    assert!(!out.status.success());
+    assert!(stdout(&out).is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("server name"));
+}

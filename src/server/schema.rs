@@ -68,10 +68,7 @@ mod tests {
 
     /// Every tool the server can list, search_code and the board included.
     fn every_tool() -> ToolRouter<Server> {
-        let mut router = Server::structure_router();
-        router.merge(Server::board_router());
-        router.merge(Server::review_router());
-        router.merge(Server::dead_router());
+        let mut router = super::super::allow::every_router();
         slim_router(&mut router);
         router
     }

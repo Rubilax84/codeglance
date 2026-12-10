@@ -2,6 +2,8 @@
 //! search_code only when a model was found. A failure is a tool error the
 //! model reads, never a crash of the server.
 
+mod allow;
+mod arguments;
 mod board;
 mod dead;
 mod review;
@@ -17,15 +19,19 @@ use crate::search::Search;
 use crate::tools::Tools;
 use anyhow::Result;
 use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::model::{
-    CacheScope, CallToolResult, ContentBlock, Implementation, ListToolsResult, MetaObject,
-    PaginatedRequestParams, ProtocolVersion, ResultType, ServerCapabilities, ServerConfig, Tool,
+    CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+    Implementation, ListToolsResult, MetaObject, PaginatedRequestParams, ProtocolVersion,
+    ResultType, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool_handler, transport::stdio};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::Arc;
+
+pub use allow::{allow_rules, read_only_tools};
 
 pub const SERVER_NAME: &str = "codeglance";
 const INSTRUCTIONS: &str = "Prefer these tools to Read and grep in Bash: they answer from a cache \
@@ -125,6 +131,19 @@ impl ServerHandler for Server {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(SERVER_NAME, env!("CARGO_PKG_VERSION")))
             .with_instructions(instructions(self.searches, self.seats.is_some()))
+    }
+
+    /// The tool router's call; an argument that does not fit is answered
+    /// with the arguments the tool takes (`arguments`).
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let name = request.name.clone();
+        let tcc = ToolCallContext::new(self, request, context);
+        let response = self.tool_router.call(tcc).await?;
+        Ok(arguments::explained(response, self.tool_router.get(&name)))
     }
 
     /// The tool router's own listing, after the session's seat is taken:
