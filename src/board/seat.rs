@@ -36,6 +36,9 @@ pub struct Seat {
     mark: Mutex<Option<MarkGuard>>,
 }
 
+/// What a claim answers when no other agent holds any of its files.
+const NOBODY_ELSE: &str = "\nNo other agent holds them: nothing to tell the user.";
+
 impl Seat {
     /// A seat for the process `pid` serving an agent not named yet.
     pub fn served(board: Board, root: PathBuf, pid: u32) -> Seat {
@@ -188,7 +191,11 @@ impl Seat {
                 None => "",
             }
         );
-        if !held.is_empty() {
+        // Said either way: told only "Claimed", a model has reported its own
+        // claim to the user as files someone holds.
+        if held.is_empty() {
+            answer.push_str(NOBODY_ELSE);
+        } else {
             answer.push_str(&format!(
                 "\n{}. Agree with them before changing these, or wait.",
                 held.join("; ")
@@ -361,6 +368,7 @@ mod tests {
             file.contains("src/long.ts is claimed by them too"),
             "{file}"
         );
+        assert!(!file.contains(NOBODY_ELSE.trim()), "{file}");
         let back = claim(&them, "./src/../src");
         assert!(back.contains("src/ is claimed by me too"), "{back}");
         if repo.root.join("SRC/LONG.TS").exists() {
@@ -385,6 +393,7 @@ mod tests {
             "{answer}"
         );
         assert!(!answer.contains("session ends"), "no process holds it");
+        assert!(answer.ends_with(NOBODY_ELSE), "{answer}");
         let mine = me
             .claim(
                 &[repo.root.join("src/a.rs").to_string_lossy().into_owned()],

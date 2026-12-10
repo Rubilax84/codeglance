@@ -15,7 +15,9 @@ use serde::Deserialize;
 /// What the server tells the agent about the board, after the other tools.
 pub const BOARD_INSTRUCTIONS: &str = " Other agents (Claude, Codex, Gemini and others) may be \
 working in this repository at the same time: call board at the start of a task, claim the files \
-you are about to change and release them when done, and note a decision others should know.";
+you are about to change and release them when done, and note a decision others should know. \
+A claim is bookkeeping for the other agents: mention it to the user only when someone else holds \
+the files.";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct NoteArgs {
