@@ -148,20 +148,38 @@ fn without_a_model_search_code_is_not_listed() {
     client.finish();
 }
 
-/// A deferred tool waits behind tool search, a step agents skip; only
-/// review_diff and dead_code, called once a review or a clean-up and not
-/// before every Read, wait.
+/// A deferred tool waits behind tool search, a step agents skip: the
+/// tools called before a Read or a grep are listed up front. The board's,
+/// list_projects, review_diff and dead_code, called once a task or less,
+/// wait, and the instructions name them so a search finds them.
 #[test]
-fn every_tool_but_review_diff_and_dead_code_is_listed_as_always_loaded() {
+fn only_the_navigation_tools_are_listed_as_always_loaded() {
     let repo = TempRepo::new();
     repo.write("a.ts", "export function a() {}\n").commit();
     let mut client = Client::start(&repo);
-    client.initialize();
+    let instructions = client.initialize();
+    assert_eq!(
+        client.always_loaded(2),
+        ["find_symbol", "map_file", "map_project", "read_symbol"]
+    );
     let mut deferred = client.tool_names(3);
-    deferred.retain(|tool| !client.always_loaded(2).contains(tool));
+    deferred.retain(|tool| !client.always_loaded(4).contains(tool));
     deferred.sort();
-    assert_eq!(deferred, ["dead_code", "review_diff"]);
-    assert_eq!(client.always_loaded(4).len(), 9);
+    assert_eq!(
+        deferred,
+        [
+            "board",
+            "claim",
+            "dead_code",
+            "list_projects",
+            "note",
+            "release",
+            "review_diff"
+        ]
+    );
+    for tool in ["board", "claim", "list_projects", "note", "release"] {
+        assert!(instructions.contains(tool), "{tool}: {instructions}");
+    }
     client.finish();
 }
 

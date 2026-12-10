@@ -189,13 +189,15 @@ fn a_session_that_ignores_refusals_pays_for_two_and_then_reads_with_the_outline(
     assert_eq!(notes, 6 - IGNORED_AFTER);
 }
 
-/// The lines around a match are what a read of the definition prints: the
-/// grep runs, and costs no round trip.
+/// A grep for a definition, for its place or for the lines around it,
+/// runs: refused ones were grepped again at once as often as not, so a
+/// refusal cost a round trip it seldom saved.
 #[test]
-fn a_grep_for_the_lines_around_a_definition_runs() {
+fn a_grep_for_a_definition_runs() {
     let session = Session::new();
     let mut cost = Cost::default();
     for command in [
+        "grep -rn 'class Cart' src",
         "grep -n -A 8 'class Cart' src",
         "rg -C 3 'class Cart' src/cart.ts | head -20",
         "cd src && grep -B 2 -A 6 'class Cart' cart.ts",
@@ -206,22 +208,7 @@ fn a_grep_for_the_lines_around_a_definition_runs() {
             &mut cost,
         );
     }
-    eprintln!("3 greps for a body: {cost:?}");
     assert_eq!(cost, Cost::default());
-    let mut located = Cost::default();
-    session.call(
-        &session.event("Bash", json!({"command": "grep -rn 'class Cart' src"})),
-        |reason| reason.contains("src/cart.ts:1"),
-        &mut located,
-    );
-    assert_eq!(
-        located,
-        Cost {
-            refused: 1,
-            made_again: 0
-        },
-        "a grep for the place gets the place"
-    );
 }
 
 #[test]
@@ -236,8 +223,8 @@ fn a_note_never_hides_another_guard_s_refusal() {
         cost.made_again, IGNORED_AFTER,
         "the session ignores refusals"
     );
-    // A long file read whole now runs with its outline as a note; the
-    // commit in the same line takes a change another agent claimed.
+    // A long file read beside a commit is not judged; the commit takes a
+    // change another agent claimed.
     session.claimed_as("codex", "src/cart.ts", None);
     session.repo.write("src/cart.ts", "export class Cart {}\n");
     session.repo.git(&["add", "src/cart.ts"]);

@@ -1,7 +1,6 @@
 //! Claude Code hooks, one command for all of them: `codeglance hook` reads
 //! the event on stdin and answers by its name. `read_guard` sends an agent
-//! to the outline instead of reading a long file whole; `grep_guard`
-//! answers a grep for where a name is defined with the definitions. `roster`
+//! to the outline instead of reading a long file whole. `roster`
 //! tells a session that starts which other sessions of the project work now or worked last, and
 //! `same_file` tells one that edited a file that another working now
 //! changed it a moment ago. `diff_guard` answers a `git diff`, `git show`
@@ -28,7 +27,6 @@ pub(crate) mod diff_guard;
 mod edit_lines;
 mod edits;
 mod glob;
-mod grep_guard;
 mod hatch;
 mod orientation;
 mod own_claims;
@@ -43,7 +41,6 @@ pub use board_session::BoardSession;
 pub use commit_guard::CommitGuard;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
-pub use grep_guard::{GrepGuard, MOST_PATHS};
 pub use hatch::IGNORED_AFTER;
 pub use orientation::{MAX_LINES as ORIENTATION_MAX_LINES, Orientation};
 pub use read_guard::{
@@ -164,9 +161,8 @@ fn read_guard() -> ReadGuard {
 
 /// Why the `PreToolUse` event should not run, from a guard but the read one.
 fn other_refusal(event: &Value) -> Option<String> {
-    GrepGuard::new(sessions_dir().unwrap_or_default())
+    DiffGuard::standard(sessions_dir()?)
         .refusal(event)
-        .or_else(|| DiffGuard::standard(sessions_dir()?).refusal(event))
         .or_else(|| {
             let (sessions, boards) = board_places(&sessions_dir()?)?;
             CommitGuard::standard(sessions, boards).refusal(event, board::now())

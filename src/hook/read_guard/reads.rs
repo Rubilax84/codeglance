@@ -18,8 +18,8 @@ const EXPANDED: &[char] = &[ANY_RUN, ANY_ONE, '{', '}'];
 /// it the command is not, rather than open them all to count their lines.
 pub const EXPANDED_MAX: usize = 256;
 
-/// The reads of a Read call, or of every plain command of a Bash call that
-/// prints a file or a range of it, resolved against the event's cwd.
+/// The reads of a Read call, or of a Bash call that does nothing but read
+/// files (and `cd`), resolved against the event's cwd.
 pub fn file_reads(event: &Value) -> Vec<FileRead> {
     let input = &event["tool_input"];
     let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
@@ -53,20 +53,18 @@ fn resolved(reads: Vec<FileRead>, cwd: &Path) -> Vec<FileRead> {
         .collect()
 }
 
-/// The reads of every plain command of `command` that prints what it reads,
-/// each under the directories its earlier plain `cd`s moved to (`~` from
-/// `home`, the rest from `cwd`). The globs and braces of a `cat` with no
-/// quote in it stand for the files they match there. A command with a
-/// pipe that filters what it prints, a redirection other than of its
-/// errors (`2>/dev/null`, `2>&1`) or another expansion is
-/// not judged, nor is anything after a `cd` it cannot follow; a pipe into
-/// it is nothing, since these read files.
+/// The reads of `command` when it is nothing but plain reads and `cd`s,
+/// each read under the directories the `cd`s before it moved to (`~` from
+/// `home`, the rest from `cwd`); none otherwise. A read among other
+/// commands runs: a refusal would have the agent send the rest again, one
+/// more response that reads the whole context. So does a pipeline, which
+/// filters what the read prints or adds another command. The globs and
+/// braces of a `cat` with no quote in it stand for the files they match
+/// there. A redirection other than of errors (`2>/dev/null`, `2>&1`) or
+/// another expansion leaves the command unjudged.
 fn command_reads(command: &str, home: Option<&Path>, cwd: &Path) -> Vec<FileRead> {
     let words_of = |text: &str, dir: &Path| words_of(text, &cwd.join(dir));
-    shell::segment_reads(&segments(command), home, &words_of)
-        .into_iter()
-        .flat_map(|(_, reads)| reads)
-        .collect()
+    shell::only_reads(&segments(command), home, &words_of).unwrap_or_default()
 }
 
 /// The simple commands of `command`, the redirections of its errors left
@@ -160,21 +158,35 @@ mod tests {
     }
 
     #[test]
-    fn every_plain_cat_of_a_compound_command_is_found() {
+    fn a_command_of_reads_alone_is_judged() {
         assert_eq!(reads("cat a.ts"), [whole("a.ts")]);
         assert_eq!(targets("  cat   src/a.ts "), ["src/a.ts"]);
         assert_eq!(targets("cat a.ts b.ts"), ["a.ts", "b.ts"]);
+        assert_eq!(targets("cat REVIEW.md; cat a.ts"), ["REVIEW.md", "a.ts"]);
         assert_eq!(
-            targets("cat REVIEW.md; grep -n x CLAUDE.md | head; cat a.ts"),
-            ["REVIEW.md", "a.ts"]
+            targets("cat a.ts && head -n 5 b.ts\ncat c.ts"),
+            ["a.ts", "b.ts", "c.ts"]
         );
-        assert_eq!(targets("ls && cat a.ts\ncat b.ts"), ["a.ts", "b.ts"]);
-        assert_eq!(targets("false || cat a.ts"), ["a.ts"]);
-        assert_eq!(
-            targets("ls | cat a.ts"),
-            ["a.ts"],
-            "a cat of files reads no pipe"
-        );
+    }
+
+    /// A refusal of a read among other commands has the agent send the
+    /// rest again: one more response, for the lines of one file.
+    #[test]
+    fn a_read_among_other_commands_or_in_a_pipeline_is_not_judged() {
+        for command in [
+            "cat REVIEW.md; grep -n x CLAUDE.md | head; cat a.ts",
+            "ls && cat a.ts",
+            "cat a.ts && git status",
+            "false || cat a.ts",
+            "ls | cat a.ts",
+            "cat a.ts | head -20",
+            "cat a.ts | cat",
+            "git status; sed -n 1,900p a.ts",
+            "x=$(cd r && pwd); cat a.ts",
+            "x=$(cat a.ts)",
+        ] {
+            assert!(targets(command).is_empty(), "{command}");
+        }
     }
 
     #[test]
@@ -188,8 +200,6 @@ mod tests {
         assert_eq!(targets("cat a.ts; cd /x; cat b.ts"), ["a.ts", "/x/b.ts"]);
         assert_eq!(targets("cd ~/r && cat a.ts"), ["/home/me/r/a.ts"]);
         assert_eq!(targets("cd ~ && cat a.ts"), ["/home/me/a.ts"]);
-        assert_eq!(targets("x=$(cd r && pwd); cat a.ts"), ["a.ts"]);
-        assert_eq!(targets("(cat a.ts)"), ["a.ts"]);
         assert_eq!(
             reads("cd /r && sed -n 1,20p a.ts"),
             [range("/r/a.ts", 1, 20)],
@@ -204,19 +214,14 @@ mod tests {
             "ls | cd r && cat a.ts",
             "cd r | ls; cat a.ts",
             "(cd r && ls); cat a.ts",
-            "x=$(cat a.ts)",
+            "cat a.ts; cd $X; cat b.ts",
         ] {
             assert!(targets(lost).is_empty(), "{lost}");
         }
         assert_eq!(
-            targets("cat a.ts; cd $X; cat b.ts"),
-            ["a.ts"],
-            "nothing after a lost cd"
-        );
-        assert_eq!(
-            targets("cd \"my dir\" && cat 'a b.ts' \"c.ts\" &"),
+            targets("cd \"my dir\" && cat 'a b.ts' \"c.ts\""),
             ["my dir/a b.ts", "my dir/c.ts"],
-            "quoted words are words, and a cat in the background still prints"
+            "quoted words are words"
         );
     }
 

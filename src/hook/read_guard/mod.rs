@@ -18,7 +18,9 @@
 //! outline stops at the error, and the read is the only way past it.
 //!
 //! It only ever refuses, adds context or stays silent: whatever it cannot
-//! judge (another tool, a range over a part of the file, a language
+//! judge (another tool, a read among other commands or in a pipeline,
+//! whose refusal would have the agent send the rest again, a range over a
+//! part of the file, a language
 //! without an outliner, a file outside git or ignored by it, a file of a
 //! repository beyond the session's reach (`Reach`: a refusal comes before
 //! the user is asked, and would show that repository's outline), input it
@@ -47,7 +49,6 @@ pub(super) use outlined::{
 pub(super) use source::repository_of;
 pub use together::TOGETHER_LINES;
 
-use super::BASH_TOOL;
 use super::board_memory::Memory;
 use super::command_paths::CommandPaths;
 use super::hatch::Hatch;
@@ -135,7 +136,8 @@ impl ReadGuard {
     /// it, let it run with a note, or `None` to let it run as it is.
     pub fn verdict(&self, event: &Value) -> Option<Verdict> {
         let reach = Reach::of_cwd(Path::new(event["cwd"].as_str()?))?;
-        let reads: Vec<SourceRead> = file_reads(event)
+        let asked = file_reads(event);
+        let reads: Vec<SourceRead> = asked
             .iter()
             .filter_map(|read| SourceRead::of(&self.outliners, read))
             .collect();
@@ -179,8 +181,8 @@ impl ReadGuard {
             Some(base) => CommandPaths::of(event).named(base, &names[0]),
             None => names[0].clone(),
         };
-        let bash = event["tool_name"].as_str() == Some(BASH_TOOL);
-        let mut reason = message::refusal(&refused, &names, &command, together, bash);
+        let rest = asked.len() > refused.len();
+        let mut reason = message::refusal(&refused, &names, &command, together, rest);
         let outline = match (together, refused.as_slice()) {
             (false, [one]) => self.outline_of(one, &command),
             _ => None,

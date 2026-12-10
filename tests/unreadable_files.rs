@@ -7,12 +7,10 @@
 mod support;
 
 use codeglance::cache::MemoryCache;
-use codeglance::find::Asked;
 use codeglance::index::Index;
-use codeglance::outline::{Outliners, SymbolKind};
+use codeglance::outline::Outliners;
 use codeglance::outlines::{MAX_PARSE_BYTES, Outlines};
 use codeglance::review::Review;
-use codeglance::tools::Exact;
 use codeglance::vectors::MemoryVectors;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -166,21 +164,5 @@ fn a_file_too_large_to_outline_is_named_and_a_grep_over_it_runs() {
     assert_eq!(
         tools.read_symbol("hidden", None).unwrap(),
         format!("no definition of `hidden`\n{line}")
-    );
-    let asked = |name| Asked {
-        name,
-        kinds: &[SymbolKind::Function],
-        longer: false,
-    };
-    let repo_now = repo.scan();
-    let everywhere = |_: &str| true;
-    let exact = tools.exact_definitions(&repo_now, asked("hidden"), None, &everywhere);
-    assert_eq!(exact.unwrap(), Exact::Unknown);
-    let only_small = |path: &str| path == "small.ts";
-    let exact = tools.exact_definitions(&repo_now, asked("hidden"), None, &only_small);
-    assert_eq!(
-        exact.unwrap(),
-        Exact::Nowhere,
-        "the large file is not searched"
     );
 }

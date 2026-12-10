@@ -159,7 +159,7 @@ fn agy_view_file_and_read_file_refuse_long_files_and_allow_small_ranges() {
 }
 
 #[test]
-fn agy_run_command_applies_read_and_grep_guards_and_prints_nothing_otherwise() {
+fn agy_run_command_applies_the_read_guard_and_prints_nothing_otherwise() {
     let repo = cart();
     repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
 
@@ -174,16 +174,14 @@ fn agy_run_command_applies_read_and_grep_guards_and_prints_nothing_otherwise() {
         Some(claude_cat),
     );
 
-    let grep_cmd = r#"grep -rn "export class Cart" libs"#;
-    let claude_grep =
-        refused_in_session("Bash", repo.root(), json!({"command": grep_cmd})).unwrap();
     assert_eq!(
-        agy_denied(&agy_pre_tool_use(
+        agy_pre_tool_use(
             repo.root(),
             "run_command",
-            json!({ "CommandLine": grep_cmd }),
-        )),
-        Some(claude_grep),
+            json!({ "CommandLine": r#"grep -rn "export class Cart" libs"# }),
+        ),
+        "",
+        "a grep for a definition runs"
     );
 
     assert_eq!(
@@ -196,13 +194,14 @@ fn agy_run_command_applies_read_and_grep_guards_and_prints_nothing_otherwise() {
 #[test]
 fn agy_a_refused_call_made_again_runs_once_in_its_own_conversation() {
     let repo = cart();
+    repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
     let home = tempfile::tempdir().unwrap();
-    let grep = json!({ "CommandLine": r#"grep -rn "export class Cart" libs"# });
+    let cat = json!({ "CommandLine": "cat src/long.ts" });
     let call = |conversation: &str| {
         agy_at_home(
             repo.root(),
             "run_command",
-            grep.clone(),
+            cat.clone(),
             conversation,
             home.path(),
         )
@@ -210,11 +209,6 @@ fn agy_a_refused_call_made_again_runs_once_in_its_own_conversation() {
     let first = agy_denied(&call("c1")).expect("refused");
     assert!(first.contains("make this same call again"), "{first}");
     assert_eq!(call("c1"), "", "made again, it runs");
-    assert!(agy_denied(&call("c1")).is_some(), "the way past is used up");
-    assert!(
-        agy_denied(&call("c1")).is_none(),
-        "refused again, then made again"
-    );
     assert!(
         agy_denied(&call("c2")).is_some(),
         "another conversation has its own"

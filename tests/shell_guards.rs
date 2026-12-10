@@ -1,6 +1,6 @@
-//! The guards in the shell: a long source file printed whole, or a grep
-//! for where a name is defined, is refused in Claude Code's `Bash` and in
-//! Antigravity's `run_command` alike; whatever else a command does runs.
+//! The guards in the shell: a long source file printed whole is refused in
+//! Claude Code's `Bash` and in Antigravity's `run_command` alike; whatever
+//! else a command does runs.
 
 mod support;
 
@@ -71,10 +71,9 @@ fn run_command(cwd: &Path, command: &str) -> Option<String> {
 
 /// Each command refused in both shells, with what its refusal names.
 #[test]
-fn a_long_source_read_whole_or_a_definition_grep_is_refused_in_both_shells() {
+fn a_long_source_read_whole_is_refused_in_both_shells() {
     let repo = repo();
     let outline = ["map_file", "codeglance file src/long.ts"];
-    let definitions = ["src/cart.ts", "class", "codeglance read Cart"];
     for (command, names) in [
         ("cat src/long.ts", &outline[..]),
         ("cat -n src/long.ts 2>/dev/null", &outline[..]),
@@ -83,12 +82,6 @@ fn a_long_source_read_whole_or_a_definition_grep_is_refused_in_both_shells() {
         ("head -9999 src/long.ts", &outline[..]),
         ("tail -n +1 src/long.ts", &outline[..]),
         ("sed -n 1,999p src/long.ts", &outline[..]),
-        ("grep -rn 'class Cart' src", &definitions[..]),
-        ("rg -n 'class Cart' src", &definitions[..]),
-        (
-            "grep -rn \"class Cart\" --include='*.ts' .",
-            &definitions[..],
-        ),
     ] {
         for (shell, reason) in [
             ("Bash", bash(repo.root(), command)),
@@ -103,9 +96,9 @@ fn a_long_source_read_whole_or_a_definition_grep_is_refused_in_both_shells() {
 }
 
 /// Each command runs in both shells: it writes, filters, reads text that
-/// is not source, a short file or a range, or greps for text.
+/// is not source, a short file or a range, or greps.
 #[test]
-fn what_is_not_a_whole_source_read_nor_a_definition_grep_runs_in_both_shells() {
+fn what_is_not_a_whole_source_read_runs_in_both_shells() {
     let repo = repo();
     for command in [
         "cat > src/new.ts <<'EOF'\nexport class Cart {}\nEOF",
@@ -138,6 +131,9 @@ fn what_is_not_a_whole_source_read_nor_a_definition_grep_runs_in_both_shells() {
         "grep -rn 'class Cart' docs",
         "grep -rn 'class Nothing' src",
         "grep -rni 'class cart' src",
+        "grep -rn 'class Cart' src",
+        "rg -n 'class Cart' src",
+        "grep -rn \"class Cart\" --include='*.ts' .",
     ] {
         assert_eq!(bash(repo.root(), command), None, "Bash `{command}`");
         assert_eq!(
@@ -194,32 +190,6 @@ fn every_refusal_names_the_ready_call_with_its_arguments() {
         let reason = reason.unwrap_or_else(|| panic!("{kind} ran"));
         for call in outline {
             assert!(reason.contains(call), "{kind} names {call}: {reason}");
-        }
-    }
-    for (command, calls) in [
-        (
-            "grep -rn 'class Cart' src",
-            ["`read_symbol name=\"Cart\"`", "`codeglance read Cart`"],
-        ),
-        (
-            "rg -n 'class Cart' src/cart.ts",
-            [
-                "`read_symbol name=\"Cart\" target=\"src/cart.ts\"`",
-                "`codeglance read Cart --in src/cart.ts`",
-            ],
-        ),
-    ] {
-        for (shell, reason) in [
-            ("Bash", bash(repo.root(), command)),
-            ("run_command", run_command(repo.root(), command)),
-        ] {
-            let reason = reason.unwrap_or_else(|| panic!("{shell} ran `{command}`"));
-            for call in calls {
-                assert!(
-                    reason.contains(call),
-                    "{shell} `{command}` names {call}: {reason}"
-                );
-            }
         }
     }
 }

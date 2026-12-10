@@ -33,26 +33,6 @@ impl Definition {
     }
 }
 
-/// The definitions a grep for a declaration is after: named `name`, as one
-/// of `kinds`; with `longer`, also those whose name starts with it, case
-/// kept, as a pattern that ends at the name matches them.
-#[derive(Debug, Clone, Copy)]
-pub struct Asked<'a> {
-    pub name: &'a str,
-    pub kinds: &'a [SymbolKind],
-    pub longer: bool,
-}
-
-impl Asked<'_> {
-    pub fn takes(&self, definition: &Definition) -> bool {
-        let named = match self.longer {
-            true => definition.name.starts_with(self.name),
-            false => definition.name == self.name,
-        };
-        named && self.kinds.contains(&definition.kind)
-    }
-}
-
 /// The definitions in `symbols` (children at any depth included, each a
 /// member of the one it is under) whose name equals `name`, or starts with
 /// it ignoring case: a C# method sits under its class under a namespace.

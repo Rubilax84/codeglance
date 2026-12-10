@@ -186,15 +186,15 @@ mod tests {
     fn another_guard_keeps_its_own_calls() {
         let home = tempfile::tempdir().unwrap();
         let memory = memory(home.path());
-        let (read, grep) = (
+        let (read, diff) = (
             Hatch::new(&memory, "read-refused"),
-            Hatch::new(&memory, "grep-refused"),
+            Hatch::new(&memory, "diff-refused"),
         );
         read.open(&call(1));
-        grep.open(&call(2));
+        diff.open(&call(2));
         assert!(!read.take(&call(2)), "another guard's refusal");
         assert!(read.take(&call(1)), "taking one guard's spares another");
-        assert!(grep.take(&call(2)));
+        assert!(diff.take(&call(2)));
     }
 
     #[test]

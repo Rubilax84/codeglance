@@ -108,23 +108,3 @@ fn a_cat_below_the_root_is_named_from_the_cwd_and_at_the_root_from_there() {
     assert_eq!(words[2], "apps/web/src/long.ts", "{at_root}");
     runs_from(repo.root(), &words, home.path());
 }
-
-/// A grep of one file is answered with the read of that file: `--in` named
-/// from the cwd works there even where the cwd holds a folder named like
-/// the path from the root.
-#[test]
-fn a_refused_grep_below_the_root_reads_the_file_named_from_the_cwd() {
-    let repo = web_app();
-    repo.write("apps/web/apps/web/src/cart.ts", "export class Basket {}\n")
-        .commit();
-    let home = tempfile::tempdir().unwrap();
-    let web = repo.root().join("apps/web");
-    let text = reason(
-        bash_event(&web, "grep -n 'class Cart' src/cart.ts"),
-        home.path(),
-    );
-    let words = command_in(&text, "codeglance read");
-    assert_eq!(words, ["codeglance", "read", "Cart", "--in", "src/cart.ts"]);
-    let body = runs_from(&web, &words, home.path());
-    assert!(body.contains("export class Cart"), "{body}");
-}

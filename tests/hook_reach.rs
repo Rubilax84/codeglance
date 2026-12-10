@@ -67,56 +67,6 @@ impl Machine {
         }
         self.answer(event)
     }
-
-    /// The answer to a grep alone for where `loadSecrets` is defined.
-    fn grep_place(&self, cwd: Option<&Path>, src: &Path) -> Option<String> {
-        let command = format!("grep -rn 'function loadSecrets' {}", src.display());
-        self.bash(cwd, &command)
-    }
-}
-
-#[test]
-fn a_grep_of_another_repository_runs() {
-    let machine = Machine::new();
-    let (r1, r2) = (machine.repo("r1"), machine.repo("r2"));
-    assert_eq!(machine.grep_place(Some(&r1), &r2.join("src")), None);
-    let cd = format!("cd {} && grep -rn 'function loadSecrets' src", r2.display());
-    assert_eq!(machine.bash(Some(&r1), &cd), None);
-}
-
-#[test]
-fn a_grep_of_the_session_s_repository_is_answered() {
-    let machine = Machine::new();
-    let r1 = machine.repo("r1");
-    let answer = machine.grep_place(Some(&r1), &r1.join("src")).unwrap();
-    assert!(answer.contains("src/secrets.ts:"), "{answer}");
-}
-
-#[test]
-fn a_grep_from_a_folder_of_repositories_into_one_of_them_is_answered() {
-    let machine = Machine::new();
-    let answer = machine
-        .grep_place(Some(&machine.dir()), &machine.repo("r2").join("src"))
-        .unwrap();
-    let r2 = machine.repo("r2");
-    let place = format!("paths from {}:\nsrc/secrets.ts:1", r2.display());
-    assert!(answer.contains(&place), "{answer}");
-}
-
-#[test]
-fn a_grep_through_a_link_that_leads_out_runs() {
-    let machine = Machine::new();
-    let r1 = machine.repo("r1");
-    std::os::unix::fs::symlink(machine.repo("r2"), r1.join("link")).unwrap();
-    assert_eq!(machine.grep_place(Some(&r1), &r1.join("link/src")), None);
-}
-
-#[test]
-fn a_grep_without_an_absolute_cwd_runs() {
-    let machine = Machine::new();
-    let src = machine.repo("r1").join("src");
-    assert_eq!(machine.grep_place(None, &src), None);
-    assert_eq!(machine.grep_place(Some(Path::new("r1")), &src), None);
 }
 
 #[test]

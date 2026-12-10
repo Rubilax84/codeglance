@@ -7,15 +7,22 @@ than they saved: each one is one more model response that reads the whole
 context again, about 15,000 input-token equivalents, and most refused
 reads were of files under 250 lines.
 
-- **The read guard refuses only files over 400 lines** (was 150), whole or
-  a range of 80% of them, and files read together only past 1,600 lines
-  (was 600). A file up to 400 lines costs about what the refusal does.
-- **The grep guard refuses only a grep that is the whole command** and
-  asks for the place of a definition: the refusal is the answer, with no
-  call to make again. A grep among other commands runs (the agent had to
-  send the rest again), and so does one that asks for the lines around a
-  match (`-A`, `-B`, `-C`), whose lines are what the definition's read
-  prints.
+- **The read guard refuses only files over 400 lines** (`LONG_FILE_LINES`,
+  was 150), whole or a range of 80% of them, and files read together only
+  past 1,600 lines (`TOGETHER_LINES`, four times `LONG_FILE_LINES`, was
+  600). A file up to 400 lines costs about what the refusal does.
+- **The read guard judges a Bash call only when it does nothing but read
+  and `cd`.** A long `cat`, `sed` or `head` among other commands (`ls apps
+  && cat big.ts && git status`) runs, as a grep there did: refused, the
+  agent had to send the rest again. A pipeline runs too, whatever side the
+  read is on. A refused call that reads other files says to read those on
+  their own; one that reads nothing else no longer says to run the rest.
+- **The grep guard is gone.** A grep for where a name is defined runs:
+  refused with the definitions as the answer, agents grepped the same name
+  again at once in 31% of the cases it still refused, so it saved no
+  tokens. The answer's machinery (`Tools::exact_definitions`, `Exact`,
+  `find::Asked`, `OTHER_CODE_READ_FILES`/`_BYTES`, `Repo::hides_any`)
+  went with it.
 - **Reading a file again is no longer refused.** Most refused rereads were
   made again at once, each a response for nothing. The reread guard and
   its `reread-records` are gone; `outlined-files` keeps only the path,
@@ -26,6 +33,12 @@ reads were of files under 250 lines.
   (1,707 to 965); names and schemas are unchanged, and `tools/list` is
   7,288 characters of JSON instead of 9,411. They ride in every request of
   every agent.
+- **Only the navigation tools are always loaded**: `map_file`,
+  `find_symbol`, `read_symbol`, `map_project` and `search_code`. The
+  board's tools (`board`, `claim`, `release`, `note`) and `list_projects`
+  are deferred behind tool search, as `review_diff` and `dead_code` were;
+  the instructions name them. The always-loaded tools' JSON is 3,277
+  characters instead of 5,659.
 
 ## 0.7.1 - 2026-12-10
 

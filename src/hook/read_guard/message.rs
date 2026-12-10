@@ -9,14 +9,14 @@ use std::path::{Path, PathBuf};
 
 /// The refusal of `refused`, named `names`, the first of them `command` in
 /// a command run from the event's cwd; `together` when they are refused
-/// for their lines together, `bash` when the call is a command whose rest
-/// has to run again.
+/// for their lines together, `rest` when the call reads other files too,
+/// which the agent has to read again.
 pub fn refusal(
     refused: &[&SourceRead],
     names: &[String],
     command: &str,
     together: bool,
-    bash: bool,
+    rest: bool,
 ) -> String {
     let what = match together {
         false => refused
@@ -51,8 +51,8 @@ pub fn refusal(
             false => "",
             true => " and the same for each",
         },
-        match bash {
-            true => ", and run the rest of the command without reading the whole file",
+        match rest {
+            true => ", and read the other files on their own",
             false => "",
         }
     )

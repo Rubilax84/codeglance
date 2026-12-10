@@ -120,11 +120,14 @@ writes both, the server and the hook, with `envai codeglance on <profile>`.
 
 Claude Code defers MCP tools behind tool search by default: the prompt holds
 only their names, and the agent has to search for a tool before it can call
-it. Agents tend to skip that step and go straight to Read and Grep, so every
-codeglance tool is listed with `_meta: {"anthropic/alwaysLoad": true}` and
-comes in the prompt from the first turn, with no configuration. Other clients
-ignore the key. `review_diff` and `dead_code` are left deferred: they are
-called once a review or a clean-up, not before every Read.
+it. Agents tend to skip that step and go straight to Read and Grep, so the
+tools meant to come before a Read or a grep (`map_file`, `find_symbol`,
+`read_symbol`, `map_project`, `search_code`) are listed with `_meta:
+{"anthropic/alwaysLoad": true}` and come in the prompt from the first turn,
+with no configuration. Other clients ignore the key. The rest are left
+deferred, called once a task or less: the board's tools, `list_projects`,
+`review_diff` and `dead_code`. The server's instructions name them, so a
+tool search finds them when they are needed.
 
 The server's instructions end with a cheat sheet, one line a tool: what
 `map_file`, `find_symbol`, `read_symbol` and (where the repository can be
@@ -164,11 +167,10 @@ every subagent. This is the `PreToolUse` entry of the hook above.
 The codeglance part of the matcher is for the board: before a subagent's
 board call the hook tells the server which subagent makes it (see "A board
 for every agent"); without it the hook guards reads as before.
-`codeglance hook` refuses a Read, or a Bash call with a plain
+`codeglance hook` refuses a Read, or a Bash call of nothing but plain
 `cat FILE...`, `sed -n A,Bp FILE`, `head [-n N] FILE...` or `tail -n +K FILE...`
-anywhere in it (agents chain their reads:
-`cd src && cat a.ts b.ts; grep ...`, each judged under the `cd`s
-before it, `~` included), that takes most of a file over 400 lines that
+and `cd`s (agents chain their reads: `cd src && cat a.ts b.ts; cat c.ts`,
+each judged under the `cd`s before it, `~` included), that takes most of a file over 400 lines that
 map_file outlines: the whole file, or a range of 80% of its lines or more.
 A refusal costs the agent one more model response, which reads its whole
 context again (about 15,000 input-token equivalents a refusal, measured on
@@ -191,14 +193,19 @@ with `--`, and `sed` take its script after `-e` or `-ne`, to the end
 lines without one) and `tail` read from a line on (`-n +K`); a `tail` that
 counts from the end takes lines the command does not show, and is not
 judged. Errors sent away (`2>/dev/null`, `2>&1`) change
-nothing. A `cat` or `sed` whose output a pipe filters, or with another
-redirect, another expansion or a glob in a folder's name, is not judged; quoted names are read as the shell reads them, and a heredoc's
-body is text, not commands.
+nothing. A read among other commands (`ls && cat a.ts && git status`)
+runs: refused, the agent would send the rest of the command again, one
+more response that reads its whole context. So does any pipeline, whose
+pipe filters what the read prints or adds another command, and a read
+with another redirect, another expansion or a glob in a folder's name;
+quoted names are read as the shell reads them, and a heredoc's body is
+text, not commands. A refusal of a call that reads other files too tells
+the agent to read those on their own.
 The reason the agent reads names each long file and the way in, as a call
 ready to make: `map_file path="<path>"`, or `codeglance file <path>` in Bash
 where the server is not connected, then a ranged Read or `sed -n
-<first>,<last>p <path>` over the outline's ranges. A path inside a command the hook suggests, here, in a grep's
-`--in` and in a diff's file list, is written from the event's `cwd`, where
+<first>,<last>p <path>` over the outline's ranges. A path inside a command the hook suggests, here and
+in a diff's file list, is written from the event's `cwd`, where
 the agent runs it (`src/long.ts` from `apps/web`); a cwd outside the
 repository gets the path from its top level. Everything else runs as asked: a range over less of the file, a
 short file, another language, a file over 1 MiB, outside git, ignored by it
@@ -247,83 +254,10 @@ Reading a file again is not refused. Most refused rereads were made again
 at once: each cost a response that reads the whole context, to save the
 lines read twice.
 
-It also answers a grep in Bash that looks for where a name is defined:
-`grep -rn "class OrdersService" apps libs`, `rg 'fn\s+total(' src`,
-`cd api && git grep -n "export const LIMIT"`. When the name is defined in
-code it outlines under the grep's paths, and the grep is the whole command
-(after its `cd`s), the call is refused and the reason is the answer, as
-find_symbol gives it, so no call has to be made again:
-
-```
-codeglance knows where `OrdersService` is defined under apps, libs, which this grep looks for:
-libs/orders/src/orders.service.ts:8  class  OrdersService
-Read those lines, or the source in one call: `read_symbol name="OrdersService"` from the codeglance MCP server, or `codeglance read OrdersService` in Bash. For every place it is used, grep the name alone.
-```
-
-A pattern names a definition when a keyword (`class`, `interface`, `type`,
-`enum`, `function`, `fn`, `struct`, `trait`, `const`, `static`, `impl`,
-`mod`) is followed by a name and nothing that could lengthen it
-(`class Order.*Service` and `function (\w+)` do not), nor a value
-(`const store = inject` looks for what is assigned), with only what a declaration starts with before the keyword (`export`,
-`pub(crate)`, `async`; `the class Cart` is a phrase). The keyword also
-says what the name must be: `fn total` is answered by a function or a
-method, not by a field. A pattern that ends at the name (`class Order`)
-matches longer names too, so its answer holds every definition whose name
-starts with it (`Order`, `OrderService`); one that closes the name
-(`class Order\b`, `fn total(`, a blank after it, or `-w`) is answered
-with that name alone. `\w`, `\S`, `\d` after the name may lengthen it,
-so they let the grep run. A grep that ignores case (`-i`, grep's `-y`,
-ag's default and `-S` with no capital in the pattern) runs: the outlines
-tell cases apart. An alternation is read choice by choice, as the
-program writes it: `\|` and `\(` in grep's basic expressions, `|` and
-`(` with `-E` or `-P`, in `egrep`, ripgrep and ag; a fixed string (`-F`,
-`fgrep`, ag's `-Q`) has none, and a `|` where the dialect has no choice is
-the character itself. Each `-e` is one more choice. The grep is answered
-when every choice names a definition, the same one or several:
-`export (function|const) total` and `class Cart\|interface Cart` with the
-definitions of either kind, `fn a\|fn b` and `rg 'class (Cart|Basket)'`
-with both names; one choice that is text, more than 16 choices or groups
-nested deeper than 32 let it run. A grep that asks for the lines around
-each match (`-A`, `-B` or `-C` with more than 0 lines, or
-`--after-context`, `--before-context`, `--context`) runs: its lines are
-what a read of the definition would print, so a refusal would save
-nothing and cost a response. The answer lists what the outlines hold, so a
-definition they miss (a class declared inside a function) is not in it: a
-refused grep made again right after runs, once.
-
-The refusal is the answer rather than a rewrite of the command. A
-`PreToolUse` hook may return `updatedInput` to run `codeglance read`
-in the grep's place, and without a `permissionDecision` the permission
-rules judge the command it returns, so nothing would be approved behind
-the user's back; but the call would cost the same one round trip, the
-rules could ask about `codeglance` where they allowed `grep`, it needs
-`codeglance` on the agent's `PATH`, and auto mode may deny a call a hook
-changed after its review.
-
-It reads `grep`, `egrep`, `fgrep`, `rg`, `ag` and `git grep` as the whole
-command, under the plain `cd`s before it, `~` included, piped only to
-`head`, `tail`, `sort` or `cat`, with `2>/dev/null` or `2>&1`. A grep among
-other commands (`sed -n 1,40p a.ts; grep -n "export function total" b.ts`)
-runs: refused, the agent would send the rest of the command again, one
-more response that reads its whole context for a grep's few lines. A grep
-inside `$( ... )` or `<( ... )` feeds another command and is not judged.
-A filter that names the files by their name (grep's `--include`,
-ripgrep's `-g` and `-t`) narrows the answer to those files. Anything more
-of the grep itself (a redirect, `$`, a pattern file, `-v`, another filter
-on the files such as `--exclude`, a glob with a folder in it or a negated
-one, a count or a list of files such as `-c` or `-L`, a pipe to `wc`,
-`xargs` or another grep) or a `cd` it cannot follow before it, and the
-grep runs. So does a grep of more than 8 paths, and one it cannot answer
-in full: a name defined nowhere
-it outlines, a path outside a repository, one git ignores or not there,
-or a file in a language it does not outline (Swift, Kotlin, Ruby; SQL for a
-function or a type) that holds the name - such files that never mention
-it do not count, up to 256 files and 16 MiB of them read (one over 1 MiB
-is never read, and counts as holding the name). A grep for the bare
-name, every use, is never judged. Each judged grep scans each repository
-it names once, however many paths and names it has, and costs about one
-`find_symbol` a name and path, about half a second on 7,000 files;
-every other Bash call only has its command line read.
+A grep in Bash runs as asked, a grep for where a name is defined
+included. Refused with the definitions as the answer, agents grepped the
+same name again at once about as often as they took the answer, so the
+refusal cost a response more often than it saved one.
 
 It also refuses printing a large diff whole: `git diff` or `git show` of
 revisions (`git diff main...HEAD`, `cd api && git diff HEAD~3`), and
@@ -354,7 +288,7 @@ view`), and a refused one a `--stat` besides.
 
 Every guard answers only about the session's own place: the repository
 that holds the event's `cwd`, or the repositories in it when the `cwd` is
-a folder of them, the same reach the MCP server serves. A read, grep, diff
+a folder of them, the same reach the MCP server serves. A read, diff
 or commit of another repository runs as asked, and the hook says nothing
 about it: a hook answers before the agent's harness asks the user for
 permission, so an outline, a function's body or the files a commit changes
@@ -364,15 +298,9 @@ An event without an absolute `cwd`, and a `gh pr diff -R owner/name`, get
 no answer either; in Antigravity a command's own `Cwd` must be within the
 conversation's `cwd`.
 
-A grep of a folder that also searches the files git ignores (`grep -r`,
-`egrep`, `fgrep`, `rg --no-ignore`, `-u` or `-L`, ag's `-u` or `-U`, `git
-grep --no-index`) is answered with one more line, `(Files git ignores were
-not searched; this grep would search them too.)`: the outlines hold only
-what git keeps.
-
 It always exits 0, so a hook that breaks never blocks an agent. It reads
-only the file the call names, to count its lines, or for a grep the
-outlines find_symbol reads, and writes only what find_symbol caches.
+only the file the call names, to count its lines, and writes only what
+map_file caches.
 
 ## Add it to Codex
 
@@ -1320,16 +1248,14 @@ so every path goes through one guard:
   cannot turn them back), and no fetch of a
   missing object from a promisor remote (no transport is allowed at
   all). A git command that has not ended after 30 s is stopped, after 4 s
-  in a hook (the grep guard, a subagent's orientation and every other
-  guard), which then lets the call run as asked.
+  in a hook (a subagent's orientation and every guard), which then lets the call run as asked.
 - A file git was told not to watch (assume-unchanged, skip-worktree) is
   read only when every folder on its way from the root is a real
   directory, not a symlink.
 - A name the repository chose never starts a line of an answer. A file or
   folder whose name holds a control character (a newline among them), a
   line or paragraph separator or a mark that turns the text around is
-  known but never listed, read, diffed or named; a grep for a definition
-  in a repository holding one runs. Every other name an answer prints
+  known but never listed, read, diffed or named. Every other name an answer prints
   (paths, symbols, projects, tags, the repository's folder) has each such
   character replaced by U+FFFD, and a name sent to look for is repeated
   cut at 200 characters.
@@ -1419,14 +1345,12 @@ so every path goes through one guard:
   (replaced by a symlink or a FIFO, or mode 000) is listed as `unreadable`
   and left out of the diff a review reads. `find_symbol`, `read_symbol`
   and `review` end with a line naming either kind (`not read: 2 over 1 MiB
-  (a.js, b.js); 1 unreadable (bad.ts)`), and the grep guard lets a grep
-  for a definition run while one is unread.
+  (a.js, b.js); 1 unreadable (bad.ts)`).
 - A file with a syntax error (an edit half done, conflict markers) is
   outlined only as far as the parser could read it: `file` and `map` say
   `parse errors: outline may be incomplete`, `find` and `read` name it
   (`not read: 1 past a parse error (broken.ts)`) when they found nothing,
-  the read hook lets a whole read of it run, and the grep guard lets a grep
-  for a name it holds run.
+  and the read hook lets a whole read of it run.
 - Class fields, nested functions and CommonJS `module.exports` are not
   outlined (fields are only counted); nor are Markdown's underlined
   (setext) headings or a numbered item that fits on one line, nor Rust's

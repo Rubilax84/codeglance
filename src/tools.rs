@@ -5,10 +5,10 @@
 use crate::body::{Body, READ_MAX, Wanted};
 use crate::cache::{FileCache, MemoryCache, Remembered};
 use crate::dead;
-use crate::find::{self, Asked, Definition};
+use crate::find::{self, Definition};
 use crate::named::Naming;
 use crate::nx;
-use crate::outline::{self, Outliners, SymbolKind};
+use crate::outline::Outliners;
 use crate::outlines::Outlines;
 use crate::ranked;
 use crate::render::{self, MAX_LINES};
@@ -20,29 +20,6 @@ use crate::unsearched::Unsearched;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-/// The most files in a language the tools do not outline that are read to
-/// see whether they name a definition asked for, and the most bytes of
-/// them: past either, they are taken to define it, as a grep there might.
-pub const OTHER_CODE_READ_FILES: usize = 256;
-pub const OTHER_CODE_READ_BYTES: u64 = 16 << 20;
-
-/// What the tools know of the definitions of a name in some files.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Exact {
-    /// As find_symbol lists them, how many there are in all, and whether
-    /// one has a longer name than the one asked for.
-    Found {
-        lines: String,
-        total: usize,
-        longer_names: bool,
-    },
-    /// None is there.
-    Nowhere,
-    /// Source the tools do not outline, or a file no answer could name,
-    /// may hold one: only a grep can say.
-    Unknown,
-}
 
 pub struct Tools {
     source: Box<dyn RepoSource>,
@@ -137,53 +114,6 @@ impl Tools {
         })
     }
 
-    /// The definitions `question` takes (named `name`, or starting with it,
-    /// and one of its kinds) in the files of `target` in `repo` that
-    /// `keeps` takes; unknown when one of those files is source the tools
-    /// do not outline that names it, which may define it too, or code too
-    /// large to outline or unreadable.
-    pub fn exact_definitions(
-        &self,
-        repo: &Repo,
-        question: Asked,
-        target: Option<&str>,
-        keeps: &dyn Fn(&str) -> bool,
-    ) -> Result<Exact> {
-        let name = asked(question.name)?;
-        let question = Asked { name, ..question };
-        let mut paths = scope::paths(repo, target)?;
-        paths.retain(|path| keeps(path));
-        if repo.hides_any() || self.other_code_may_define(repo, &paths, name, question.kinds) {
-            return Ok(Exact::Unknown);
-        }
-        let (found, unsearched) = self.definitions_among(repo, name, paths)?;
-        // A file read up to a parse error that holds the name may define
-        // it past the error, which a grep would find.
-        let partly_named = || {
-            unsearched
-                .partly()
-                .iter()
-                .any(|path| repo.read(path).map_or(true, |bytes| names(&bytes, name)))
-        };
-        if !unsearched.is_empty() || partly_named() {
-            return Ok(Exact::Unknown);
-        }
-        let exact: Vec<Definition> = found
-            .into_iter()
-            .filter(|definition| question.takes(definition))
-            .collect();
-        if exact.is_empty() {
-            return Ok(Exact::Nowhere);
-        }
-        let longer_names = exact.iter().any(|definition| definition.name != name);
-        let (kept, total) = find::rank(name, exact);
-        Ok(Exact::Found {
-            lines: render::definitions(name, &kept, total),
-            total,
-            longer_names,
-        })
-    }
-
     /// The source of the definitions named exactly `name`, or `Class.method`;
     /// with none of that name, the ones that start with it, as find_symbol
     /// lists them.
@@ -213,35 +143,6 @@ impl Tools {
         }
         let left = total - bodies.len();
         Ok(unsearched.after(render::bodies(&bodies, &hidden, left)))
-    }
-
-    /// Whether one of `paths` is source in a language the tools do not
-    /// outline that may define `name` as one of `kinds`, which only a grep
-    /// would find: one that names it, or more of them than are read.
-    fn other_code_may_define(
-        &self,
-        repo: &Repo,
-        paths: &[String],
-        name: &str,
-        kinds: &[SymbolKind],
-    ) -> bool {
-        let other: Vec<&String> = paths
-            .iter()
-            .filter(|path| {
-                !self.outlines.defines(path) && outline::other_code_may_define(path, kinds)
-            })
-            .collect();
-        if other.len() > OTHER_CODE_READ_FILES {
-            return true;
-        }
-        let mut read = 0;
-        other.iter().any(|path| {
-            let Ok(bytes) = repo.read(path) else {
-                return true;
-            };
-            read += bytes.len() as u64;
-            read > OTHER_CODE_READ_BYTES || names(&bytes, name)
-        })
     }
 
     /// Every definition whose name starts with `name`, from the outlines of
@@ -292,13 +193,6 @@ impl Tools {
     pub fn scan(&self) -> Result<Repo> {
         self.source.scan()
     }
-}
-
-/// Whether `bytes` hold `name` anywhere.
-fn names(bytes: &[u8], name: &str) -> bool {
-    bytes
-        .windows(name.len())
-        .any(|window| window == name.as_bytes())
 }
 
 /// The name asked for, without the spaces around it.

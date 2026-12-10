@@ -45,11 +45,6 @@ impl Unsearched {
         self.large.is_empty() && self.unreadable.is_empty()
     }
 
-    /// The files read only up to a parse error.
-    pub fn partly(&self) -> &[String] {
-        &self.partly
-    }
-
     /// One line naming them, `None` when every file was searched; the files
     /// read partly only `with_partly`.
     pub fn line(&self, with_partly: bool) -> Option<String> {
@@ -141,7 +136,6 @@ mod tests {
         let mut unsearched = Unsearched::default();
         unsearched.note_parse_errors("broken.ts");
         assert!(unsearched.is_empty(), "it was read, partly");
-        assert_eq!(unsearched.partly(), ["broken.ts"]);
         assert_eq!(unsearched.after("found".into()), "found");
         assert_eq!(
             unsearched.after_nothing_found("no definition of `x`".into()),

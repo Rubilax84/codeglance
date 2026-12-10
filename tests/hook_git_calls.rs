@@ -78,30 +78,3 @@ fn files_read_together_are_asked_of_git_in_one_call() {
     );
     assert_eq!(asked(), 1);
 }
-
-#[test]
-fn a_grep_of_several_paths_for_several_names_scans_the_repository_once() {
-    let repo = TempRepo::new();
-    for dir in ["a", "b", "c"] {
-        repo.write(
-            &format!("{dir}/x.ts"),
-            "export class Cart {}\nexport function save() {}\n",
-        );
-    }
-    repo.commit();
-    let tools = tempfile::tempdir().unwrap();
-    let log = tools.path().join("calls");
-    let path = logging_git(tools.path(), &log);
-    let home = tempfile::tempdir().unwrap();
-    let command = r"grep -rn -e 'class Cart\b' -e 'function save\b' a b c";
-    let event = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash",
-        "cwd": repo.root(), "tool_input": {"command": command}});
-    let out = hook_with_env(&event, home.path(), &[("PATH", OsStr::new(&path))]);
-    assert!(out.contains("deny"), "{out}");
-    let calls = fs::read_to_string(&log).unwrap_or_default();
-    let scans = calls
-        .lines()
-        .filter(|call| call.contains("ls-files"))
-        .count();
-    assert_eq!(scans, 1, "{calls}");
-}

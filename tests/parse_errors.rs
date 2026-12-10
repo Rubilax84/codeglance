@@ -2,18 +2,16 @@
 //! outlines only up to where the parser lost its way. Every surface says
 //! so instead of answering from the short outline as if it were whole:
 //! file and map mark it, find and read name it when nothing was found,
-//! the read guard lets a whole read of it run, and the grep guard leaves
-//! a grep to run when such a file holds the name.
+//! and the read guard lets a whole read of it run.
 
 mod support;
 
 use codeglance::cache::MemoryCache;
-use codeglance::find::Asked;
 use codeglance::hook::LONG_FILE_LINES;
-use codeglance::outline::{Outliners, SymbolKind};
+use codeglance::outline::Outliners;
 use codeglance::outlines::Outlines;
 use codeglance::repo::SingleRoot;
-use codeglance::tools::{Exact, Tools};
+use codeglance::tools::Tools;
 use serde_json::json;
 use support::TempRepo;
 use support::hook_run::{hook_at_home, refused};
@@ -107,39 +105,6 @@ fn find_and_read_name_the_files_with_parse_errors_when_nothing_was_found() {
     assert!(!found.contains("not read"), "found: {found}");
     let body = tools.read_symbol("clean", None).unwrap();
     assert!(!body.contains("not read"), "found: {body}");
-}
-
-fn asked(name: &str) -> Asked<'_> {
-    Asked {
-        name,
-        kinds: &[SymbolKind::Function, SymbolKind::Class],
-        longer: false,
-    }
-}
-
-#[test]
-fn a_grep_runs_when_a_file_with_parse_errors_holds_the_name() {
-    let repo = repo();
-    repo.write(
-        "other.ts",
-        "export function ok2() {}\nexport function d2() {}\n",
-    )
-    .commit();
-    let tools = tools(&repo);
-    let scanned = repo.scan();
-    let everywhere = |_: &str| true;
-    let exact = |name| tools.exact_definitions(&scanned, asked(name), None, &everywhere);
-    assert_eq!(
-        exact("ok2").unwrap(),
-        Exact::Unknown,
-        "broken.ts holds ok2 past its error"
-    );
-    assert_eq!(exact("After").unwrap(), Exact::Unknown);
-    assert!(
-        matches!(exact("d2").unwrap(), Exact::Found { total: 1, .. }),
-        "no file with parse errors names d2"
-    );
-    assert_eq!(exact("nowhere").unwrap(), Exact::Nowhere);
 }
 
 /// A file of `LONG_FILE_LINES` and more: `body` and many lines after it.

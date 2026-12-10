@@ -208,12 +208,6 @@ impl Repo {
                 .is_some_and(|path| path.starts_with(&prefix))
     }
 
-    /// Whether git knows a path left out of every list for its name: a
-    /// search that says it saw everything would not have seen that file.
-    pub fn hides_any(&self) -> bool {
-        self.unread.iter().any(|path| !is_plain(path))
-    }
-
     pub fn blob(&self, path: &str) -> Option<&Blob> {
         self.files.get(path)
     }

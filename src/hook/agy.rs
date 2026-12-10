@@ -47,8 +47,8 @@ pub(super) fn answer(event: &Value) -> Option<Value> {
 }
 
 /// Reshapes an agy `PreToolUse` event for `view_file`, `read_file` or
-/// `run_command` into the Claude Code event `ReadGuard` and `GrepGuard`
-/// expect; any other event or tool yields `None`.
+/// `run_command` into the Claude Code event the guards expect; any other
+/// event or tool yields `None`.
 fn to_claude(event: &Value) -> Option<Value> {
     if event.get("hookEventName").and_then(Value::as_str) != Some(PRE_TOOL_USE) {
         return None;

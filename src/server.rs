@@ -46,6 +46,18 @@ const SEARCH_TOOL: &str = "search_code";
 /// The `_meta` key Claude Code reads to list a tool in the prompt itself instead of deferring it
 /// behind tool search: an agent skips the search step, so a deferred tool is a tool never called.
 pub const ALWAYS_LOAD_META: &str = "anthropic/alwaysLoad";
+/// The tools meant to be called before Read and grep, listed up front. The
+/// rest (the board's, list_projects, review_diff, dead_code) are called
+/// once a task or less: deferred, they cost a tool search when used
+/// instead of their schemas in every request, and the instructions name
+/// them so that search finds them.
+const ALWAYS_LOADED: [&str; 5] = [
+    "map_file",
+    "find_symbol",
+    "read_symbol",
+    "map_project",
+    SEARCH_TOOL,
+];
 
 #[derive(Clone)]
 pub struct Server {
@@ -65,7 +77,7 @@ pub struct Server {
 impl Server {
     /// Without `search` the search_code tool is not listed at all, nor
     /// the board's tools without `seats`. review_diff and dead_code are
-    /// always listed, deferred; review_diff refuses without `review`.
+    /// always listed; review_diff refuses without `review`.
     pub fn new(roots: Roots, seats: Option<Seats>, review: Option<Review>) -> Self {
         let mut tool_router = Self::structure_router();
         let searches = roots.searches();
@@ -75,8 +87,10 @@ impl Server {
         if seats.is_some() {
             tool_router.merge(Self::board_router());
         }
-        for route in tool_router.map.values_mut() {
-            mark_always_loaded(&mut route.attr);
+        for name in ALWAYS_LOADED {
+            if let Some(route) = tool_router.map.get_mut(name) {
+                mark_always_loaded(&mut route.attr);
+            }
         }
         tool_router.merge(Self::review_router());
         tool_router.merge(Self::dead_router());
@@ -136,8 +150,7 @@ impl ServerHandler for Server {
     }
 }
 
-/// Every tool but review_diff and dead_code is small and meant to be called before Read and grep, so none of
-/// them is worth deferring.
+/// Lists `tool` in the prompt itself instead of behind tool search.
 fn mark_always_loaded(tool: &mut Tool) {
     tool.meta
         .get_or_insert_with(MetaObject::new)
