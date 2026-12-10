@@ -386,7 +386,10 @@ Every tool is also a CLI command that prints the same text:
 [Review map](#review-map); `codeglance stats`, see
 [Usage stats](#usage-stats); `codeglance board`, `note`, `claim` and
 `release`, see [A board for every agent](#a-board-for-every-agent);
-`codeglance model`, see [Semantic search](#semantic-search)), with
+`codeglance model`, see [Semantic search](#semantic-search);
+`codeglance agy-allow [--server NAME]` prints as one JSON array the
+permission rules `mcp(NAME/tool)` of every tool that only reads, for an
+agent's launcher to allow, and needs no repository), with
 `--repo <dir>` to look at another repository. A path a command is given is
 relative to the current directory, as in a shell (`codeglance file a.ts`
 in `sub/` reads `sub/a.ts`), and still goes through the guard: one that

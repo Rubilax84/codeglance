@@ -90,6 +90,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Hook { .. }
         | Command::Model
         | Command::Doctor { .. }
+        | Command::AgyAllow { .. }
         | Command::Grammar { .. }
         | Command::Stats { .. }
         | Command::Recall { .. } => {
