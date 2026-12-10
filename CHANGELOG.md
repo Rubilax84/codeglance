@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0
+## 0.8.0 - 2026-12-10
 
 Measured on two days of agents' transcripts, the hook's refusals cost more
 than they saved: each one is one more model response that reads the whole
