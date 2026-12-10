@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 - 2026-12-10
 
 - **A grep in Bash for where a name is defined is told where it is.**
   Refusing such greps taught nothing; now, after one has run, the
