@@ -37,6 +37,12 @@ impl Lookup {
     /// program, a failure when it would not run.
     pub fn check(&self, name: &str, context: &str, command: &str) -> Check {
         let program = command.split_whitespace().next().unwrap_or_default();
+        self.check_program(name, context, program)
+    }
+
+    /// The same for a `program` already told apart from its arguments,
+    /// which may hold a space.
+    pub fn check_program(&self, name: &str, context: &str, program: &str) -> Check {
         match locate(program, self.path.as_deref()) {
             Located::Runnable(file) if !is_codeglance(&file) => Check::warn(
                 name,

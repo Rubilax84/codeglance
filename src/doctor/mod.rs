@@ -8,6 +8,7 @@
 
 mod agents;
 mod cache;
+mod command;
 mod hooks;
 mod json_file;
 mod mcp;

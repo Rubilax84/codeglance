@@ -4,6 +4,7 @@
 //! there. Only codeglance's own commands are looked at.
 
 use super::agents::Agent;
+use super::command::{program_of, words};
 use super::json_file::{Format, Read, read};
 use super::mcp::SERVER;
 use super::runs::Lookup;
@@ -74,9 +75,8 @@ impl Probe for HookProbe {
             .map(|(file, count, _)| format!("{count} in {file}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let program = command.split_whitespace().next().unwrap_or_default();
         self.lookup
-            .check(name, &format!("installed, {at}"), program)
+            .check_program(name, &format!("installed, {at}"), &program_of(command))
     }
 }
 
@@ -98,11 +98,12 @@ fn hook_commands(value: &Value) -> Vec<&str> {
 }
 
 /// `codeglance hook` as two words side by side anywhere in `command`,
-/// codeglance by its name or a path to it, so a wrapper running it counts.
+/// codeglance by its name or a path to it, so a wrapper running it counts,
+/// and so does the guard envai writes in front of it.
 fn is_hook(command: &str) -> bool {
-    let words: Vec<&str> = command.split_whitespace().collect();
+    let words = words(command);
     words.windows(2).any(|pair| {
-        let program = Path::new(pair[0]).file_name();
+        let program = Path::new(&pair[0]).file_name();
         program.is_some_and(|name| name == SERVER) && pair[1] == HOOK_WORD
     })
 }
@@ -168,6 +169,80 @@ mod tests {
             "installed, 2 in ~/.claude/settings.json: runs ~/bin/codeglance"
         );
         assert!(!check.detail.contains("secret"));
+    }
+
+    fn guarded(program: &str) -> String {
+        format!("command -v {program} >/dev/null 2>&1 || exit 0; exec {program} hook")
+    }
+
+    #[test]
+    fn a_guarded_hook_runs_codeglance_as_the_plain_one_does() {
+        let home = tempfile::tempdir().unwrap();
+        let program = home.path().join("bin").join(SERVER);
+        let command = guarded(&program.display().to_string());
+        write(
+            &home.path().join(".claude/settings.json"),
+            &settings(&command),
+        );
+        let check = check(home.path(), 0, None);
+        assert_eq!(check.state, State::Ok, "{check:?}");
+        assert!(
+            check.detail.ends_with("runs ~/bin/codeglance"),
+            "{}",
+            check.detail
+        );
+        assert!(check.detail.contains("installed, 2 in"), "{}", check.detail);
+        let bare = guarded(SERVER);
+        write(&home.path().join(".claude/settings.json"), &settings(&bare));
+        assert_eq!(check_state(home.path()), State::Ok, "on PATH");
+    }
+
+    fn check_state(home: &Path) -> State {
+        check(home, 0, None).state
+    }
+
+    #[test]
+    fn a_guarded_hook_at_a_path_with_a_space_or_a_quote_is_checked_there() {
+        for dir in ["my bin", "it's"] {
+            let home = tempfile::tempdir().unwrap();
+            let program = home.path().join(dir).join(SERVER);
+            runnable(&program, 0o755);
+            let quoted = format!("'{}'", program.display().to_string().replace('\'', r"'\''"));
+            write(
+                &home.path().join(".claude/settings.json"),
+                &settings(&guarded(&quoted)),
+            );
+            let places = Places {
+                home: Some(home.path().to_path_buf()),
+                ..Places::default()
+            };
+            let lookup = Lookup {
+                path: None,
+                home: Some(home.path().to_path_buf()),
+                this: Some(program.clone()),
+            };
+            let check = HookProbe::new(&places.agents(None)[0], lookup).check();
+            assert_eq!(check.state, State::Ok, "{dir}: {check:?}");
+            assert!(check.detail.ends_with(&format!("runs ~/{dir}/codeglance")));
+        }
+    }
+
+    #[test]
+    fn a_guarded_hook_whose_program_is_gone_is_a_failure() {
+        let home = tempfile::tempdir().unwrap();
+        write(
+            &home.path().join(".claude/settings.json"),
+            &settings(&guarded("/gone/codeglance")),
+        );
+        let check = check(home.path(), 0, None);
+        assert_eq!(check.state, State::Fail, "{check:?}");
+        assert!(
+            check
+                .detail
+                .ends_with("`/gone/codeglance` is not found (as a path, or on PATH)"),
+            "{}",
+            check.detail
+        );
     }
 
     #[test]
@@ -328,6 +403,11 @@ mod tests {
         assert!(!is_hook("codeglance x hook"));
         assert!(!is_hook("notcodeglance hook"));
         assert!(!is_hook("codeglance"));
+        assert!(is_hook(&guarded("/opt/bin/codeglance")));
+        assert!(is_hook(&guarded("'/a b/codeglance'")));
+        assert!(!is_hook(
+            "command -v x >/dev/null 2>&1 || exit 0; exec x serve"
+        ));
         assert!(!is_hook(""));
     }
 }
