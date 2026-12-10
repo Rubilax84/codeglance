@@ -46,7 +46,7 @@ pub(super) use outlined::{
     forget as forget_outlines, forget_at_start as forget_outlines_at_start,
     record as record_outlines,
 };
-pub(super) use source::repository_of;
+pub(super) use source::{ignored_by_git, repository_of};
 pub use together::TOGETHER_LINES;
 
 use super::board_memory::Memory;
@@ -62,7 +62,7 @@ use message::{base_of, cap_outline, folder_of, name_of};
 use outlined::Outlined;
 use reads::file_reads;
 use serde_json::Value;
-use source::{SourceRead, ignored_by_git};
+use source::SourceRead;
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 

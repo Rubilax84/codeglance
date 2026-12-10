@@ -259,6 +259,40 @@ included. Refused with the definitions as the answer, agents grepped the
 same name again at once about as often as they took the answer, so the
 refusal cost a response more often than it saved one.
 
+Instead, once such a grep has run, the `PostToolUse` entry adds one line
+beside its output: `` `Cart` is defined at src/cart.ts:1 (class). Next
+time, `read_symbol name="Cart"` (codeglance MCP) or `codeglance read Cart`
+prints just its lines. `` Nothing is refused or run again; the agent meets
+the tool when it needed it. The line stays in the context for every later
+response, so it is given rarely, and only when it is right:
+
+- the first `grep`, `egrep`, `fgrep`, `rg`, `ag` or `git grep` of the
+  command (under the `cd`s before it) has one pattern that is a keyword
+  and a name: `class`, `interface`, `type`, `enum`, `function`, `fn`,
+  `def`, `func`, `struct`, `trait`, `const`, `static` or `mod`, perhaps
+  after `export`, `pub`, `async` and the like and `^`, then the name and
+  the end of the pattern, a word boundary or what follows a name in a
+  declaration (`(`, `<`, `{`, `:`, `=`, a blank). `fn total(`,
+  `class\s+Cart\b` and `export const LIMIT =` ask; `Cart`, `class
+  Order.*`, `fn [a-z]+`, `fn a\|fn b`, `const store = inject`, `-v`, `-f`
+  and two `-e` do not;
+- it printed something and ran to its end, and the lines holding the name
+  name at most two files (the path before a line's first `:`, or the one
+  file it was given). Only those files are outlined, without a parse
+  error, and between them they define exactly that name, of the keyword's
+  kind, once or twice: no repository is scanned, no cache is written;
+- the files are in a repository within the session's reach and not
+  ignored by git (one `git check-ignore`);
+- the context was given fewer than three such lines: `grep-hints` in the
+  session's (or subagent's) folder counts them, and a call without a
+  transcript gets none.
+
+Replayed over a week of agents' transcripts (13,051 greps in Bash, main
+sessions and subagents), 41 got the line (60 without the three-line cap),
+about 16,000 input-token equivalents in all with cache reads at a tenth of
+the price. A grep that is not one for a definition costs only reading its
+command line; one that is costs about 15 ms more when it is answered.
+
 It also refuses printing a large diff whole: `git diff` or `git show` of
 revisions (`git diff main...HEAD`, `cd api && git diff HEAD~3`), and
 `gh pr diff 42`. Agents pull in every line of a diff, lockfiles and
@@ -299,7 +333,8 @@ no answer either; in Antigravity a command's own `Cwd` must be within the
 conversation's `cwd`.
 
 It always exits 0, so a hook that breaks never blocks an agent. It reads
-only the file the call names, to count its lines, and writes only what
+only the file the call names, to count its lines (and, after a grep for a
+definition, the one or two files it printed), and writes only what
 map_file caches.
 
 ## Add it to Codex
@@ -1289,8 +1324,9 @@ so every path goes through one guard:
   removed at a compaction or `/clear`; each guard keeps the call it
   refused last as `<guard>-refused` (`read-refused`, `diff-refused`).
   Beside them, per session and per subagent: `edited-files` (how far the transcript was read, then the
-  paths of the last 256 files it edited) and `retried-<guard>` (how many
-  refused calls were made again, a number).
+  paths of the last 256 files it edited), `retried-<guard>` (how many
+  refused calls were made again, a number) and `grep-hints` (how many
+  greps for a definition were told where it is, a number).
 - The orientation a subagent is given is kept in
   `~/.cache/codeglance/orientation/<the sha256 of the repository's path>`,
   0600 in a 0700 folder: the stamp it was made for and the words (directory

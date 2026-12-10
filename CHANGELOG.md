@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **A grep in Bash for where a name is defined is told where it is.**
+  Refusing such greps taught nothing; now, after one has run, the
+  `PostToolUse` hook adds one line naming the definition's path, line and
+  kind and the `read_symbol` call (or `codeglance read`) that prints only
+  it. Only for a pattern that is a declaring keyword and a name, when the
+  grep printed at most two files whose outlines define exactly that name
+  once or twice, within the session's reach and not ignored by git; at
+  most three times per context (`grep-hints` in the session's folder, a
+  subagent counting apart). Replayed over a week of transcripts: 41 of
+  13,051 greps in Bash, about 16,000 input-token equivalents.
+
 ## 0.8.0 - 2026-12-10
 
 Measured on two days of agents' transcripts, the hook's refusals cost more
