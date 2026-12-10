@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0 - 2026-12-10
+
+- **`codeglance stats` shows what the prompt cache cost.** Per session and
+  in total: input, cache writes (5 minutes and 1 hour), cache reads and
+  output tokens, a weighted total in input-token equivalents, and every
+  cache rebuild after the cold start told by cause: the cache expired, the
+  history was compacted, or the prompt's beginning changed (with the
+  numbers of those responses, the ones worth a look). Read from the
+  transcripts alone; each response is counted once. Also in `--json`.
+- **A claim says when nobody else holds the files**, and the server's
+  instructions say a claim is news for the user only when someone else
+  holds them: models had reported their own claims as files taken.
+
 ## 0.6.1 - 2026-12-10
 
 - **Smaller tool schemas.** The input schemas in `tools/list` drop
