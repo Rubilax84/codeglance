@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 - 2026-12-10
 
 - **A call with wrong arguments is told what the tool takes.** rmcp
   answered `failed to deserialize parameters: missing field ...` and
