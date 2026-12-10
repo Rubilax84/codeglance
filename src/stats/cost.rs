@@ -62,15 +62,15 @@ impl Cost {
     }
 
     pub fn merge(&mut self, other: &Cost) {
-        self.input += other.input;
-        self.write_5m += other.write_5m;
-        self.write_1h += other.write_1h;
-        self.read += other.read;
-        self.output += other.output;
-        self.responses += other.responses;
-        self.expired += other.expired;
-        self.compacted += other.compacted;
-        self.changed += other.changed;
+        self.input = self.input.saturating_add(other.input);
+        self.write_5m = self.write_5m.saturating_add(other.write_5m);
+        self.write_1h = self.write_1h.saturating_add(other.write_1h);
+        self.read = self.read.saturating_add(other.read);
+        self.output = self.output.saturating_add(other.output);
+        self.responses = self.responses.saturating_add(other.responses);
+        self.expired = self.expired.saturating_add(other.expired);
+        self.compacted = self.compacted.saturating_add(other.compacted);
+        self.changed = self.changed.saturating_add(other.changed);
         let room = LISTED_REBUILDS.saturating_sub(self.changed_at.len());
         self.changed_at
             .extend(other.changed_at.iter().take(room).copied());
@@ -155,17 +155,17 @@ impl Tracker {
             false => (written, 0),
         };
         let read = field("cache_read_input_tokens");
-        cost.input += field("input_tokens");
-        cost.write_5m += write_5m;
-        cost.write_1h += write_1h;
-        cost.read += read;
-        cost.output += field("output_tokens");
+        cost.input = cost.input.saturating_add(field("input_tokens"));
+        cost.write_5m = cost.write_5m.saturating_add(write_5m);
+        cost.write_1h = cost.write_1h.saturating_add(write_1h);
+        cost.read = cost.read.saturating_add(read);
+        cost.output = cost.output.saturating_add(field("output_tokens"));
         cost.responses += 1;
         self.responses += 1;
         let at = event["timestamp"]
             .as_str()
             .and_then(timestamp::epoch_seconds);
-        let wrote = write_5m + write_1h;
+        let wrote = write_5m.saturating_add(write_1h);
         let rebuilt = wrote >= REBUILD_MIN_TOKENS && wrote > read;
         if rebuilt && !self.cold_start_passed {
             self.cold_start_passed = true;
@@ -184,7 +184,11 @@ impl Tracker {
             }
         }
         self.previous_at = at;
-        self.previous_short_lived = write_1h == 0;
+        // A response that wrote nothing read the cache the last write made,
+        // so that write's lifetime still holds.
+        if wrote > 0 {
+            self.previous_short_lived = write_1h == 0;
+        }
         self.compacted_since = false;
     }
 }
@@ -356,6 +360,27 @@ mod tests {
         assert_eq!(causes(&at_limit), (0, 0, 1), "exactly 5 minutes is alive");
         let past = [timed("a", 0, BIG, 0), timed("b", 301, BIG, 0)];
         assert_eq!(causes(&past), (1, 0, 0));
+    }
+
+    #[test]
+    fn a_response_writing_nothing_keeps_the_lifetime_of_the_last_write() {
+        let kept = [
+            timed("a", 0, 0, BIG),
+            timed("b", 600, 0, 0),
+            timed("c", 1_200, BIG, 0),
+        ];
+        assert_eq!(causes(&kept), (0, 0, 1), "the 1h write still holds");
+    }
+
+    #[test]
+    fn token_sums_saturate_instead_of_wrapping() {
+        let mut huge = response("a", u64::MAX, 0, 0, 0, 0);
+        huge["message"]["usage"]["input_tokens"] = json!(u64::MAX);
+        let cost = run(&[huge, response("b", 5, 0, 0, 0, 0)]);
+        assert_eq!(cost.input, u64::MAX);
+        let mut all = cost.clone();
+        all.merge(&cost);
+        assert_eq!(all.input, u64::MAX);
     }
 
     #[test]
