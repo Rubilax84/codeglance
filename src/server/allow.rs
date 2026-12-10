@@ -67,6 +67,25 @@ mod tests {
         assert!(tools.is_sorted(), "{tools:?}");
     }
 
+    /// The tools agy may run with nobody asked, by name: adding one is a
+    /// decision, never a side effect of a copied annotation.
+    #[test]
+    fn the_unattended_tools_are_exactly_these() {
+        assert_eq!(
+            read_only_tools(),
+            [
+                "dead_code",
+                "find_symbol",
+                "list_projects",
+                "map_file",
+                "map_project",
+                "read_symbol",
+                "review_diff",
+                "search_code",
+            ]
+        );
+    }
+
     #[test]
     fn a_tool_that_writes_is_never_listed() {
         let router = every_router();
