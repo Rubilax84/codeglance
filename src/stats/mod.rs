@@ -10,6 +10,7 @@
 //! are printed, never what a session said.
 
 mod call;
+mod cost;
 mod development;
 mod episodes;
 mod grep_target;
@@ -17,8 +18,10 @@ mod json;
 mod other;
 mod reads;
 mod render;
+mod timestamp;
 
 pub use call::{Call, classify, read_file};
+pub use cost::Cost;
 pub use episodes::{Episode, EpisodeSummary, Episodes};
 pub use other::{Breakdown, Bucket, Turns, read_group};
 
@@ -56,6 +59,7 @@ pub struct Counts {
     pub output: BTreeMap<&'static str, u64>,
     pub breakdown: Breakdown,
     pub episodes: Episodes,
+    pub cost: Cost,
 }
 
 impl Counts {
@@ -89,6 +93,7 @@ impl Counts {
         }
         self.breakdown.merge(&other.breakdown);
         self.episodes.merge(&other.episodes);
+        self.cost.merge(&other.cost);
     }
 
     pub fn codeglance_total(&self) -> usize {
@@ -168,6 +173,7 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
     let mut tracker = episodes::Tracker::new(is_subagent);
     let mut turns: usize = 0;
     let mut development = development::Development::default();
+    let mut cost = cost::Tracker::new(is_subagent);
     // Read as bytes: a line that is not UTF-8 is skipped alone, where
     // `lines()` would end the read of the whole rest of the transcript.
     for bytes in BufReader::new(file).split(b'\n').map_while(Result::ok) {
@@ -188,6 +194,7 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
             if let Some(blocks) = event["message"]["content"].as_array() {
                 answered(blocks, &mut asked, counts, &mut tracker);
             }
+            cost.on_user(&event);
             tracker.on_user(&event);
             continue;
         }
@@ -195,6 +202,7 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
             continue;
         }
         turns += 1;
+        cost.on_assistant(&event, &mut counts.cost);
         let Some(blocks) = event["message"]["content"].as_array() else {
             tracker.on_assistant(&event, &[], &mut counts.episodes);
             continue;

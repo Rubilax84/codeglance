@@ -13,7 +13,12 @@ use serde_json::json;
 /// `read_by_ext` breaks reads down by extension group, `turns` holds
 /// transcript and assistant-turn counts for main and subagent transcripts,
 /// and `before_first_edit` summarizes pre-edit lookup episodes per model and
-/// side.
+/// side. `cache` is the prompt-cache cost: tokens by how they were billed
+/// and `weighted_input_equivalents` (input x1, 5m write x1.25, 1h write x2,
+/// read x0.1, output x5; input-token equivalents, not dollars), and the
+/// rebuilds after the cold start, in total and by session, by cause
+/// (`expired`, `compacted`, `changed`) with the response numbers of the
+/// changed ones.
 pub fn report(sessions: &[Session]) -> String {
     let mut all = Counts::default();
     for session in sessions {
@@ -37,6 +42,28 @@ pub fn report(sessions: &[Session]) -> String {
             "subagent": all.breakdown.subagent,
         },
         "before_first_edit": all.episodes.summaries(),
+        "cache": {
+            "responses": all.cost.responses,
+            "input_tokens": all.cost.input,
+            "cache_write_5m_tokens": all.cost.write_5m,
+            "cache_write_1h_tokens": all.cost.write_1h,
+            "cache_read_tokens": all.cost.read,
+            "output_tokens": all.cost.output,
+            "weighted_input_equivalents": all.cost.weighted(),
+            "rebuilds": all.cost.rebuilds(),
+            "rebuilds_expired": all.cost.expired,
+            "rebuilds_compacted": all.cost.compacted,
+            "rebuilds_changed": all.cost.changed,
+            "sessions": sessions.iter().map(|s| json!({
+                "name": s.name,
+                "weighted_input_equivalents": s.counts.cost.weighted(),
+                "rebuilds": s.counts.cost.rebuilds(),
+                "rebuilds_expired": s.counts.cost.expired,
+                "rebuilds_compacted": s.counts.cost.compacted,
+                "rebuilds_changed": s.counts.cost.changed,
+                "changed_at": s.counts.cost.changed_at,
+            })).collect::<Vec<_>>(),
+        },
     })
     .to_string()
 }

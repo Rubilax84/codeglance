@@ -119,7 +119,10 @@ pub enum Command {
     /// How the latest sessions of the project in the current directory (and
     /// their subagents) looked things up: codeglance, grep, a language
     /// server, files read whole or by range; with --config-dir, the sessions
-    /// of the latest days in that configuration. Only counts are printed.
+    /// of the latest days in that configuration. Also the prompt-cache cost
+    /// of each session, in input-token equivalents (not dollars: input x1,
+    /// 5m cache write x1.25, 1h write x2, read x0.1, output x5), and the
+    /// responses that rebuilt the cache. Only counts are printed.
     Stats {
         /// How many of the project's latest sessions to count.
         #[arg(

@@ -1,4 +1,6 @@
-use codeglance::stats::{Breakdown, Bucket, Counts, Episodes, Turns, report, report_json, session};
+use codeglance::stats::{
+    Breakdown, Bucket, Cost, Counts, Episodes, Turns, report, report_json, session,
+};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -208,6 +210,7 @@ fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
                 },
             },
             episodes: Episodes::default(),
+            cost: Cost::default(),
         },
         "the request log's Grep, the user's words and the piped grep are none; \
          an answer counts once, by its text, under its own call's kind"
@@ -399,7 +402,10 @@ fn two_projects() -> (Config, PathBuf, tempfile::TempDir) {
 fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
     let (config, dir, _outside) = two_projects();
     let dir = dir.to_str().unwrap();
-    let week = json_of(&stats_in(&config, &["--config-dir", dir, "--json"]));
+    let mut week = json_of(&stats_in(&config, &["--config-dir", dir, "--json"]));
+    let cache = week.as_object_mut().unwrap().remove("cache").unwrap();
+    assert_eq!(cache["responses"], 0, "no usage in these transcripts");
+    assert_eq!(cache["weighted_input_equivalents"], 0);
     assert_eq!(
         week,
         json!({
@@ -988,4 +994,140 @@ fn a_shell_read_counts_as_a_read_and_a_recall_under_development_not_at_all() {
     );
     assert_eq!(parsed["codeglance_by_tool"], json!({"cli recall": 1}));
     assert_eq!(parsed["output_bytes"]["codeglance"], 7);
+}
+
+/// An assistant line of a transcript carrying the usage of one response.
+fn billed(id: &str, split: Option<(u64, u64)>, written: u64, read: u64) -> String {
+    let mut usage = json!({
+        "input_tokens": 3,
+        "cache_creation_input_tokens": written,
+        "cache_read_input_tokens": read,
+        "output_tokens": 4
+    });
+    if let Some((five, hour)) = split {
+        usage["cache_creation"] =
+            json!({"ephemeral_5m_input_tokens": five, "ephemeral_1h_input_tokens": hour});
+    }
+    json!({"type": "assistant", "timestamp": "2026-12-06T10:00:00Z",
+        "message": {"id": id, "content": [{"type": "text", "text": "secret words"}], "usage": usage}})
+    .to_string()
+}
+
+fn cache_session() -> (Config, PathBuf) {
+    let config = Config::new();
+    let main = config.write(
+        "ffff1111.jsonl",
+        &[
+            billed("m1", Some((20_000, 0)), 20_000, 0),
+            billed("m1", Some((20_000, 0)), 20_000, 0),
+            billed("m2", Some((0, 0)), 0, 20_000),
+            billed("m3", Some((9_999, 0)), 9_999, 0),
+            billed("m4", Some((0, 30_000)), 30_000, 0),
+            billed("m5", None, 25_000, 40_000),
+            billed("m6", None, 25_000, 0),
+        ],
+    );
+    config.write(
+        "ffff1111/subagents/sub-1.jsonl",
+        &[
+            billed("s1", Some((12_000, 0)), 12_000, 0),
+            billed("s2", Some((12_000, 0)), 12_000, 0),
+        ],
+    );
+    (config, main)
+}
+
+#[test]
+fn the_text_report_shows_what_the_cache_cost_and_where_it_was_rebuilt() {
+    let (_config, main) = cache_session();
+    let text = report(std::slice::from_ref(&main));
+    // Six responses once each, a subagent's two; main rebuilds: m4 (#4 as
+    // the 4th response) and m6 (#6); the subagent has one rebuild, unnumbered.
+    let session_line = text.lines().find(|l| l.starts_with("  ")).unwrap();
+    assert!(
+        session_line.contains("rebuilds 3 (changed 3: #4, #6)"),
+        "{session_line}"
+    );
+    let all_line = text.lines().find(|l| l.starts_with("all:")).unwrap();
+    assert!(
+        all_line.contains("cost ") && all_line.ends_with("rebuilds 3 (changed 3)"),
+        "a total has no response numbers: {all_line}"
+    );
+    assert!(!text.contains("secret words"));
+}
+
+#[test]
+fn a_session_without_usage_has_no_cost_text() {
+    let config = Config::new();
+    let main = config.write(
+        "gggg1111.jsonl",
+        &[calls("2026-12-06T10:00:00Z", &[("Grep", json!({}))])],
+    );
+    let text = report(&[main]);
+    assert!(!text.contains("cost "), "{text}");
+    assert!(!text.contains("rebuilds"), "{text}");
+}
+
+#[test]
+fn the_json_carries_the_cache_cost_in_total_and_by_session() {
+    let (_config, main) = cache_session();
+    let parsed: Value = serde_json::from_str(&report_json(&[main])).unwrap();
+    let cache = &parsed["cache"];
+    // m1 counted once (20k), the unsplit m5/m6 count as 5m, subagent 24k.
+    assert_eq!(cache["responses"], 8);
+    assert_eq!(cache["input_tokens"], 24);
+    assert_eq!(cache["output_tokens"], 32);
+    assert_eq!(
+        cache["cache_write_5m_tokens"],
+        20_000 + 9_999 + 25_000 * 2 + 24_000
+    );
+    assert_eq!(cache["cache_write_1h_tokens"], 30_000);
+    assert_eq!(cache["cache_read_tokens"], 60_000);
+    assert_eq!(cache["rebuilds"], 3);
+    let weighted: f64 = 24.0 + 32.0 * 5.0 + 103_999.0 * 1.25 + 30_000.0 * 2.0 + 6_000.0;
+    assert_eq!(cache["weighted_input_equivalents"], weighted.round() as u64);
+    assert_eq!(cache["sessions"][0]["rebuilds"], 3);
+    assert_eq!(cache["sessions"][0]["changed_at"], json!([4, 6]));
+    assert_eq!(
+        (
+            &cache["rebuilds_expired"],
+            &cache["rebuilds_compacted"],
+            &cache["rebuilds_changed"]
+        ),
+        (&json!(0), &json!(0), &json!(3))
+    );
+}
+
+#[test]
+fn rebuilds_are_told_by_cause_and_a_zero_cause_is_left_out() {
+    let config = Config::new();
+    let at = |id: &str, time: &str| {
+        let mut line: Value =
+            serde_json::from_str(&billed(id, Some((20_000, 0)), 20_000, 0)).unwrap();
+        line["timestamp"] = json!(time);
+        line.to_string()
+    };
+    let compact = json!({"type": "user", "isCompactSummary": true,
+        "message": {"content": "secret summary"}})
+    .to_string();
+    let main = config.write(
+        "hhhh1111.jsonl",
+        &[
+            at("a", "2026-12-10T08:00:00Z"),
+            at("b", "2026-12-10T08:20:00Z"),
+            compact,
+            at("c", "2026-12-10T08:20:05Z"),
+        ],
+    );
+    let text = report(std::slice::from_ref(&main));
+    assert!(
+        text.contains("rebuilds 2 (expired 1, compacted 1)"),
+        "{text}"
+    );
+    assert!(!text.contains("changed"), "{text}");
+    assert!(!text.contains("secret summary"));
+    let parsed: Value = serde_json::from_str(&report_json(&[main])).unwrap();
+    assert_eq!(parsed["cache"]["rebuilds_expired"], 1);
+    assert_eq!(parsed["cache"]["rebuilds_compacted"], 1);
+    assert_eq!(parsed["cache"]["sessions"][0]["changed_at"], json!([]));
 }

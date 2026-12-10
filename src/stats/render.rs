@@ -1,7 +1,7 @@
 //! The counts as text: one line a session, then all of them together, and
 //! how much each kind of call answered with.
 
-use super::{Counts, Session};
+use super::{Cost, Counts, Session};
 
 const PERCENT: usize = 100;
 const KB: u64 = 1024;
@@ -26,9 +26,17 @@ pub fn report(sessions: &[Session]) -> String {
             "" => "no calls  ",
             date => date,
         };
-        lines.push(format!("  {name}  {date}  {}", line(&session.counts)));
+        lines.push(format!(
+            "  {name}  {date}  {}{}",
+            line(&session.counts),
+            cost_part(&session.counts.cost, true)
+        ));
     }
-    lines.push(format!("all: {}", line(&all)));
+    lines.push(format!(
+        "all: {}{}",
+        line(&all),
+        cost_part(&all.cost, false)
+    ));
     if !all.codeglance.is_empty() {
         let tools: Vec<String> = all
             .codeglance
@@ -112,6 +120,58 @@ fn line(counts: &Counts) -> String {
         counts.read_whole,
         counts.read_range
     )
+}
+
+/// `  cost 1.2M (in 10, write 5m 20.0k, 1h 3, read 4.0M, out 12.0k)  rebuilds 108
+/// (expired 90, compacted 10, changed 8: #14, #40)`: input-token equivalents,
+/// nothing when no response carried usage. The response numbers are of one
+/// transcript, so a total leaves them out.
+fn cost_part(cost: &Cost, with_numbers: bool) -> String {
+    if cost.responses == 0 {
+        return String::new();
+    }
+    format!(
+        "  cost {} (in {}, write 5m {}, 1h {}, read {}, out {})  rebuilds {}{}",
+        tokens(cost.weighted()),
+        tokens(cost.input),
+        tokens(cost.write_5m),
+        tokens(cost.write_1h),
+        tokens(cost.read),
+        tokens(cost.output),
+        cost.rebuilds(),
+        causes(cost, with_numbers)
+    )
+}
+
+/// ` (expired 9, compacted 1, changed 2: #14, #40)`; a zero count is left out.
+fn causes(cost: &Cost, with_numbers: bool) -> String {
+    let parts: Vec<String> = [
+        ("expired", cost.expired),
+        ("compacted", cost.compacted),
+        ("changed", cost.changed),
+    ]
+    .iter()
+    .filter(|(_, count)| *count > 0)
+    .map(|(name, count)| format!("{name} {count}"))
+    .collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    let mut text = parts.join(", ");
+    if with_numbers && !cost.changed_at.is_empty() {
+        let at: Vec<String> = cost.changed_at.iter().map(|n| format!("#{n}")).collect();
+        text.push_str(&format!(": {}", at.join(", ")));
+    }
+    format!(" ({text})")
+}
+
+/// `850`, `12.3k`, `4.1M`.
+fn tokens(count: u64) -> String {
+    match count {
+        count if count < 1_000 => count.to_string(),
+        count if count < 1_000_000 => format!("{:.1}k", count as f64 / 1_000.0),
+        count => format!("{:.1}M", count as f64 / 1_000_000.0),
+    }
 }
 
 /// How much text each kind of call answered with: the part of the
