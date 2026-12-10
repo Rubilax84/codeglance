@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1 - 2026-12-10
+
+- **`codeglance doctor` reads a hook behind envai's guard.** envai 0.18.1
+  writes the hook as `command -v <program> ... || exit 0; exec <program>
+  hook`, so an agent sees no error while brew replaces codeglance; doctor
+  now checks the program behind the guard as it checks a plain hook,
+  quoted paths included, and a real wrapper still shows as one.
+
 ## 0.7.0 - 2026-12-10
 
 - **`codeglance stats` shows what the prompt cache cost.** Per session and
