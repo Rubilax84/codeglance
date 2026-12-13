@@ -1,0 +1,263 @@
+# codeglance: Stats, doctor, the cache, what it reads and writes, limits
+
+[Back to the README](../README.md)
+
+## Usage stats
+
+`codeglance stats` counts how the latest sessions of the project in the
+current directory looked code up, their subagents included: codeglance
+(by tool, MCP or command), grep (the tool, or `grep`/`rg`/`ag` starting a
+command in Bash that nothing pipes into), a language server, and files
+read whole or by a line range: by the Read tool, or by a shell command
+that does nothing but print files (`cat a.rs` whole, `sed -n 1,40p a.rs`,
+`head` and `tail -n +K` by range, as the read guard finds them), both in
+the same `read` counts and per-extension breakdown. A `cat` piped into
+something else, or chained with another command, stays under its program
+in "Where the rest went". A picture or a PDF the Read tool shows is
+looked at, not looked up, and is not counted. Calls of `codeglance
+recall` made while developing it, handed a `--transcript` or run inside
+codeglance's own source tree (a `Cargo.toml` naming the `codeglance`
+package), are left out. It is how to see whether the agents reach
+for the map at all, before and after a change to their instructions.
+
+```
+2 sessions and 3 subagents, newest first:
+  9f1c27ab  2026-12-03  codeglance 77  grep 393 (bash 393)  lsp 0  read 8 whole, 35 by range
+  5d0e84c3  2026-12-02  codeglance 0  grep 458 (bash 458)  lsp 0  read 54 whole, 6 by range
+all: codeglance 77  grep 851 (bash 851)  lsp 0  read 62 whole, 41 by range
+codeglance: cli find 6, cli read 1, find_symbol 40, map_file 30
+answers: codeglance 212.4 KB  grep 3.1 MB (bash 3.1 MB)  lsp 0 B  read 640.2 KB whole, 188.0 KB by range  everything else 4.6 MB
+codeglance took 8% of the 928 lookups (codeglance, grep, lsp)
+```
+
+The `answers` line is how much text each kind of call sent back into the
+context, the part of the tokens it cost (about four bytes a token): the
+text of each answer once, pictures left out, under the kind of the call it
+answers. A shell command counts whole under grep when a lookup starts one
+of its parts, so `grep -rn X src && cat a.ts` adds the `cat` to grep too.
+
+`--sessions N` sets how many (10 by default). Only counts are printed: no
+command, path or text from a transcript. A gigabyte of transcripts
+takes about a second.
+
+`--config-dir <DIR>` counts every project's sessions in one Claude Code
+configuration directory instead (the one `CLAUDE_CONFIG_DIR` names),
+those written in the latest `--days N` (7 by default), subagents
+included. `--json` prints all the sessions together
+as one object, for a program to read, with or without `--config-dir`:
+
+```
+{"codeglance_by_tool":{"find_symbol":40,"map_file":30},"codeglance_calls":70,"grep_calls":120,"grep_in_bash_calls":95,"lsp_calls":0,"output_bytes":{"codeglance":217498,"grep":1210340,"grep_in_bash":2040112,"other":4823450,"read_range":192512,"read_whole":655564},"ranged_reads":41,"sessions":12,"subagents":5,"whole_file_reads":8}
+```
+
+`grep_calls` holds the Grep tool and greps in a shell, `grep_in_bash_calls`
+the second of them. `output_bytes` gives the answers' bytes by kind, the
+Grep tool's under `grep` and the shell's under `grep_in_bash`, a kind with
+no answer left out. Only the transcripts written in the window are opened;
+the rest cost a stat each.
+
+## When it seems not to work: doctor
+
+```sh
+codeglance doctor          # one line a check; --json for scripts
+```
+
+One run says what is wrong and what to do: which repository the server
+would answer about from here (and how many projects `list_projects` sees),
+whether its cache can be written and is filled yet, whether the semantic
+search model and tokenizer are where `search` looks (`--model`,
+`CODEGLANCE_MODEL`, then `~/.cache/codeglance/coreml`; off macOS search_code
+is not offered), whether Claude Code (`~/.claude.json`, or inside
+`CLAUDE_CONFIG_DIR`: this repository's local scope first, then its
+`.mcp.json`, then the user scope, as Claude Code goes by them), Codex (`config.toml` in `CODEX_HOME` or `~/.codex`)
+and Antigravity (`~/.gemini/config/mcp_config.json`) have a `codeglance`
+server whose program is there and executable (`!` when it is another
+codeglance than the one running `doctor`, compared by path, never run),
+whether their hook files run `codeglance hook`, and this binary's version. Each line is `✓`, `!` (works,
+something is missing) or `✗` (broken), with what to do under it. A command run
+through another program is `!` and not checked. It reads only regular
+files of at most 32 MB, so a link a repository holds to a device or a FIFO
+is refused, not read: no indexing, no model loaded, no network, and of an agent's
+configuration only the `codeglance` entry, so no other server or
+environment value is shown. Exit status 1 when a check is `✗`.
+
+## The cache
+
+An outline is kept under the git blob id of the content it was read from,
+in `~/.cache/codeglance/repos/<key>/v5/<sha[0..2]>/<sha>.json`, where
+`<key>` is the first 16 hex of the sha1 of the repository's canonical path
+(a folder of repositories has one for the folder). A changed file has a
+different blob id, so an entry is never stale and there is nothing to
+invalidate.
+
+- A file git has unchanged in its index is looked up by the id git already
+  holds, without being read.
+- A modified or untracked file is read and hashed. Only cache misses are
+  parsed.
+- Every call asks git again (`git ls-files -s`, `git status`), so an edit
+  made a second ago is seen.
+- The cache is the user's, never the repository's: nothing is written
+  into the repository, and nothing it holds is read as the cache. The
+  `.agent-cache/codeglance` folder every release up to 0.3.11 wrote there
+  (or an `.agent-cache` a repository commits, as a folder, symlink or
+  submodule) is ignored and left in place; delete it by hand when you
+  like. Each repository's folder is 0700 and
+  its entries 0600, with a `root` file naming the repository.
+- An entry is written only under the blob id of the bytes it was made
+  from: an index that names a file by another blob's id (a crafted index,
+  a stat git was told to trust) outlines what is on disk and keeps
+  nothing, so no repository - a sibling in a folder of them, or another
+  file of its own - is ever served an entry made from other content.
+- Entries neither written nor read for 30 days are removed when the
+  server starts, and so is the folder of a repository unused that long; a
+  read keeps an entry, with at most one write a day. A corrupt entry is a
+  miss and is written again, and so is one the outliners could not have
+  made: a symbol's lines outside the file or out of order, or a name with
+  a control character in it.
+- An outline outlives a release: it is made again only when the outliners
+  read the same source differently.
+- The vectors of semantic search are kept in the main checkout's folder
+  for the main checkout and every git worktree of it (the folder of the
+  git directory they share, a bare repository's own for its worktrees),
+  so a worktree embeds only the files whose content the others never had.
+  The other caches stay per worktree: they cost no model to make.
+
+There are no background threads, no file watcher and no network calls.
+
+## What it reads and writes
+
+The tool arguments come from a model, and a model can be prompt-injected,
+so every path goes through one guard:
+
+- Only files git tracks, or untracked files git does not ignore, are ever
+  read. `.env`, build output and anything else in `.gitignore` are refused.
+- A path is resolved against the repository root (on the command line,
+  against the current directory inside it) and refused if it leaves
+  it (`../`, an absolute path elsewhere, `~/.ssh/...`). Symlinks are never
+  followed: a known file is opened with `O_NOFOLLOW` and judged by the
+  opened handle, so one swapped for a symlink or a FIFO after it was looked
+  at is not read. A path git itself lists is used only when every part of
+  it is a plain name (no `..`, `.`, empty part, leading `/` or `.git` in
+  any letter case), so a hand-written index naming `../outside/a.ts` or
+  `.git/config` reads nothing: such an entry is set aside unread. In a folder of repositories only the directories right under
+  it with a `.git` of their own are read; hidden ones, symlinks and loose
+  files in the folder are not.
+- `git` is run with argument lists, never through a shell, and runs
+  nothing the repository's own config names: no file system monitor,
+  filter, external diff, text conversion, signature program, pager or
+  hook, no submodule entered (`--ignore-submodules=dirty
+  --submodule=short`, placed after any option the call gave, so the call
+  cannot turn them back), and no fetch of a
+  missing object from a promisor remote (no transport is allowed at
+  all). A git command that has not ended after 30 s is stopped, after 4 s
+  in a hook (a subagent's orientation and every guard), which then lets the call run as asked.
+- A file git was told not to watch (assume-unchanged, skip-worktree) is
+  read only when every folder on its way from the root is a real
+  directory, not a symlink.
+- A name the repository chose never starts a line of an answer. A file or
+  folder whose name holds a control character (a newline among them), a
+  line or paragraph separator or a mark that turns the text around is
+  known but never listed, read, diffed or named. Every other name an answer prints
+  (paths, symbols, projects, tags, the repository's folder) has each such
+  character replaced by U+FFFD, and a name sent to look for is repeated
+  cut at 200 characters.
+- An outline goes 32 symbols deep, and a syntax tree is read 1024 nodes
+  deep: a file nested deeper is read down to there, never past the stack.
+- It writes nothing into a repository: only its caches under
+  `~/.cache/codeglance/repos/` (*The cache*), the compiled model beside the model, and
+  the grammars `codeglance grammar add` installs. Every place under the
+  home directory is used only when `$HOME` is an absolute path: an empty
+  or relative one (`HOME=`, `HOME=.`) is no home, and then nothing is kept
+  and the board refuses, as with `HOME` unset. The only code it loads
+  is a grammar library whose SHA-256 the binary pins (*More languages*).
+- `stats` and the hook read a transcript only if it is a `.jsonl` file
+  under a `projects/` directory of a folder whose name starts with
+  `.claude` (Claude Code's own, `~/.claude*`), judged after
+  links are resolved. `stats` lists only the folder of the project it runs
+  in, and in it only files, not links. `stats --config-dir` lists the
+  project folders of that one directory, which must be such a folder, and
+  follows no link to a project folder or a transcript. A session's own
+  files are kept in `~/.cache/codeglance/sessions/<session>/`, created
+  0700. A session's folder is removed 200 days after it was last written,
+  past the half year Claude Code can be set to keep transcripts, and past
+  1 GiB for all of them the folders written longest ago go first; both when
+  the server starts, which also removes what the `recall` of older versions
+  kept there (`terms.cgs`, `summary.txt`). The text kept there is
+  `neighbours-told`: the short names of other sessions and the paths of
+  files this one was told they edited, so it is told once. And
+  `outlined-files`, 0600, per session and per subagent
+  (`<session>-agent-<id>`): the paths, sizes and modification times of
+  the last 256 files whose outline the context was shown, no text,
+  removed at a compaction or `/clear`; each guard keeps the call it
+  refused last as `<guard>-refused` (`read-refused`, `diff-refused`).
+  Beside them, per session and per subagent: `edited-files` (how far the transcript was read, then the
+  paths of the last 256 files it edited), `retried-<guard>` (how many
+  refused calls were made again, a number) and `grep-hints` (how many
+  greps for a definition were told where it is, a number).
+- The orientation a subagent is given is kept in
+  `~/.cache/codeglance/orientation/<the sha256 of the repository's path>`,
+  0600 in a 0700 folder: the stamp it was made for and the words (directory
+  names, no file contents).
+- The board of a repository is kept in
+  `~/.cache/codeglance/board/<the first 16 hex of the sha1 of its path>/`,
+  0700 with its files 0600: `board.jsonl`, the entries (who, when, the note
+  or the claimed paths relative to the repository and why), `present/<pid>`
+  for each server at it, and `root`, the repository's path. A claimed path
+  that leaves the repository is refused. Past 256 KB the board keeps the
+  entries of the last 14 days, the newest half of that size; an append and
+  that prune take turns through an exclusive lock on `board.lock` (0600),
+  so no entry written meanwhile is lost. The hook keeps
+  `board-seen`, `board-self`, `board-told` and `board-place` (the
+  session's directory and its repository) in the session's folder.
+- `doctor` reads, and never writes, the agents' configuration files named
+  in *When it seems not to work: doctor*; of each it shows only whether a
+  `codeglance` entry is there and where its program is, and says why one
+  does not parse by its line, never by its text.
+- Over MCP, `repo` reaches only repositories at or under the folder the
+  server serves, judged on the real path of the repository that holds what
+  it names: a prompt-injected model cannot point the tools at another
+  repository of the user's.
+- It talks only over stdio.
+
+## Limits
+
+- An answer is at most 400 lines, then `… N more (narrow the path)`;
+  `find_symbol` lists at most 50 definitions, `read_symbol` shows 3 of 120
+  lines each, `review` 100 definitions and 5 files of uses for each.
+- Every answer, over MCP and on the command line, has each line cut at
+  400 characters (`… N more`) and the whole cut at 64 KiB on a line's end
+  (`… N more lines past 65536 bytes`), so a minified file or a generated
+  name cannot flood a context.
+- `review` sees what a change adds or rewrites, not what it removes: the
+  callers of a deleted function are for the build to find.
+- `review` measures a type's `impl` blocks at the top of a file, not
+  inside an inline `mod`, and a tuple struct's fields are not counted.
+- `review` tells a TypeScript dependency by its type's name: a parameter
+  typed with an interface (`Options`) is counted as a dep, one typed with
+  a union (`Api | null`), a primitive or nothing is not, and a field set
+  in the constructor's body (`this.api = inject(Api)`) is not counted at
+  all. A JavaScript class's fields are not counted.
+- `review --strict` and `review_diff` use the built-in limits (15 methods,
+  10 fields, 6 deps); a repository cannot set its own yet.
+- `stats --config-dir` takes a session by when its transcript was last
+  written; a subagent's transcript is counted with its session, whenever
+  it was written.
+- A file over 1 MiB is listed as `large` and never read: no outline, no
+  line count, no chunks for search; a changed one is still hashed for its
+  blob id, a chunk at a time. A known file that cannot be read now
+  (replaced by a symlink or a FIFO, or mode 000) is listed as `unreadable`
+  and left out of the diff a review reads. `find_symbol`, `read_symbol`
+  and `review` end with a line naming either kind (`not read: 2 over 1 MiB
+  (a.js, b.js); 1 unreadable (bad.ts)`).
+- A file with a syntax error (an edit half done, conflict markers) is
+  outlined only as far as the parser could read it: `file` and `map` say
+  `parse errors: outline may be incomplete`, `find` and `read` name it
+  (`not read: 1 past a parse error (broken.ts)`) when they found nothing,
+  and the read hook lets a whole read of it run.
+- Class fields, nested functions and CommonJS `module.exports` are not
+  outlined (fields are only counted); nor are Markdown's underlined
+  (setext) headings or a numbered item that fits on one line, nor Rust's
+  struct fields (counted too), enum variants,
+  items a macro expands to or the items of an `extern` block.
+- Search and `similar` tell a test by its path: a Rust `mod tests` inside a
+  file is ranked as code.
