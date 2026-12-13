@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A skill for the agent**, `skills/codeglance/SKILL.md`: the uses the
+  tools' descriptions leave out - another repository through the CLI, a
+  review with `similar` and `review`, the board, a refused read, `stats`
+  after a subagent, `doctor`. `skills/README.md` tells an agent where
+  Claude Code, Codex and Antigravity keep skills and how to install it.
+
 ## 0.8.2 - 2026-12-10
 
 - **A call with wrong arguments is told what the tool takes.** rmcp

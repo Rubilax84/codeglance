@@ -376,6 +376,16 @@ and at each prompt and tool call, and when `apply_patch` changes a file
 another agent claimed, Codex is told who holds it, for every file of the
 patch. `envai codeglance on <profile>` writes both for a Codex profile too.
 
+## A skill for the agent
+
+The tools' own descriptions cover the everyday lookups. What an agent still
+does by habit - grep in a repository the server does not serve, a review
+without `similar` and `review`, an edit without a claim, a refused read tried
+again by another door - is in a skill: [`skills/codeglance/SKILL.md`](skills/codeglance/SKILL.md),
+one file in the format Claude Code, Codex and Antigravity read. Ask the agent
+to install it, or do it by hand: [`skills/README.md`](skills/README.md) says
+where each agent keeps its skills.
+
 ## The tools
 
 Every tool is also a CLI command that prints the same text:
