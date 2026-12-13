@@ -16,7 +16,7 @@ fn main() {
         Command::Hook { git: Some(hook) } => cli::hook::git(hook),
         Command::Model => cli::model::install(),
         Command::Doctor { json } => cli::doctor::run(&cli, *json),
-        Command::AgyAllow { server } => cli::agy_allow::print(server),
+        Command::AgyAllow { server, board } => cli::agy_allow::print(server, *board),
         Command::Skill => cli::skill::print(),
         Command::Recall { args } => cli::recall::forward(args),
         Command::Grammar { action } => grammar::run(action),

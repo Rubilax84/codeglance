@@ -31,7 +31,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::Arc;
 
-pub use allow::{allow_rules, read_only_tools};
+pub use allow::{allow_rules, board_tools, read_only_tools};
 
 pub const SERVER_NAME: &str = "codeglance";
 const INSTRUCTIONS: &str = "Prefer these tools to Read and grep in Bash: they answer from a cache \

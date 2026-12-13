@@ -13,9 +13,12 @@ Every tool is also a CLI command that prints the same text:
 [Usage stats](reference.md#usage-stats); `codeglance board`, `note`, `claim` and
 `release`, see [A board for every agent](board.md#a-board-for-every-agent);
 `codeglance model`, see [Semantic search](search.md#semantic-search);
-`codeglance agy-allow [--server NAME]` prints as one JSON array the
+`codeglance agy-allow [--server NAME] [--board]` prints as one JSON array the
 permission rules `mcp(NAME/tool)` of every tool that only reads, for an
-agent's launcher to allow, and needs no repository; `codeglance skill` prints
+agent's launcher to allow, and needs no repository; `--board` adds the
+board's four tools, which write to the board and never to the repository:
+an agent started with nobody to ask stops at its first `board` call without
+them, and the server's instructions tell it to make that call; `codeglance skill` prints
 the agent skill, see [A skill for the agent](setup.md#a-skill-for-the-agent), and needs
 no repository), with
 `--repo <dir>` to look at another repository. A path a command is given is

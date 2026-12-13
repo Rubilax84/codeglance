@@ -197,6 +197,11 @@ pub enum Command {
         /// The name the server is registered under in the agent.
         #[arg(long, value_name = "NAME", default_value = super::agy_allow::DEFAULT_SERVER)]
         server: String,
+        /// Also the board's tools (board, claim, note, release): they write
+        /// to the board only. An agent nobody watches stops at its first
+        /// board call without them.
+        #[arg(long)]
+        board: bool,
     },
     /// Print the skill that tells an agent the uses the tools' descriptions
     /// leave out (another repository, a review, the board, a refused read),

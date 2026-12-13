@@ -404,6 +404,26 @@ fn agy_allow_prints_the_read_only_tools_as_one_json_array_for_the_default_server
 }
 
 #[test]
+fn agy_allow_adds_the_boards_tools_only_when_asked() {
+    let out = agy_allow(&["--board"]);
+    assert!(out.status.success());
+    let rules: Vec<String> = serde_json::from_str(&stdout(&out)).unwrap();
+    for tool in ["board", "claim", "note", "release", "find_symbol"] {
+        assert!(rules.contains(&format!("mcp(codeglance/{tool})")), "{tool}");
+    }
+    let plain: Vec<String> = serde_json::from_str(&stdout(&agy_allow(&[]))).unwrap();
+    assert_eq!(rules.len(), plain.len() + 4);
+    for tool in ["board", "note", "release"] {
+        assert!(
+            !plain.contains(&format!("mcp(codeglance/{tool})")),
+            "{tool}"
+        );
+    }
+    let named = agy_allow(&["--server", "cg_x", "--board"]);
+    assert!(stdout(&named).contains("mcp(cg_x/board)"));
+}
+
+#[test]
 fn agy_allow_refuses_a_server_name_that_would_break_the_rule() {
     let out = agy_allow(&["--server", "a\")"]);
     assert!(!out.status.success());
