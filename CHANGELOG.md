@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 - 2026-12-13
 
 - `codeglance agy-allow --board` adds the board's tools (`board`, `claim`,
   `note`, `release`) to the permission rules it prints. The server's
