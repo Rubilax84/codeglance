@@ -59,6 +59,9 @@ codeglance review --pr 123              # an open PR/MR already checked out here
 - `codeglance dead [target]` lists definitions nothing else names. It is
   approximate, by name: a list of candidates to check, never a verdict.
 
+- Measure from the ref the work left, not from `HEAD`: `--diff HEAD` sees only
+  what is not committed yet, so once the work is committed it shows nothing.
+
 Neither command replaces reading the diff; they say where to look first.
 
 ## 3. The board: several agents in one checkout
@@ -118,6 +121,14 @@ After it returns, look at how it looked things up:
 codeglance stats --sessions 5     # this project's latest sessions and their subagents
 codeglance stats --config-dir ~/.claude --days 3   # every project of one configuration
 ```
+
+`stats` counts the sessions of the project in the current directory and their
+subagents. Work handed to a session of its own (another worktree, another
+folder) is another project to it and shows as no subagents at all: run
+`codeglance stats` from that folder, or `--config-dir` over the last day.
+
+Accepting means all three, each time: `similar`, `review`, `stats`. One run
+for the list of grown types is not a review.
 
 Only counts are printed. A low codeglance share beside many greps, files read
 whole, or refusals that cost turns are gaps: say so in the acceptance note and

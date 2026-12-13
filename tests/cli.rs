@@ -410,3 +410,45 @@ fn agy_allow_refuses_a_server_name_that_would_break_the_rule() {
     assert!(stdout(&out).is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("server name"));
 }
+
+/// What `codeglance skill` prints with `args`, from a folder that is no
+/// repository.
+fn skill(args: &[&str]) -> std::process::Output {
+    let nowhere = tempfile::tempdir().unwrap();
+    Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .arg("skill")
+        .args(args)
+        .current_dir(nowhere.path())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn skill_prints_the_skill_file_byte_for_byte_from_a_folder_that_is_no_repository() {
+    let out = skill(&[]);
+    assert!(out.status.success());
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let file = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/skills/codeglance/SKILL.md"
+    ))
+    .unwrap();
+    assert_eq!(stdout(&out), file);
+}
+
+#[test]
+fn skill_output_starts_with_the_skill_front_matter() {
+    let out = skill(&[]);
+    assert!(stdout(&out).starts_with("---\nname: codeglance\n"));
+}
+
+#[test]
+fn skill_refuses_an_extra_argument() {
+    let out = skill(&["extra"]);
+    assert!(!out.status.success());
+    assert!(stdout(&out).is_empty());
+}

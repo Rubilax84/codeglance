@@ -7,6 +7,13 @@
   review with `similar` and `review`, the board, a refused read, `stats`
   after a subagent, `doctor`. `skills/README.md` tells an agent where
   Claude Code, Codex and Antigravity keep skills and how to install it.
+- **`codeglance skill`** prints the skill the program was built with, for an
+  agent's skills folder or for a program that installs it. It needs no
+  repository and reads no file at run time.
+- The skill says three more things about accepting work: measure a review
+  from the ref the work left, not from `HEAD`; where `stats` finds a session
+  that worked in another folder; and that accepting is `similar`, `review` and
+  `stats`, each time.
 
 ## 0.8.2 - 2026-12-10
 

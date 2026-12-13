@@ -91,6 +91,7 @@ pub fn run(cli: Cli) -> Result<()> {
         | Command::Model
         | Command::Doctor { .. }
         | Command::AgyAllow { .. }
+        | Command::Skill
         | Command::Grammar { .. }
         | Command::Stats { .. }
         | Command::Recall { .. } => {
