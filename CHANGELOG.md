@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 - 2026-12-13
 
 - **A skill for the agent**, `skills/codeglance/SKILL.md`: the uses the
   tools' descriptions leave out - another repository through the CLI, a
