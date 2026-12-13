@@ -17,6 +17,7 @@ fn main() {
         Command::Model => cli::model::install(),
         Command::Doctor { json } => cli::doctor::run(&cli, *json),
         Command::AgyAllow { server } => cli::agy_allow::print(server),
+        Command::Skill => cli::skill::print(),
         Command::Recall { args } => cli::recall::forward(args),
         Command::Grammar { action } => grammar::run(action),
         Command::Stats {

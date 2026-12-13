@@ -28,6 +28,14 @@ Install into that one only; another login's folder is the person's to decide.
 
 ## 2. Put the file there
 
+With the program installed, the first way: it needs neither a clone nor the
+network, and the file always matches the installed version.
+
+```sh
+mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/codeglance"
+codeglance skill > "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/codeglance/SKILL.md"
+```
+
 From a clone of this repository:
 
 ```sh

@@ -198,6 +198,11 @@ pub enum Command {
         #[arg(long, value_name = "NAME", default_value = super::agy_allow::DEFAULT_SERVER)]
         server: String,
     },
+    /// Print the skill that tells an agent the uses the tools' descriptions
+    /// leave out (another repository, a review, the board, a refused read),
+    /// for an agent's skills folder: `codeglance skill > ~/.claude/skills/codeglance/SKILL.md`.
+    /// Needs no repository.
+    Skill,
     /// Download the semantic search model once (macOS, 252 MB): checked
     /// against its pinned checksum, unpacked into ~/.cache/codeglance/coreml.
     Model,

@@ -10,4 +10,5 @@ pub mod here;
 pub mod hook;
 pub mod model;
 pub mod recall;
+pub mod skill;
 pub mod stats;
