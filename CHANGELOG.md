@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `codeglance agy-allow --board` adds the board's tools (`board`, `claim`,
+  `note`, `release`) to the permission rules it prints. The server's
+  instructions tell an agent to call `board` at a task's start, and the rules
+  held only the tools that read, so an Antigravity started in the background
+  stopped at that call with nobody to allow it. Without the option the rules
+  are what they were: what one agent writes on the board another reads, so an
+  agent nobody watches writes there only when the launcher's owner says so.
+
 ## 0.9.0 - 2026-12-13
 
 - **A skill for the agent**, `skills/codeglance/SKILL.md`: the uses the
