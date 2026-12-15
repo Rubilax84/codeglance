@@ -51,10 +51,15 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   `test_*.py`, `*_test.py`, `*Test.java`, `*Tests.cs`, a `tests/` folder
   and the like), so they come after the code they exercise, and less 2 for a chunk of three lines or fewer (a constant, a
   type, a one-line constructor: mostly names, close to many questions and
-  the answer to few). On 36 plain-language questions about a TypeScript
+  the answer to few). On 36 plain-language questions about one TypeScript
   monorepo this put the right symbol first 53% of the time (cosine alone:
   19%) and in the ten 89% (47%); on 40 more, written apart and never tuned
-  on, 42% and 78%.
+  on, 42% and 78%. That repository and those questions are not public; the
+  repeatable measure is the [evaluation set](../eval/README.md), 120
+  questions about four public repositories in Rust, Python and TypeScript,
+  pinned by commit (`codeglance eval`). On it (2026-12-15) the formula put
+  the answer first 40% of the time and in the ten 78%, the cosine alone
+  46% and 81%.
 - **The CLI:** `codeglance index [target]` embeds whatever is not embedded
   yet (progress on stderr, then files, chunks and seconds);
   `codeglance search <query> [--target <target>]` prints what the tool

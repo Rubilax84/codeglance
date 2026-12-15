@@ -1,11 +1,12 @@
 //! The command line, by job: what it says (`args`), the hook, the stats,
-//! the `doctor`, `agy-allow`, the model's download, `recall` forwarded to envai, and the
+//! the `doctor`, `eval`, `agy-allow`, the model's download, `recall` forwarded to envai, and the
 //! commands that look at a repository (`dispatch`).
 
 pub mod agy_allow;
 pub mod args;
 pub mod dispatch;
 pub mod doctor;
+pub mod eval;
 pub mod here;
 pub mod hook;
 pub mod model;

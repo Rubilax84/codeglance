@@ -10,12 +10,13 @@ pub mod progress;
 mod promise;
 mod rank;
 
-pub use fuse::{Signals, WEIGHTS, Weights, fuse};
+pub use fuse::{COSINE_ALONE, Signals, WEIGHTS, Weights, fuse};
 pub use hybrid::{Indexed, hits};
 pub use prior::{SHORT_CHUNK_LINES, SHORT_DEMOTION, TEST_DEMOTION, demotion, is_test};
 pub use rank::{Hit, top};
 
 use crate::cache::FileCache;
+use crate::cache_dir::CacheDir;
 use crate::embed::Embedder;
 use crate::index::Index;
 use crate::lexical::{DiskTerms, Lexicon, MemoTerms, query_terms};
@@ -40,6 +41,14 @@ pub struct Search {
     index: Index,
     lexicon: Lexicon,
     budget: Duration,
+}
+
+/// The best chunks of one search, best first, and how many files of the
+/// scope were left out for not being indexed in time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ranked {
+    pub hits: Vec<Hit>,
+    pub unindexed: usize,
 }
 
 /// What `codeglance index` did.
@@ -69,18 +78,36 @@ impl Search {
     /// Search over `root` with every cache on disk, the terms also in memory
     /// and the vectors in the folder its worktrees share.
     pub fn standard(root: &Root, embedder: Arc<dyn Embedder>) -> Search {
-        let cache = root.cache();
-        let outlines = || Outlines::new(Box::new(FileCache::new(&cache)), Outliners::code());
-        let vectors = DiskVectors::new(&root.shared_cache());
+        Search::kept_in(root, embedder, &root.cache(), &root.shared_cache())
+    }
+
+    /// `standard` with its caches in `cache` and its vectors in `vectors`,
+    /// for a run that must not fill the user's own (`codeglance eval`).
+    pub fn kept_in(
+        root: &Root,
+        embedder: Arc<dyn Embedder>,
+        cache: &CacheDir,
+        vectors: &CacheDir,
+    ) -> Search {
+        let outlines = || Outlines::new(Box::new(FileCache::new(cache)), Outliners::code());
+        let vectors = DiskVectors::new(vectors);
         let index = Index::new(outlines(), Arc::new(vectors), embedder);
-        let terms = MemoTerms::new(DiskTerms::new(&cache));
+        let terms = MemoTerms::new(DiskTerms::new(cache));
         let lexicon = Lexicon::new(outlines(), Arc::new(terms));
         Search::new(root.source(), index, lexicon, INLINE_BUDGET)
     }
 
-    /// The budget starts once the question is embedded, so loading the
-    /// model on the first search does not use it up.
+    /// The answer of `search_code` and `codeglance search`.
     pub fn search(&self, query: &str, target: Option<&str>) -> Result<String> {
+        let ranked = self.ranked(query, target, WEIGHTS)?;
+        Ok(render::search_hits(&ranked.hits, ranked.unindexed))
+    }
+
+    /// The best chunks for `query` under `weights`, the formula
+    /// (`WEIGHTS`) or another arm of an evaluation. The budget starts once
+    /// the question is embedded, so loading the model on the first search
+    /// does not use it up.
+    pub fn ranked(&self, query: &str, target: Option<&str>, weights: Weights) -> Result<Ranked> {
         let query = query.trim();
         if query.is_empty() {
             bail!("say what the code you are looking for does");
@@ -118,8 +145,8 @@ impl Search {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let found = hits(&wanted, &question, &indexed, WEIGHTS, TOP);
-        Ok(render::search_hits(&found, unindexed))
+        let hits = hits(&wanted, &question, &indexed, weights, TOP);
+        Ok(Ranked { hits, unindexed })
     }
 
     /// Embeds (and counts the words of) every file of the scope that is
