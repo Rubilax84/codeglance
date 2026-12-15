@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **`stats` names why the prompt's prefix changed** (#11). Each `changed`
+  rebuild gets a cause from what Claude Code wrote before it:
+  `model_switch`, `prompt_rebuilt` (a new prompt snapshot), `tools_loaded`
+  (a tool search loaded deferred tools), `server_dropped` (the server lost
+  the prefix while the client changed nothing) or `unknown`. The text
+  report lists them, `changed 2: #24 tools_loaded, #197 model_switch`, and
+  `--json` carries `changed_causes` beside `changed_at` and
+  `rebuilds_changed_by_cause` in total and by session, `null` for Codex.
+  Three miscounts fixed with it: a big write that read everything cached
+  (a long tool answer in a subagent) is no rebuild; a line whose usage
+  records no prompt (Claude Code's placeholder, or a response written
+  after a compaction for a request made before it) no longer moves the
+  clock nor spends the compaction, so the rebuild after it is
+  `compacted`, not `changed`. Over a week of both profiles, the 7
+  `changed` were 5 rebuilds (4 `tools_loaded`, the first load of
+  claude-in-chrome's tools; 1 `model_switch`) and 2 subagents' growth.
+  The test that the MCP tool list is byte-identical across restarts now
+  holds the server's instructions too.
+
 - **`WHY:`, `NOTE:` and `SAFETY:` comments in the outline** (#9). `map_file`
   and `codeglance file` list them under the definition they stand in (at
   file level outside any), as `SAFETY L31: the buffer was checked above`:

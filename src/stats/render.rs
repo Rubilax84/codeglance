@@ -197,31 +197,45 @@ fn cost_part(cost: &Cost, with_numbers: bool) -> String {
         tokens(cost.write_1h),
         tokens(cost.read),
         tokens(cost.output),
-        cost.rebuilds(),
+        cost.rebuilds.total(),
         causes(cost, with_numbers)
     )
 }
 
-/// ` (expired 9, compacted 1, changed 2: #14, #40)`; a zero count is left out.
+/// ` (expired 9, compacted 1, changed 2: #14 tools_loaded, #40 unknown)`
+/// for a session, its listed rebuilds by number; for a total
+/// ` (expired 9, changed 3: tools_loaded 2, unknown 1)`. A zero count is
+/// left out.
 fn causes(cost: &Cost, with_numbers: bool) -> String {
-    let parts: Vec<String> = [
-        ("expired", cost.expired),
-        ("compacted", cost.compacted),
-        ("changed", cost.changed),
+    let rebuilds = &cost.rebuilds;
+    let mut parts: Vec<String> = [
+        ("expired", rebuilds.expired),
+        ("compacted", rebuilds.compacted),
+        ("changed", rebuilds.changed),
     ]
     .iter()
     .filter(|(_, count)| *count > 0)
     .map(|(name, count)| format!("{name} {count}"))
     .collect();
-    if parts.is_empty() {
-        return String::new();
+    let why: Vec<String> = match with_numbers {
+        true => rebuilds
+            .changed_at
+            .iter()
+            .map(|rebuild| format!("#{} {}", rebuild.at, rebuild.cause.name()))
+            .collect(),
+        false => rebuilds
+            .changed_by_cause
+            .iter()
+            .map(|(cause, count)| format!("{} {count}", cause.name()))
+            .collect(),
+    };
+    if let Some(changed) = parts.last_mut().filter(|_| !why.is_empty()) {
+        changed.push_str(&format!(": {}", why.join(", ")));
     }
-    let mut text = parts.join(", ");
-    if with_numbers && !cost.changed_at.is_empty() {
-        let at: Vec<String> = cost.changed_at.iter().map(|n| format!("#{n}")).collect();
-        text.push_str(&format!(": {}", at.join(", ")));
+    match parts.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", parts.join(", ")),
     }
-    format!(" ({text})")
 }
 
 /// `850`, `12.3k`, `4.1M`.

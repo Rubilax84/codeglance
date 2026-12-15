@@ -1176,13 +1176,13 @@ fn the_text_report_shows_what_the_cache_cost_and_where_it_was_rebuilt() {
     // the 4th response) and m6 (#6); the subagent has one rebuild, unnumbered.
     let session_line = text.lines().find(|l| l.starts_with("  ")).unwrap();
     assert!(
-        session_line.contains("rebuilds 3 (changed 3: #4, #6)"),
+        session_line.contains("rebuilds 3 (changed 3: #4 unknown, #6 unknown)"),
         "{session_line}"
     );
     let all_line = text.lines().find(|l| l.starts_with("all:")).unwrap();
     assert!(
-        all_line.contains("cost ") && all_line.ends_with("rebuilds 3 (changed 3)"),
-        "a total has no response numbers: {all_line}"
+        all_line.contains("cost ") && all_line.ends_with("rebuilds 3 (changed 3: unknown 3)"),
+        "a total has causes, no response numbers: {all_line}"
     );
     assert!(!text.contains("secret words"));
 }
@@ -1263,6 +1263,58 @@ fn rebuilds_are_told_by_cause_and_a_zero_cause_is_left_out() {
     assert_eq!(parsed["cache"]["sessions"][0]["changed_at"], json!([]));
 }
 
+#[test]
+fn a_changed_rebuild_is_named_by_what_came_before_it() {
+    let config = Config::new();
+    let at = |id: &str, model: &str, written: u64, read: u64| {
+        let mut line: Value =
+            serde_json::from_str(&billed(id, Some((0, written)), written, read)).unwrap();
+        line["message"]["model"] = json!(model);
+        line.to_string()
+    };
+    let attachment = |kind: &str| {
+        json!({"type": "attachment", "timestamp": "2026-12-06T10:00:00Z",
+            "attachment": {"type": kind, "content": "secret context"}})
+        .to_string()
+    };
+    let main = config.write(
+        "iiii1111.jsonl",
+        &[
+            at("a", "opus", 20_000, 0),
+            attachment("deferred_tools_record"),
+            at("b", "opus", 20_000, 0),
+            attachment("hook_additional_context"),
+            at("c", "opus", 20_000, 0),
+            at("d", "fable", 20_000, 0),
+        ],
+    );
+    let parsed: Value = serde_json::from_str(&report_json(
+        std::slice::from_ref(&main),
+        Window::Whole,
+        None,
+    ))
+    .unwrap();
+    let session = &parsed["cache"]["sessions"][0];
+    assert_eq!(session["changed_at"], json!([2, 3, 4]));
+    assert_eq!(
+        session["changed_causes"],
+        json!(["tools_loaded", "unknown", "model_switch"])
+    );
+    let by_cause = json!({"model_switch": 1, "tools_loaded": 1, "unknown": 1});
+    assert_eq!(session["rebuilds_changed_by_cause"], by_cause);
+    assert_eq!(parsed["cache"]["rebuilds_changed_by_cause"], by_cause);
+    let text = report(std::slice::from_ref(&main), Window::Whole, None);
+    assert!(
+        text.contains("(changed 3: #2 tools_loaded, #3 unknown, #4 model_switch)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("(changed 3: model_switch 1, tools_loaded 1, unknown 1)"),
+        "{text}"
+    );
+    assert!(!text.contains("secret"), "{text}");
+}
+
 /// 2026-12-12T00:00:00Z, the start of the window the tests below count in.
 const DEC_12: i64 = 1_797_033_600;
 
@@ -1323,7 +1375,7 @@ fn a_window_counts_only_the_entries_written_in_it_cost_and_rebuilds_included() {
     assert_eq!(found.counts.cost.responses, 1);
     assert_eq!(found.counts.cost.write_5m, 20_000);
     assert_eq!(
-        found.counts.cost.expired, 1,
+        found.counts.cost.rebuilds.expired, 1,
         "the clock ran on through the entries before: no second cold start"
     );
     assert_eq!(found.counts.breakdown.main.turns, 1);
@@ -1332,7 +1384,7 @@ fn a_window_counts_only_the_entries_written_in_it_cost_and_rebuilds_included() {
     assert_eq!(whole.counted_from, None, "--sessions counts it whole");
     assert_eq!((whole.counts.grep, whole.counts.lsp), (2, 1));
     assert_eq!(whole.counts.cost.responses, 3);
-    assert_eq!(whole.counts.cost.expired, 2);
+    assert_eq!(whole.counts.cost.rebuilds.expired, 2);
     assert_eq!(whole.counts.breakdown.main.turns, 3);
 
     let text = report(std::slice::from_ref(&main), Window::Since(DEC_12), None);
