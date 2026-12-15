@@ -116,7 +116,7 @@ fn candidates(outline: &Outline) -> impl Iterator<Item = &Symbol> {
     outline
         .symbols
         .iter()
-        .filter(|symbol| !matches!(symbol.kind, SymbolKind::Impl | SymbolKind::Module))
+        .filter(|symbol| !symbol.kind.is_container())
         // A Rust test is attributed, `#[test]` or `#[cfg(test)]`: wired too.
         .filter(|symbol| !is_wired(symbol))
 }

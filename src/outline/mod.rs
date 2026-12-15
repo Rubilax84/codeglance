@@ -76,6 +76,12 @@ pub enum SymbolKind {
 }
 
 impl SymbolKind {
+    /// An `impl` block or a module: it holds declarations and declares
+    /// nothing of its own, so no question or use names it as such.
+    pub fn is_container(self) -> bool {
+        matches!(self, SymbolKind::Impl | SymbolKind::Module)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             SymbolKind::Class => "class",

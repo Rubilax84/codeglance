@@ -198,7 +198,7 @@ fn terms_are_counted_once_and_then_read_from_the_cache() {
     let (repo, path) = two_functions();
     let cache = Arc::new(MemoryTerms::default());
     let lexicon = lexicon(cache.clone());
-    assert_eq!(lexicon.space(), "words2.chunks2");
+    assert_eq!(lexicon.space(), "words2.chunks3");
     let counted = lexicon.terms(&repo.scan(), path, 2).unwrap();
     assert_eq!(counted.bags()[1].count(term("refund")), 1);
     let planted = FileTerms::of(path, &[chunk("planted"), chunk("planted")]);

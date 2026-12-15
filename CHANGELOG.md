@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **A class is found by what its body says** (#16). `search_code` embeds
+  a class as all its lines (cut at 4 KB like any chunk) beside one chunk
+  per method, instead of its header alone: `class Proxy:` or `export
+  class $ZodAsyncError extends Error {` gave a question describing the
+  type nothing to match, and a header of three lines or fewer ranked
+  lower too. Both now come in the ten (9th and 1st; neither did before).
+  An `impl` block or a module keeps its header. `codeglance similar`
+  counts a change for a class only on its own lines, so a change to a
+  method still probes the method alone. Vectors are cut anew
+  (`CHUNKER_VERSION` 3): the first search or `codeglance index` after the
+  update embeds the repository again; chunk count and vector size do not
+  change. Evaluation: `tune` 47% first, 78% in the ten, MRR 0.59 (was
+  42%, 77%, 0.55); `held` 48%, 88%, 0.61 (47%, 85%, 0.59), but Python
+  loses one first place on `held` (55% to 50%) and two of ten on the
+  identifier questions (90% to 70%). eval/README.md has both tables.
+
 - **`names`, an array, in `read_symbol`, `find_symbol` and `find_uses`** (#13).
   The schema now shows `names: ["parseConfig", "Cart.add"]` (array of
   strings, at most 8 a call, echoed as before), so a model reading it makes

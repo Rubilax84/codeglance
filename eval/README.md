@@ -209,6 +209,69 @@ What it says:
   it is still below (42% / 0.55 against 47% / 0.57): these questions
   avoid the answer's names by design, where the words help least, and the
   identifier questions are where they earn their weight.
-- Next: the class whose chunk is its header line alone (above), and the
-  TypeScript questions the formula has in the ten less often than the
-  cosine.
+- Next: the class whose chunk is its header line alone (above; done in
+  #16, below), and the TypeScript questions the formula has in the ten
+  less often than the cosine.
+
+### A class is all its lines (#16)
+
+Measured 2026-12-15, same machine and model, `CHUNKER_VERSION` 3: a
+class's chunk is all its lines (cut at 4 KB) instead of its header
+alone; an `impl` block or a module keeps its header. Diagnosed on `tune`
+only; `held` and the identifier questions were each run once, at the end.
+
+| language | split | #12 (header) | #16 (whole class) | cosine #12 | cosine #16 |
+|---|---|---|---|---|---|
+| python | tune | 45% / 80% / 0.61 | 55% / 80% / 0.68 | 50% / 90% / 0.63 | 60% / 90% / 0.70 |
+| rust | tune | 40% / 80% / 0.55 | 40% / 80% / 0.55 | 45% / 80% / 0.57 | 45% / 80% / 0.57 |
+| typescript | tune | 40% / 70% / 0.49 | 45% / 75% / 0.53 | 45% / 65% / 0.50 | 50% / 65% / 0.54 |
+| **all** | tune | 42% / 77% / 0.55 | 47% / 78% / 0.59 | 47% / 78% / 0.57 | 52% / 78% / 0.60 |
+| python | held | 55% / 95% / 0.66 | 50% / 100% / 0.65 | 55% / 85% / 0.66 | 50% / 85% / 0.63 |
+| rust | held | 35% / 80% / 0.51 | 35% / 80% / 0.51 | 35% / 75% / 0.47 | 35% / 75% / 0.47 |
+| typescript | held | 50% / 80% / 0.59 | 60% / 85% / 0.68 | 45% / 90% / 0.57 | 55% / 95% / 0.66 |
+| **all** | held | 47% / 85% / 0.59 | 48% / 88% / 0.61 | 45% / 83% / 0.56 | 47% / 85% / 0.59 |
+
+And on `identifier_questions.jsonl`:
+
+| language | n | #12 | #16 | cosine #12 | cosine #16 |
+|---|--:|---|---|---|---|
+| python | 10 | 90% / 100% / 0.95 | 70% / 100% / 0.85 | 90% / 100% / 0.95 | 60% / 100% / 0.78 |
+| rust | 10 | 70% / 100% / 0.83 | 70% / 100% / 0.83 | 60% / 90% / 0.75 | 60% / 90% / 0.75 |
+| typescript | 10 | 30% / 80% / 0.45 | 30% / 80% / 0.45 | 40% / 90% / 0.56 | 40% / 90% / 0.56 |
+| **all** | 30 | 63% / 93% / 0.74 | 57% / 93% / 0.71 | 63% / 93% / 0.75 | 53% / 93% / 0.70 |
+
+- **The two classes of #12 are found**: `$ZodAsyncError` comes first
+  under both arms, `Proxy` ninth (15th by the cosine; it was not in the
+  ten before). On `tune` the same case: zod's `$ZodCyclicError` went from
+  38th to first, httpx's `MockTransport` from 79th to 11th, `MultiDecoder`
+  from 7th to first, `WSGITransport` from 34th to 14th.
+- **The bar is not met in Python.** `held` loses one first place in
+  Python (55% to 50%, MRR 0.66 to 0.65, while in the ten goes 95% to
+  100%), and the identifier questions lose two (90% to 70%), in both arms:
+  a whole class now competes with its own and other definitions for a
+  question about one of them. `held` was not looked into, so as not to
+  tune on it.
+- **The ten `tune` answers both arms still miss** are not a chunking
+  cause: each has a chunk covering its line, whole, with its comment
+  (`path_named`, `_redirect_headers`, `check_symlink_loop`, `Match`,
+  `getParsedType`, `compile`, `stringifyPrimitive`), and the cosine ranks
+  it 13th to 479th. Two are near one: `StandardSchemaV1` is an interface
+  whose describing members are in a namespace of the same name declared
+  apart (TypeScript declaration merging), and `globalRegistry` is one line
+  whose comment describes the field of another declaration above it.
+- **Rust `impl` blocks stay headers**: an `impl` as all its lines repeated
+  its methods and cost Rust a first place on `tune` (40% to 30%), and its
+  header names nothing a question asks for (the type is its `struct`).
+- A class's chunk now overlaps its methods' chunks. `codeglance similar`
+  counts a change for a chunk only on its own lines, outside the chunks
+  nested in it, so a change to a method probes the method alone, as
+  before. In the evaluation no method question was answered by its class's
+  chunk: the method's own chunk came above it every time.
+- **Cost**: the number of chunks does not change (11,123 over the four
+  corpora), nor the vectors on disk (25.9 MB); the counted words grow
+  by 28 KB (5.11 to 5.14 MB). Embedding from an empty cache: 142 s before,
+  132 s after (codeglance 54.2 to 47.5 s, ripgrep 36.0 to 34.8, httpx
+  10.9 to 10.7, zod 41.4 to 38.9), within the noise of one machine (the
+  same code again took 126 s, the variants tried on the way 147-166 s): a
+  long class is one input of 512 tokens instead of 128, and classes are
+  few beside functions and methods.

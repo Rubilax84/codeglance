@@ -1,13 +1,19 @@
 //! The pieces of a source file that are embedded, cut by lines along its
-//! outline: one per top-level declaration, a class split into its header
-//! and one chunk per method, each with the comment right above it - the
-//! plain words a question is most likely to share.
+//! outline: one per top-level declaration, each with the comment right
+//! above it - the plain words a question is most likely to share - and
+//! one more per method of a class. A class's own chunk is all of its
+//! lines, not its header alone: `class Proxy:` or `export class
+//! $ZodAsyncError extends Error {` says nothing a question describing the
+//! type could match, and a chunk of a line or three ranks below longer
+//! code (#16). A container (an `impl` block, a module) declares nothing of
+//! its own, so its chunk is its header: the whole of it again would only
+//! repeat its methods' chunks and crowd them out.
 
 use crate::outline::{BINARY, LARGE, Outline, Symbol, UNREADABLE};
 use serde::{Deserialize, Serialize};
 
 /// Raised whenever how a file is cut changes: it is part of every vector's key.
-pub const CHUNKER_VERSION: u32 = 2;
+pub const CHUNKER_VERSION: u32 = 3;
 /// The model reads 512 tokens, about 2 KB of code; a chunk's text is cut at
 /// a line before this so the tokenizer is not handed a whole bundle.
 pub const MAX_CHUNK_BYTES: usize = 4096;
@@ -47,15 +53,12 @@ pub fn chunks(path: &str, outline: &Outline, source: &str) -> Vec<Chunk> {
         let kind = symbol.kind.label();
         let start = doc_start(&lines, symbol.start_line, floor);
         floor = symbol.end_line;
-        let Some(first) = symbol.children.first() else {
-            let (end, name) = (symbol.end_line, &symbol.name);
-            push(&mut out, &lines, start, end, kind, name, None);
-            continue;
+        let header_end = header_end(&lines, symbol);
+        let end = match symbol.kind.is_container() {
+            true => header_end,
+            false => symbol.end_line,
         };
-        let first_start = doc_start(&lines, first.start_line, symbol.start_line);
-        let header_end = first_start.saturating_sub(1).max(symbol.start_line);
-        let name = &symbol.name;
-        push(&mut out, &lines, start, header_end, kind, name, None);
+        push(&mut out, &lines, start, end, kind, &symbol.name, None);
         let context = name_line(&lines, symbol, header_end);
         let mut child_floor = symbol.start_line;
         for child in &symbol.children {
@@ -67,6 +70,18 @@ pub fn chunks(path: &str, outline: &Outline, source: &str) -> Vec<Chunk> {
         }
     }
     out
+}
+
+/// The last line of `symbol` before its first member and that member's
+/// comment (its first line when the member is on it); its last line when
+/// it has no members.
+fn header_end(lines: &[&str], symbol: &Symbol) -> usize {
+    match symbol.children.first() {
+        Some(first) => doc_start(lines, first.start_line, symbol.start_line)
+            .saturating_sub(1)
+            .max(symbol.start_line),
+        None => symbol.end_line,
+    }
 }
 
 /// The first line of the comment block that ends right above `start` (a
