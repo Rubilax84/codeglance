@@ -6,11 +6,17 @@ use codeglance::embed::{self, Embedder, ModelLocation};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// The embedding model, when it is set up and this platform runs it.
+/// The embedding model, when it is set up and this platform runs it; a
+/// model whose description is broken is left out, and said so on stderr.
 pub fn embedder(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Option<Arc<dyn Embedder>> {
-    ModelLocation::find(model.clone(), tokenizer.clone())
-        .and_then(embed::open)
-        .map(Arc::from)
+    let location = ModelLocation::find(model.clone(), tokenizer.clone())?;
+    match embed::open(location) {
+        Ok(embedder) => embedder.map(Arc::from),
+        Err(error) => {
+            eprintln!("codeglance: {error:#}");
+            None
+        }
+    }
 }
 
 /// The model in the default folder, downloaded when it is not there yet.

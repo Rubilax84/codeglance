@@ -1,12 +1,15 @@
-//! Text to vectors. One implementation today: CodeRankEmbed on Core ML,
-//! macOS only; elsewhere the crate builds and search is not offered.
+//! Text to vectors. One implementation today: a model on Core ML
+//! (CodeRankEmbed, or another its description names), macOS only;
+//! elsewhere the crate builds and search is not offered.
 
 #[cfg(target_os = "macos")]
 mod coreml;
+mod description;
 pub mod fetch;
 mod location;
 pub mod shape;
 
+pub use description::Description;
 pub use location::{MODEL_ENV, ModelLocation, SETUP, default_dir};
 
 use anyhow::Result;
@@ -27,15 +30,17 @@ pub trait Embedder: Send + Sync {
 }
 
 /// The embedder for the model at `location`, when this platform can run
-/// it. Nothing is loaded until the first text is embedded.
-pub fn open(location: ModelLocation) -> Option<Box<dyn Embedder>> {
+/// it; an error when its description is broken. Nothing is loaded until
+/// the first text is embedded.
+pub fn open(location: ModelLocation) -> Result<Option<Box<dyn Embedder>>> {
     #[cfg(target_os = "macos")]
     {
-        Some(Box::new(coreml::CodeRankEmbed::new(location)))
+        let description = Description::of(&location.model)?;
+        Ok(Some(Box::new(coreml::CoreMl::new(location, description))))
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = location;
-        None
+        Ok(None)
     }
 }

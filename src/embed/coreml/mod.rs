@@ -1,4 +1,5 @@
-//! CodeRankEmbed on Core ML: the tokenizer from `tokenizer.json`, one
+//! A model on Core ML, as its description says (CodeRankEmbed unless told
+//! otherwise): the tokenizer from `tokenizer.json`, one
 //! fixed-length function of the model per input length, run on the CPU and
 //! the Neural Engine. The tokenizer is loaded on the first text, each
 //! function on the first text of its length, then kept: a search's question
@@ -7,22 +8,18 @@
 mod ffi;
 
 use super::shape::{self, LENGTHS};
-use super::{Embedder, ModelLocation};
+use super::{Description, Embedder, ModelLocation};
 use anyhow::{Context, Result, anyhow};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tokenizers::{Tokenizer, TruncationParams};
 
-/// The model and its pinned revision.
-const ID: &str = "coderankembed-3c4b608";
-const DIMS: usize = 768;
-/// How this model was trained to see a question; code is embedded as is.
-const QUERY_PREFIX: &str = "Represent this query for searching relevant code: ";
 /// The model's functions are `tokens_128`, `tokens_256`, `tokens_512`.
 const FUNCTION_PREFIX: &str = "tokens_";
 
-pub struct CodeRankEmbed {
+pub struct CoreMl {
     location: ModelLocation,
+    description: Description,
     /// The mutex also keeps Core ML to one prediction at a time.
     loaded: Mutex<Option<Loaded>>,
 }
@@ -59,10 +56,11 @@ impl<T> PerLength<T> {
     }
 }
 
-impl CodeRankEmbed {
-    pub fn new(location: ModelLocation) -> CodeRankEmbed {
-        CodeRankEmbed {
+impl CoreMl {
+    pub fn new(location: ModelLocation, description: Description) -> CoreMl {
+        CoreMl {
             location,
+            description,
             loaded: Mutex::new(None),
         }
     }
@@ -77,17 +75,18 @@ impl CodeRankEmbed {
             Some(loaded) => loaded,
             None => guard.insert(Loaded::open(&self.location)?),
         };
-        texts.iter().map(|text| loaded.embed(text)).collect()
+        let dims = self.description.dims;
+        texts.iter().map(|text| loaded.embed(text, dims)).collect()
     }
 }
 
-impl Embedder for CodeRankEmbed {
+impl Embedder for CoreMl {
     fn id(&self) -> &str {
-        ID
+        &self.description.id
     }
 
     fn dims(&self) -> usize {
-        DIMS
+        self.description.dims
     }
 
     fn embed_code(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
@@ -95,7 +94,7 @@ impl Embedder for CodeRankEmbed {
     }
 
     fn embed_query(&self, query: &str) -> Result<Vec<f32>> {
-        let text = format!("{QUERY_PREFIX}{query}");
+        let text = format!("{}{query}", self.description.query_prefix);
         self.embed(&[&text])?
             .pop()
             .context("the model returned no vector")
@@ -121,7 +120,7 @@ impl Loaded {
         })
     }
 
-    fn embed(&mut self, text: &str) -> Result<Vec<f32>> {
+    fn embed(&mut self, text: &str, dims: usize) -> Result<Vec<f32>> {
         let encoding = self
             .tokenizer
             .encode(text, true)
@@ -135,7 +134,7 @@ impl Loaded {
         let function = self.functions.get(index, || {
             ffi::Function::load(compiled, &format!("{FUNCTION_PREFIX}{}", LENGTHS[index]))
         })?;
-        function.predict(&padded.input_ids, &padded.attention_mask, DIMS)
+        function.predict(&padded.input_ids, &padded.attention_mask, dims)
     }
 }
 
@@ -143,6 +142,21 @@ impl Loaded {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn the_space_and_length_come_from_the_description_without_loading() {
+        let location = ModelLocation {
+            model: "/nowhere/m.mlpackage".into(),
+            tokenizer: "/nowhere/tokenizer.json".into(),
+        };
+        let description = Description {
+            id: "qwen3-x".into(),
+            dims: 1024,
+            query_prefix: String::new(),
+        };
+        let embedder = CoreMl::new(location, description);
+        assert_eq!((embedder.id(), embedder.dims()), ("qwen3-x", 1024));
+    }
 
     #[test]
     fn a_length_is_made_on_its_first_text_and_kept() {
