@@ -166,3 +166,57 @@ fn a_file_with_no_symbols_keeps_the_refusal_without_an_outline() {
         "{reason}"
     );
 }
+
+fn bash_event(file: &Path, command: &str) -> Value {
+    json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "cwd": repository_of(file).unwrap(),
+        "transcript_path": "/t/abc.jsonl",
+        "tool_input": {"command": command},
+    })
+}
+
+/// A file refused, then read by a range, then asked for whole: the bet
+/// that the outline would do was lost, and the whole read runs, by Read
+/// and by Bash alike, also once the file changed and its outline with it.
+#[test]
+fn a_whole_read_after_a_refusal_and_a_range_of_the_file_runs() {
+    let (_dir, file) = temp_repo_with("src/long.ts", &no_symbols());
+    let sessions = tempfile::tempdir().unwrap();
+    let guard = ReadGuard::standard().with_sessions(sessions.path().to_path_buf());
+    let read = session_event(&file, Path::new("/t/abc.jsonl"));
+    let cat = bash_event(&file, "cat src/long.ts");
+    let less = bash_event(&file, "less src/long.ts");
+    assert!(guard.refusal(&read).is_some());
+    assert!(guard.refusal(&cat).is_some(), "not back for a range yet");
+    let mut range = read.clone();
+    range["tool_input"]["limit"] = json!(40);
+    assert_eq!(guard.refusal(&range), None);
+    assert_eq!(guard.refusal(&less), None, "by Bash");
+    assert_eq!(guard.refusal(&less), None, "and again");
+    assert_eq!(guard.refusal(&read), None, "by Read");
+    std::fs::write(&file, [no_symbols(), b"// more\n".to_vec()].concat()).unwrap();
+    assert_eq!(guard.refusal(&cat), None, "changed since");
+}
+
+#[test]
+fn a_range_by_bash_loses_the_bet_too_and_one_of_another_file_does_not() {
+    let (dir, file) = temp_repo_with("src/long.ts", &long_ts());
+    let other = dir.path().join("src/other.ts");
+    std::fs::write(&other, long_ts()).unwrap();
+    let sessions = tempfile::tempdir().unwrap();
+    let guard = ReadGuard::standard().with_sessions(sessions.path().to_path_buf());
+    let cat = bash_event(&file, "cat src/long.ts src/other.ts");
+    assert!(guard.refusal(&cat).is_some(), "both, no outline shown");
+    assert_eq!(
+        guard.refusal(&bash_event(&file, "sed -n 10,80p src/other.ts")),
+        None
+    );
+    assert_eq!(guard.refusal(&bash_event(&file, "bat src/other.ts")), None);
+    let most = format!("sed -n 1,{}p src/long.ts", LONG_FILE_LINES);
+    assert!(
+        guard.refusal(&bash_event(&file, &most)).is_some(),
+        "no range of it was read, and most of the file is none: the bet holds"
+    );
+}

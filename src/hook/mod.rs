@@ -14,7 +14,9 @@
 //! without its asking, `board_caller` tells the server which subagent
 //! makes a board call, and `board_session` which session it serves.
 //! `orientation` tells a subagent that starts the shape of the repository
-//! and which tool answers which question.
+//! and which tool answers which question. `edit_claim` claims a file on
+//! the board before a session first edits it, and releases its claims at
+//! `SessionEnd`.
 
 mod agy;
 mod board_caller;
@@ -26,6 +28,7 @@ mod command_paths;
 pub(crate) mod commit_guard;
 mod context_size;
 pub(crate) mod diff_guard;
+mod edit_claim;
 mod edit_lines;
 mod edits;
 mod glob;
@@ -44,6 +47,7 @@ pub use board_session::BoardSession;
 pub use commit_guard::CommitGuard;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
+pub use edit_claim::EditClaim;
 pub use grep_hint::{GrepHint, HINTS_PER_CONTEXT, MOST_FILES, MOST_PLACES};
 pub use hatch::IGNORED_AFTER;
 pub use orientation::{MAX_LINES as ORIENTATION_MAX_LINES, Orientation};
@@ -65,6 +69,7 @@ const PRE_TOOL_USE: &str = "PreToolUse";
 const BASH_TOOL: &str = "Bash";
 const POST_COMPACT: &str = "PostCompact";
 const SESSION_START: &str = "SessionStart";
+const SESSION_END: &str = "SessionEnd";
 const SUBAGENT_START: &str = "SubagentStart";
 /// Where the orientation of each repository is kept, under the home.
 const ORIENTATION_DIR: &str = ".cache/codeglance/orientation";
@@ -90,7 +95,19 @@ pub fn answer(event: &Value) -> Option<Value> {
             {
                 name_session(event);
             }
-            guard_verdict(event).map(|verdict| verdict.output())
+            guard_verdict(event)
+                .or_else(|| {
+                    edit_claim()?
+                        .before_edit(event, board::now())
+                        .map(Verdict::Note)
+                })
+                .map(|verdict| verdict.output())
+        }
+        SESSION_END => {
+            if let Some(claims) = edit_claim() {
+                claims.at_end(event, board::now());
+            }
+            None
         }
         POST_COMPACT => {
             if let Some(sessions) = sessions_dir() {
@@ -180,6 +197,16 @@ fn other_refusal(event: &Value) -> Option<String> {
 fn board_news(sessions: &std::path::Path) -> Option<BoardNews> {
     let (sessions, boards) = board_places(sessions)?;
     Some(BoardNews::new(sessions, boards))
+}
+
+/// The claims of the files a session edits, unless the setting turns
+/// them off; without a home none.
+fn edit_claim() -> Option<EditClaim> {
+    if !edit_claim::switched_on(std::env::var_os(edit_claim::SETTING_ENV).as_deref()) {
+        return None;
+    }
+    let (sessions, boards) = board_places(&sessions_dir().unwrap_or_default())?;
+    Some(EditClaim::new(sessions, boards))
 }
 
 /// Who makes a board call, kept for the server; without a home nowhere.

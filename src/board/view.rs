@@ -270,7 +270,7 @@ fn holds(claim: &Entry, open: &[Entry]) -> bool {
 }
 
 /// How long since `at`: `12 min`, `3 h`, `2 d`.
-fn since(at: u64, now: u64) -> String {
+pub fn since(at: u64, now: u64) -> String {
     span(now.saturating_sub(at))
 }
 

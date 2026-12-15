@@ -1,7 +1,8 @@
 //! What a shell command line prints of the files it names: each file,
 //! from which line and how many lines. Only the commands that print what
-//! they read are found (`cat`, `sed -n A,Bp`, `head`, `tail -n +K`), and
-//! only when nothing else touches their output; the guards judge these
+//! they read are found (`cat`, `less`, `more`, `bat`, `sed -n A,Bp`,
+//! `sed ''`, `head`, `tail -n +K`), and only when nothing else touches
+//! their output; the guards judge these
 //! reads and `codeglance stats` counts them.
 
 use super::{Segment, is_cd, is_plain, located, words};
@@ -15,6 +16,20 @@ const CAT_FLAGS: &str = "AbeEnstTuv";
 const END_OF_OPTIONS: &str = "--";
 /// The file `-` is what comes in, not a file.
 const STDIN: &str = "-";
+/// The pagers: with their output not a terminal, as a tool call's never
+/// is, each prints its files whole.
+const PAGERS: &[&str] = &["less", "more", "bat"];
+/// The options of `bat` that still print every line, without the pager.
+const BAT: &str = "bat";
+const BAT_FLAGS: &[&str] = &[
+    "-p",
+    "-pp",
+    "-P",
+    "--plain",
+    "--paging=never",
+    "-n",
+    "--number",
+];
 const SED: &str = "sed";
 const SED_QUIET: &str = "-n";
 const SED_SCRIPT: &str = "-e";
@@ -88,7 +103,7 @@ pub fn plain_words(text: &str, _dir: &Path) -> Option<Vec<String>> {
 type Reader = fn(&[String]) -> Option<Vec<FileRead>>;
 
 /// Every command that prints what it reads. A new one is a reader here.
-const READERS: &[Reader] = &[cat, sed_range, head, tail];
+const READERS: &[Reader] = &[cat, pager, sed_range, head, tail];
 
 /// The reads of the simple command `words`, or `None` for one that is not
 /// a read.
@@ -170,8 +185,26 @@ fn cat(words: &[String]) -> Option<Vec<FileRead>> {
         .then(|| files.iter().map(FileRead::whole).collect())
 }
 
+/// `less file...`, `more file...`, `bat file...`: each file whole. Any
+/// option (but `bat`'s that still print every line) makes it another
+/// command: `bat -r 10:20` is a range, `less +G` starts elsewhere.
+fn pager(words: &[String]) -> Option<Vec<FileRead>> {
+    let [pager, args @ ..] = words else {
+        return None;
+    };
+    if !PAGERS.contains(&pager.as_str()) {
+        return None;
+    }
+    let flags = |word: &&String| pager == BAT && BAT_FLAGS.contains(&word.as_str());
+    let files = &args[args.iter().take_while(flags).count()..];
+    let plain = |file: &String| file != STDIN && !file.starts_with(['-', '+']);
+    (!files.is_empty() && files.iter().all(plain))
+        .then(|| files.iter().map(FileRead::whole).collect())
+}
+
 /// `sed -n A,Bp file`: lines A to B of one file, to its end for `A,$p`,
-/// all of it for `p`; the script may follow `-e` or `-ne`.
+/// all of it for `p`; the script may follow `-e` or `-ne`. Without `-n`,
+/// only the empty script (`sed '' file`) is a read: the whole file.
 fn sed_range(words: &[String]) -> Option<Vec<FileRead>> {
     let [sed, args @ ..] = words else {
         return None;
@@ -193,10 +226,15 @@ fn sed_range(words: &[String]) -> Option<Vec<FileRead>> {
             _ => files.push(word),
         }
     }
-    let ([file], true) = (files.as_slice(), quiet) else {
+    let [file] = files.as_slice() else {
         return None;
     };
-    let (first, count) = printed(script?.strip_suffix(SED_PRINT)?)?;
+    let script = script?;
+    let (first, count) = match quiet {
+        true => printed(script.strip_suffix(SED_PRINT)?)?,
+        false if script.is_empty() => (1, None),
+        false => return None,
+    };
     Some(vec![FileRead {
         path: file.into(),
         first,
@@ -334,6 +372,61 @@ mod tests {
             "head -q a.rs",
             "head - a.rs",
             "header a.rs",
+        ] {
+            assert_eq!(reads(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_pager_prints_each_file_whole_and_an_option_makes_it_another_command() {
+        let whole = |paths: &[&str]| Some(paths.iter().map(FileRead::whole).collect::<Vec<_>>());
+        for (command, want) in [
+            ("less a.rs", whole(&["a.rs"])),
+            ("more a.rs b.rs", whole(&["a.rs", "b.rs"])),
+            ("bat a.rs", whole(&["a.rs"])),
+            ("bat -p a.rs", whole(&["a.rs"])),
+            ("bat --paging=never -n a.rs", whole(&["a.rs"])),
+            ("bat --plain a.rs", whole(&["a.rs"])),
+        ] {
+            assert_eq!(reads(command), want, "{command}");
+        }
+        for other in [
+            "less",
+            "bat",
+            "less -N a.rs",
+            "less +G a.rs",
+            "less -p",
+            "more +20 a.rs",
+            "bat -r 10:20 a.rs",
+            "bat --line-range 10:20 a.rs",
+            "bat -l rust a.rs",
+            "bat -p",
+            "less -",
+            "less -- a.rs",
+            "less -p a.rs",
+            "lesser a.rs",
+        ] {
+            assert_eq!(reads(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn sed_without_n_is_a_read_only_with_the_empty_script() {
+        for command in ["sed '' a.rs", "sed \"\" a.rs", "sed -e '' a.rs"] {
+            assert_eq!(
+                reads(command),
+                Some(vec![FileRead::whole("a.rs")]),
+                "{command}"
+            );
+        }
+        for other in [
+            "sed p a.rs",
+            "sed 's/a/b/' a.rs",
+            "sed '' a.rs b.rs",
+            "sed ''",
+            "sed -i '' a.rs",
+            "sed -n '' a.rs",
+            "sed '' -",
         ] {
             assert_eq!(reads(other), None, "{other}");
         }

@@ -351,6 +351,52 @@ fn a_long_file_read_among_other_commands_or_in_a_pipeline_runs() {
     }
 }
 
+/// Every command that prints a long source file whole is refused with the
+/// answer a Read gets; a bounded read, a pipe, a redirect, a short file or
+/// one that is not source runs as asked.
+#[test]
+fn a_pager_or_a_whole_sed_of_a_long_file_is_refused_like_a_read_and_a_bounded_one_runs() {
+    let repo = TempRepo::new();
+    repo.write("src/long.ts", &source(LONG_FILE_LINES + 1))
+        .write("src/short.ts", &source(LONG_FILE_LINES))
+        .write("notes.txt", &source(LONG_FILE_LINES * 2));
+    let as_read = refused(&read(&repo.root().join("src/long.ts"), json!({}))).unwrap();
+    for command in [
+        "cat src/long.ts",
+        "less src/long.ts",
+        "more src/long.ts",
+        "bat src/long.ts",
+        "bat -p src/long.ts",
+        "sed -n p src/long.ts",
+        "sed '' src/long.ts",
+        "cd src && less long.ts",
+    ] {
+        let reason = refused(&bash(repo.root(), command));
+        assert_eq!(reason.as_deref(), Some(as_read.as_str()), "{command}");
+    }
+    for command in [
+        "sed -n 10,80p src/long.ts",
+        "head -n 50 src/long.ts",
+        "head src/long.ts",
+        "tail -n 20 src/long.ts",
+        "tail src/long.ts",
+        "grep -n const src/long.ts",
+        "awk '/c1/' src/long.ts",
+        "cat src/long.ts | wc -l",
+        "cat src/long.ts | grep c1",
+        "less src/long.ts | wc -l",
+        "cat src/long.ts > /tmp/copy.ts",
+        "bat src/long.ts > copy.ts",
+        "sed 's/a/b/' src/long.ts",
+        "bat -r 1:40 src/long.ts",
+        "less src/short.ts",
+        "bat notes.txt",
+        "cat src/gone.ts",
+    ] {
+        assert_eq!(refused(&bash(repo.root(), command)), None, "{command}");
+    }
+}
+
 #[test]
 fn a_single_file_refusal_carries_its_outline_as_file_prints_it() {
     let repo = TempRepo::new();

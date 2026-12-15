@@ -44,12 +44,15 @@ Then the hook, one command for every event it answers, in
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Bash|mcp__.*codeglance.*",
+        "matcher": "Read|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*codeglance.*",
         "hooks": [{ "type": "command", "command": "codeglance hook" }]
       }
     ],
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 60 }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
     ],
     "SubagentStart": [
       { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
@@ -120,9 +123,13 @@ does: Claude Code runs it before every tool call of the session and of
 every subagent. This is the `PreToolUse` entry of the hook above.
 The codeglance part of the matcher is for the board: before a subagent's
 board call the hook tells the server which subagent makes it (see "A board
-for every agent"); without it the hook guards reads as before.
+for every agent"); without it the hook guards reads as before. The edit
+tools in it, with `SessionEnd`, claim a file before the session first edits
+it ("Claims on edit" in [the board](board.md)); without them nothing is
+claimed for the agent.
 `codeglance hook` refuses a Read, or a Bash call of nothing but plain
-`cat FILE...`, `sed -n A,Bp FILE`, `head [-n N] FILE...` or `tail -n +K FILE...`
+`cat FILE...`, `less FILE...`, `more FILE...`, `bat FILE...`, `sed -n A,Bp FILE`,
+`sed '' FILE`, `head [-n N] FILE...` or `tail -n +K FILE...`
 and `cd`s (agents chain their reads: `cd src && cat a.ts b.ts; cat c.ts`,
 each judged under the `cd`s before it, `~` included), that takes most of a file over 400 lines that
 map_file outlines: the whole file, or a range of 80% of its lines or more.
@@ -142,8 +149,11 @@ context saw, or that it works on (below), does not count in those lines. A `cat`
 (`cat src/*.ts`, `cat src/{a,b}.ts`): they stand for the files they match
 there, up to 256 of them. `cat` may number or show its lines (`-n`, `-b`,
 `-A` and the other options that still print every line), end its options
-with `--`, and `sed` take its script after `-e` or `-ne`, to the end
-(`'5,$p'`) or whole (`p`), `head` take its count as `-n N`, `-nN` or `-N` (ten
+with `--`, `bat` take the options that still print every line without its
+pager (`-p`, `--plain`, `-P`, `--paging=never`, `-n`), and `sed` take its
+script after `-e` or `-ne`, to the end (`'5,$p'`) or whole (`p`, or the
+empty script without `-n`); any other option of a pager (`less -N`, `bat -r
+10:20`, `more +20`) leaves it unjudged, `head` take its count as `-n N`, `-nN` or `-N` (ten
 lines without one) and `tail` read from a line on (`-n +K`); a `tail` that
 counts from the end takes lines the command does not show, and is not
 judged. Errors sent away (`2>/dev/null`, `2>&1`) change
@@ -203,6 +213,14 @@ the answer carries no `permissionDecision`, so the call goes through the
 permission rules as it would without the hook. Refusing an agent that
 makes every refused call again costs it a round trip each time and saves
 nothing. Below two, it is refused as before.
+
+A refusal is a bet that the outline and a range will do. When the agent,
+refused a file, came back for a range of it (a Read with offset and limit
+or a `sed -n A,Bp` over less than 80% of it) and then asks for it whole all
+the same, the bet was lost on that file: its whole reads run from then on in
+that context, by Read and by Bash alike, also once the file changed. The
+refused files and the lost ones are kept as paths in `bet-refused` and
+`bet-lost` of the session's (or subagent's) folder, the last 256 of each.
 
 Reading a file again is not refused. Most refused rereads were made again
 at once: each cost a response that reads the whole context, to save the
