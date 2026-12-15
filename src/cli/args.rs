@@ -118,8 +118,8 @@ pub enum Command {
     },
     /// How the latest sessions of the project in the current directory (and
     /// their subagents) looked things up: codeglance, grep, a language
-    /// server, files read whole or by range; with --config-dir, the sessions
-    /// of the latest days in that configuration. Also the prompt-cache cost
+    /// server, files read whole or by range; with --config-dir, what the
+    /// sessions of that configuration wrote in the latest days. Also the prompt-cache cost
     /// of each session, in input-token equivalents (not dollars: input x1,
     /// 5m cache write x1.25, 1h write x2, read x0.1, output x5), and the
     /// responses that rebuilt the cache. Only counts are printed.
@@ -137,7 +137,8 @@ pub enum Command {
         /// directory (what CLAUDE_CONFIG_DIR names) instead.
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
-        /// With --config-dir: the sessions written in this many latest days.
+        /// With --config-dir: what was written in this many latest days,
+        /// each entry by its own time.
         #[arg(
             long,
             value_name = "N",

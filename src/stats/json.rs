@@ -18,7 +18,8 @@ use serde_json::json;
 /// read x0.1, output x5; input-token equivalents, not dollars), and the
 /// rebuilds after the cold start, in total and by session, by cause
 /// (`expired`, `compacted`, `changed`) with the response numbers of the
-/// changed ones.
+/// changed ones; each session's `counted_from` is the `MM-DD` its counting
+/// began on when `--days` left its earlier entries out, else `null`.
 pub fn report(sessions: &[Session]) -> String {
     let mut all = Counts::default();
     for session in sessions {
@@ -56,6 +57,7 @@ pub fn report(sessions: &[Session]) -> String {
             "rebuilds_changed": all.cost.changed,
             "sessions": sessions.iter().map(|s| json!({
                 "name": s.name,
+                "counted_from": s.counted_from,
                 "weighted_input_equivalents": s.counts.cost.weighted(),
                 "rebuilds": s.counts.cost.rebuilds(),
                 "rebuilds_expired": s.counts.cost.expired,

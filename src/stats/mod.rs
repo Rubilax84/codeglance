@@ -19,11 +19,13 @@ mod other;
 mod reads;
 mod render;
 mod timestamp;
+mod window;
 
 pub use call::{Call, classify, read_file};
 pub use cost::Cost;
 pub use episodes::{Episode, EpisodeSummary, Episodes};
 pub use other::{Breakdown, Bucket, Turns, read_group};
+pub use window::Window;
 
 use crate::transcript;
 use serde_json::Value;
@@ -114,40 +116,54 @@ impl Counts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub name: String,
-    /// `YYYY-MM-DD` of its last call, empty when it made none.
+    /// `YYYY-MM-DD` of its last call counted, empty when it made none.
     pub date: String,
+    /// `MM-DD` of its first entry counted, when the window left earlier
+    /// ones out.
+    pub counted_from: Option<String>,
     pub subagents: usize,
     pub counts: Counts,
 }
 
-/// The counts of `paths`, newest first as given, and all of them.
-pub fn report(paths: &[PathBuf]) -> String {
-    render::report(&sessions(paths))
+/// The counts of `paths` in `window`, newest first as given, and all of them.
+pub fn report(paths: &[PathBuf], window: Window) -> String {
+    render::report(&sessions(paths, window))
 }
 
-/// The counts of `paths` all together, as one JSON object.
-pub fn report_json(paths: &[PathBuf]) -> String {
-    json::report(&sessions(paths))
+/// The counts of `paths` in `window` all together, as one JSON object.
+pub fn report_json(paths: &[PathBuf], window: Window) -> String {
+    json::report(&sessions(paths, window))
 }
 
-fn sessions(paths: &[PathBuf]) -> Vec<Session> {
-    paths.iter().filter_map(|path| session(path)).collect()
+fn sessions(paths: &[PathBuf], window: Window) -> Vec<Session> {
+    paths
+        .iter()
+        .filter_map(|path| session(path, window))
+        .collect()
 }
 
-/// A file that is no transcript is no session.
-pub fn session(path: &Path) -> Option<Session> {
+/// The entries of a session and its subagents written in `window`. A file
+/// that is no transcript is no session, nor is one with nothing in the
+/// window.
+pub fn session(path: &Path, window: Window) -> Option<Session> {
     let path = transcript::allowed(path).ok()?;
     let mut counts = Counts::default();
     let mut date = String::new();
-    count(&path, false, &mut counts, &mut date);
-    let subagents = subagent_transcripts(&path);
-    for subagent in &subagents {
-        count(subagent, true, &mut counts, &mut date);
+    let main = count(&path, false, window, &mut counts, &mut date);
+    let mut subagents = 0;
+    for subagent in subagent_transcripts(&path, window) {
+        if count(&subagent, true, window, &mut counts, &mut date).counts_transcript() {
+            subagents += 1;
+        }
+    }
+    if !main.counts_transcript() && subagents == 0 {
+        return None;
     }
     Some(Session {
         name: crate::sessions::session_name(&path),
         date,
-        subagents: subagents.len(),
+        counted_from: main.counted_from(),
+        subagents,
         counts,
     })
 }
@@ -163,12 +179,23 @@ struct Asked {
     detail: Detail,
 }
 
-/// Adds the calls of one transcript and the size of their answers; `date`
-/// ends as the latest call seen.
-fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String) {
+/// Adds the calls of one transcript in `window` and the size of their
+/// answers; `date` ends as the latest call counted. Every entry is read,
+/// so a call before the window still names the answer after it and the
+/// cache's clock runs on, but one outside it adds only to a count that is
+/// dropped.
+fn count(
+    path: &Path,
+    is_subagent: bool,
+    window: Window,
+    counts: &mut Counts,
+    date: &mut String,
+) -> window::Cut {
+    let mut cut = window::Cut::new(window);
     let Ok(file) = std::fs::File::open(path) else {
-        return;
+        return cut;
     };
+    let mut dropped = Counts::default();
     let mut asked: HashMap<String, Asked> = HashMap::new();
     let mut tracker = episodes::Tracker::new(is_subagent);
     let mut turns: usize = 0;
@@ -190,6 +217,11 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
         let Ok(event) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        let counted = cut.admits(&event);
+        let counts: &mut Counts = match counted {
+            true => &mut *counts,
+            false => &mut dropped,
+        };
         if event["type"] == USER {
             if let Some(blocks) = event["message"]["content"].as_array() {
                 answered(blocks, &mut asked, counts, &mut tracker);
@@ -201,7 +233,7 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
         if event["type"] != ASSISTANT {
             continue;
         }
-        turns += 1;
+        turns += usize::from(counted);
         cost.on_assistant(&event, &mut counts.cost);
         let Some(blocks) = event["message"]["content"].as_array() else {
             tracker.on_assistant(&event, &[], &mut counts.episodes);
@@ -251,11 +283,14 @@ fn count(path: &Path, is_subagent: bool, counts: &mut Counts, date: &mut String)
             .chars()
             .take(DATE_CHARS)
             .collect();
-        if !calls.is_empty() && at > *date {
+        if counted && !calls.is_empty() && at > *date {
             *date = at;
         }
     }
-    counts.breakdown.record_transcript(is_subagent, turns);
+    if cut.counts_transcript() {
+        counts.breakdown.record_transcript(is_subagent, turns);
+    }
+    cut
 }
 
 /// Each answer counts once, under the kind of the call it answers; one to
@@ -296,14 +331,16 @@ fn text_bytes(content: &Value) -> u64 {
 }
 
 /// The transcripts of a session's subagents, `<session>/subagents/*.jsonl`:
-/// regular files only (no link), each a transcript by `transcript::allowed`.
-fn subagent_transcripts(session: &Path) -> Vec<PathBuf> {
+/// regular files only (no link), each a transcript by `transcript::allowed`,
+/// and none last written before `window`, which holds nothing in it.
+fn subagent_transcripts(session: &Path, window: Window) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(session.with_extension("").join(SUBAGENTS_DIR)) else {
         return Vec::new();
     };
     let mut found: Vec<PathBuf> = entries
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter(|entry| window.may_hold(entry))
         .map(|entry| entry.path())
         .filter(|path| transcript::allowed(path).is_ok())
         .collect();

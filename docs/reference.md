@@ -42,8 +42,13 @@ takes about a second.
 
 `--config-dir <DIR>` counts every project's sessions in one Claude Code
 configuration directory instead (the one `CLAUDE_CONFIG_DIR` names),
-those written in the latest `--days N` (7 by default), subagents
-included. `--json` prints all the sessions together
+what they wrote in the latest `--days N` (7 by default), subagents
+included. Only the entries whose own time falls in the window are
+counted: calls, answers, cost and rebuilds. A session resumed inside the
+window brings what it did there, not its history, and its line says when
+its counting began, `493adb0c  2026-12-15 (counted from 12-12)`; one that
+wrote nothing in the window is left out. `--sessions` counts whole
+sessions. `--json` prints all the sessions together
 as one object, for a program to read, with or without `--config-dir`:
 
 ```
@@ -53,8 +58,12 @@ as one object, for a program to read, with or without `--config-dir`:
 `grep_calls` holds the Grep tool and greps in a shell, `grep_in_bash_calls`
 the second of them. `output_bytes` gives the answers' bytes by kind, the
 Grep tool's under `grep` and the shell's under `grep_in_bash`, a kind with
-no answer left out. Only the transcripts written in the window are opened;
-the rest cost a stat each.
+no answer left out. Each session under `cache.sessions` carries
+`counted_from`, the `MM-DD` its counting began on, or `null` when it was
+counted from its start. Only the transcripts written in the window are
+opened, a subagent's too; the rest cost a stat each. An opened one is read
+whole, the entries before the window only to follow the cache's clock and
+the calls their answers belong to.
 
 ## When it seems not to work: doctor
 
@@ -239,9 +248,10 @@ so every path goes through one guard:
   all. A JavaScript class's fields are not counted.
 - `review --strict` and `review_diff` use the built-in limits (15 methods,
   10 fields, 6 deps); a repository cannot set its own yet.
-- `stats --config-dir` takes a session by when its transcript was last
-  written; a subagent's transcript is counted with its session, whenever
-  it was written.
+- `stats --config-dir` takes a transcript by when it was last written and
+  counts its entries by their own `timestamp`; an entry without one goes
+  with the entry before it, and the time of an entry is trusted as Claude
+  Code wrote it.
 - A file over 1 MiB is listed as `large` and never read: no outline, no
   line count, no chunks for search; a changed one is still hashed for its
   blob id, a chunk at a time. A known file that cannot be read now

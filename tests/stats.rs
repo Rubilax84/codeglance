@@ -1,5 +1,5 @@
 use codeglance::stats::{
-    Breakdown, Bucket, Cost, Counts, Episodes, Turns, report, report_json, session,
+    Breakdown, Bucket, Cost, Counts, Episodes, Turns, Window, report, report_json, session,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -162,7 +162,7 @@ fn shop() -> (Config, PathBuf) {
 #[test]
 fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
     let (_config, main) = shop();
-    let found = session(&main).unwrap();
+    let found = session(&main, Window::Whole).unwrap();
     assert_eq!(found.name, "aaaa1111");
     assert_eq!(
         found.subagents, 1,
@@ -227,11 +227,11 @@ fn a_file_that_is_no_transcript_is_no_session() {
     )
     .unwrap();
     assert!(
-        session(&outside).is_none(),
+        session(&outside, Window::Whole).is_none(),
         "not under a config's projects/"
     );
-    assert!(session(Path::new("/nowhere/a.jsonl")).is_none());
-    assert_eq!(report(&[outside]), "no session to count");
+    assert!(session(Path::new("/nowhere/a.jsonl"), Window::Whole).is_none());
+    assert_eq!(report(&[outside], Window::Whole), "no session to count");
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn the_report_has_a_line_a_session_and_the_share_of_codeglance() {
         ],
     );
     assert_eq!(
-        report(&[main, empty.clone()]),
+        report(&[main, empty.clone()], Window::Whole),
         "2 sessions and 1 subagent, newest first:\n  \
            aaaa1111  2026-12-04  codeglance 2  grep 2 (bash 1)  lsp 1  read 1 whole, 1 by range\n  \
            bbbb2222  no calls    codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
@@ -262,7 +262,7 @@ fn the_report_has_a_line_a_session_and_the_share_of_codeglance() {
          codeglance took 40% of the 5 lookups (codeglance, grep, lsp)"
     );
     assert_eq!(
-        report(&[empty]),
+        report(&[empty], Window::Whole),
         "1 session and 0 subagents, newest first:\n  \
            bbbb2222  no calls    codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
          all: codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
@@ -281,7 +281,7 @@ fn a_line_that_is_not_utf8_is_skipped_and_the_lines_after_it_still_count() {
     bytes.extend(calls("2026-12-02T00:00:00Z", &[("Grep", json!({}))]).into_bytes());
     bytes.push(b'\n');
     fs::write(&path, bytes).unwrap();
-    let found = session(&path).unwrap();
+    let found = session(&path, Window::Whole).unwrap();
     assert_eq!(found.counts.greps(), 2, "the line after the bad one counts");
     assert_eq!(found.date, "2026-12-02");
 }
@@ -296,7 +296,7 @@ fn a_session_is_dated_by_its_latest_call_whatever_the_order() {
             calls("2026-12-01T00:00:00Z", &[("Grep", json!({}))]),
         ],
     );
-    assert_eq!(session(&path).unwrap().date, "2026-12-05");
+    assert_eq!(session(&path, Window::Whole).unwrap().date, "2026-12-05");
 }
 
 #[test]
@@ -339,6 +339,17 @@ fn the_command_counts_the_project_it_runs_in() {
     );
 }
 
+/// Sets when `path` was last written to `days` ago.
+fn written_days_ago(path: &Path, days: u64) {
+    let at = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 3600);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
+
 /// `codeglance stats` with these arguments, `HOME` the config's.
 fn stats_in(config: &Config, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_codeglance"))
@@ -360,8 +371,8 @@ fn json_of(out: &std::process::Output) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-/// The shop's sessions, a second project's recent one and an old one, and
-/// a project folder that is a link out of the config.
+/// The shop's sessions, a second project's recent one and one last written
+/// twenty years ago, and a project folder that is a link out of the config.
 fn two_projects() -> (Config, PathBuf, tempfile::TempDir) {
     let (config, _) = shop();
     let projects = config.home.path().join(".claude/projects");
@@ -377,13 +388,7 @@ fn two_projects() -> (Config, PathBuf, tempfile::TempDir) {
     .unwrap();
     let old = other.join("ffff6666.jsonl");
     fs::write(&old, calls("2026-10-01T00:00:00Z", &[("Grep", json!({}))])).unwrap();
-    let month_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 24 * 3600);
-    fs::File::options()
-        .write(true)
-        .open(&old)
-        .unwrap()
-        .set_modified(month_ago)
-        .unwrap();
+    written_days_ago(&old, 20 * 365);
     let outside = tempfile::tempdir().unwrap();
     fs::write(
         outside.path().join("gggg7777.jsonl"),
@@ -397,12 +402,16 @@ fn two_projects() -> (Config, PathBuf, tempfile::TempDir) {
 
 /// Every project's sessions written in the window, subagents included, as
 /// one JSON object; an older session only in a wider window, and a project
-/// folder that is a link never.
+/// folder that is a link never. The fixtures' entries are of 2026-12, so
+/// ten years of window hold them for a while.
 #[test]
 fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
     let (config, dir, _outside) = two_projects();
     let dir = dir.to_str().unwrap();
-    let mut week = json_of(&stats_in(&config, &["--config-dir", dir, "--json"]));
+    let mut week = json_of(&stats_in(
+        &config,
+        &["--config-dir", dir, "--days", "3650", "--json"],
+    ));
     let cache = week.as_object_mut().unwrap().remove("cache").unwrap();
     assert_eq!(cache["responses"], 0, "no usage in these transcripts");
     assert_eq!(cache["weighted_input_equivalents"], 0);
@@ -427,14 +436,14 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
             },
             "before_first_edit": {},
         }),
-        "the default window is 7 days"
+        "the twenty-year-old session is out"
     );
-    let two_months = json_of(&stats_in(
+    let century = json_of(&stats_in(
         &config,
-        &["--config-dir", dir, "--days", "60", "--json"],
+        &["--config-dir", dir, "--days", "36500", "--json"],
     ));
-    assert_eq!(two_months["sessions"], 4);
-    assert_eq!(two_months["grep_calls"], 4);
+    assert_eq!(century["sessions"], 4);
+    assert_eq!(century["grep_calls"], 4);
     let ever = json_of(&stats_in(
         &config,
         &[
@@ -449,12 +458,41 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
         ever["sessions"], 4,
         "a window past the epoch is all of them"
     );
-    let text = stats_in(&config, &["--config-dir", dir]);
+    let text = stats_in(&config, &["--config-dir", dir, "--days", "3650"]);
     assert!(
         String::from_utf8_lossy(&text.stdout).starts_with("3 sessions and 1 subagent"),
         "without --json, the text report: {}",
         String::from_utf8_lossy(&text.stdout)
     );
+}
+
+/// Without `--days` the window is a week, by when a transcript was last
+/// written and by when each entry was.
+#[test]
+fn stats_counts_the_latest_week_when_not_told() {
+    let config = Config::new();
+    let dir = config.home.path().join(".claude");
+    let dir = dir.to_str().unwrap();
+    let ahead = calls("2099-01-01T00:00:00Z", &[("Grep", json!({}))]);
+    let recent = config.write("aaaa0001.jsonl", std::slice::from_ref(&ahead));
+    written_days_ago(&recent, 6);
+    let stale = config.write("aaaa0002.jsonl", &[ahead]);
+    written_days_ago(&stale, 8);
+    config.write(
+        "aaaa0003.jsonl",
+        &[calls("2000-01-01T00:00:00Z", &[("Grep", json!({}))])],
+    );
+    let week = json_of(&stats_in(&config, &["--config-dir", dir, "--json"]));
+    assert_eq!(
+        (&week["sessions"], &week["grep_calls"]),
+        (&json!(1), &json!(1)),
+        "the one written 8 days ago by its file, the one of 2000 by its entry, are out"
+    );
+    let nine = json_of(&stats_in(
+        &config,
+        &["--config-dir", dir, "--days", "9", "--json"],
+    ));
+    assert_eq!(nine["sessions"], 2);
 }
 
 /// `--json` alone counts the project's latest sessions as the text does.
@@ -583,8 +621,8 @@ fn report_and_json_break_down_rest_and_turns_without_leaking_text() {
         &[calls("2026-12-05T10:03:00Z", &[("Grep", json!({}))])],
     );
 
-    let text = report(std::slice::from_ref(&main));
-    let json_text = report_json(&[main]);
+    let text = report(std::slice::from_ref(&main), Window::Whole);
+    let json_text = report_json(&[main], Window::Whole);
     let parsed: Value = serde_json::from_str(&json_text).unwrap();
 
     for leaked in [
@@ -719,8 +757,8 @@ fn episodes_count_looking_turns_coverage_non_looking_and_prompt_boundaries() {
         ],
     );
 
-    let text = report(std::slice::from_ref(&main));
-    let json_text = report_json(&[main]);
+    let text = report(std::slice::from_ref(&main), Window::Whole);
+    let json_text = report_json(&[main], Window::Whole);
     let parsed: Value = serde_json::from_str(&json_text).unwrap();
 
     for leaked in [
@@ -879,8 +917,8 @@ fn episodes_split_by_model_and_subagent_and_compute_odd_and_even_medians() {
         ],
     );
 
-    let text = report(std::slice::from_ref(&main));
-    let parsed: Value = serde_json::from_str(&report_json(&[main])).unwrap();
+    let text = report(std::slice::from_ref(&main), Window::Whole);
+    let parsed: Value = serde_json::from_str(&report_json(&[main], Window::Whole)).unwrap();
 
     assert_eq!(
         parsed["before_first_edit"],
@@ -978,7 +1016,7 @@ fn a_shell_read_counts_as_a_read_and_a_recall_under_development_not_at_all() {
             )),
         ],
     );
-    let parsed: Value = serde_json::from_str(&report_json(&[main])).unwrap();
+    let parsed: Value = serde_json::from_str(&report_json(&[main], Window::Whole)).unwrap();
     assert_eq!(parsed["whole_file_reads"], 2, "{parsed}");
     assert_eq!(parsed["ranged_reads"], 1, "{parsed}");
     assert_eq!(
@@ -1040,7 +1078,7 @@ fn cache_session() -> (Config, PathBuf) {
 #[test]
 fn the_text_report_shows_what_the_cache_cost_and_where_it_was_rebuilt() {
     let (_config, main) = cache_session();
-    let text = report(std::slice::from_ref(&main));
+    let text = report(std::slice::from_ref(&main), Window::Whole);
     // Six responses once each, a subagent's two; main rebuilds: m4 (#4 as
     // the 4th response) and m6 (#6); the subagent has one rebuild, unnumbered.
     let session_line = text.lines().find(|l| l.starts_with("  ")).unwrap();
@@ -1063,7 +1101,7 @@ fn a_session_without_usage_has_no_cost_text() {
         "gggg1111.jsonl",
         &[calls("2026-12-06T10:00:00Z", &[("Grep", json!({}))])],
     );
-    let text = report(&[main]);
+    let text = report(&[main], Window::Whole);
     assert!(!text.contains("cost "), "{text}");
     assert!(!text.contains("rebuilds"), "{text}");
 }
@@ -1071,7 +1109,7 @@ fn a_session_without_usage_has_no_cost_text() {
 #[test]
 fn the_json_carries_the_cache_cost_in_total_and_by_session() {
     let (_config, main) = cache_session();
-    let parsed: Value = serde_json::from_str(&report_json(&[main])).unwrap();
+    let parsed: Value = serde_json::from_str(&report_json(&[main], Window::Whole)).unwrap();
     let cache = &parsed["cache"];
     // m1 counted once (20k), the unsplit m5/m6 count as 5m, subagent 24k.
     assert_eq!(cache["responses"], 8);
@@ -1119,15 +1157,227 @@ fn rebuilds_are_told_by_cause_and_a_zero_cause_is_left_out() {
             at("c", "2026-12-10T08:20:05Z"),
         ],
     );
-    let text = report(std::slice::from_ref(&main));
+    let text = report(std::slice::from_ref(&main), Window::Whole);
     assert!(
         text.contains("rebuilds 2 (expired 1, compacted 1)"),
         "{text}"
     );
     assert!(!text.contains("changed"), "{text}");
     assert!(!text.contains("secret summary"));
-    let parsed: Value = serde_json::from_str(&report_json(&[main])).unwrap();
+    let parsed: Value = serde_json::from_str(&report_json(&[main], Window::Whole)).unwrap();
     assert_eq!(parsed["cache"]["rebuilds_expired"], 1);
     assert_eq!(parsed["cache"]["rebuilds_compacted"], 1);
     assert_eq!(parsed["cache"]["sessions"][0]["changed_at"], json!([]));
+}
+
+/// 2026-12-12T00:00:00Z, the start of the window the tests below count in.
+const DEC_12: i64 = 1_797_033_600;
+
+/// An assistant line at `at` making `tools` calls and writing `written`
+/// tokens into the 5-minute cache.
+fn billed_calls(at: &str, id: &str, written: u64, tools: &[(&str, Value)]) -> String {
+    let mut line: Value = serde_json::from_str(&calls(at, tools)).unwrap();
+    line["message"]["id"] = json!(id);
+    line["message"]["usage"] = json!({
+        "input_tokens": 1,
+        "cache_creation_input_tokens": written,
+        "cache_creation": {"ephemeral_5m_input_tokens": written, "ephemeral_1h_input_tokens": 0},
+        "cache_read_input_tokens": 0,
+        "output_tokens": 1
+    });
+    line.to_string()
+}
+
+/// A session started on 12-09 and resumed on 12-12: a cold start and an
+/// expired rebuild before the window, one more inside it; a Grep and an
+/// LSP call before, the LSP answered only inside; a Grep inside.
+fn resumed(config: &Config) -> PathBuf {
+    config.write(
+        "kkkk1111.jsonl",
+        &[
+            prompt("2026-12-09T10:00:00Z", "start"),
+            billed_calls(
+                "2026-12-09T10:00:01Z",
+                "r1",
+                20_000,
+                &[("Grep", json!({})), ("LSP", json!({}))],
+            ),
+            answers(&[("2026-12-09T10:00:01Z-0", json!("early"))]),
+            billed_calls("2026-12-09T12:00:00Z", "r2", 20_000, &[]),
+            prompt("2026-12-12T09:00:00Z", "resume"),
+            billed_calls("2026-12-12T09:00:01Z", "r3", 20_000, &[("Grep", json!({}))]),
+            answers(&[
+                ("2026-12-12T09:00:01Z-0", json!("abc")),
+                ("2026-12-09T10:00:01Z-1", json!("late answer")),
+            ]),
+        ],
+    )
+}
+
+#[test]
+fn a_window_counts_only_the_entries_written_in_it_cost_and_rebuilds_included() {
+    let config = Config::new();
+    let main = resumed(&config);
+    let found = session(&main, Window::Since(DEC_12)).unwrap();
+    assert_eq!(found.date, "2026-12-12");
+    assert_eq!(found.counted_from.as_deref(), Some("12-12"));
+    assert_eq!((found.counts.grep, found.counts.lsp), (1, 0));
+    assert_eq!(
+        found.counts.output,
+        [("grep", 3), ("lsp", 11)].into(),
+        "an answer counts by its own time, under the kind of a call made before"
+    );
+    assert_eq!(found.counts.cost.responses, 1);
+    assert_eq!(found.counts.cost.write_5m, 20_000);
+    assert_eq!(
+        found.counts.cost.expired, 1,
+        "the clock ran on through the entries before: no second cold start"
+    );
+    assert_eq!(found.counts.breakdown.main.turns, 1);
+
+    let whole = session(&main, Window::Whole).unwrap();
+    assert_eq!(whole.counted_from, None, "--sessions counts it whole");
+    assert_eq!((whole.counts.grep, whole.counts.lsp), (2, 1));
+    assert_eq!(whole.counts.cost.responses, 3);
+    assert_eq!(whole.counts.cost.expired, 2);
+    assert_eq!(whole.counts.breakdown.main.turns, 3);
+
+    let text = report(std::slice::from_ref(&main), Window::Since(DEC_12));
+    assert!(
+        text.contains("  kkkk1111  2026-12-12 (counted from 12-12)  codeglance 0  grep 1"),
+        "{text}"
+    );
+    assert!(
+        !report(std::slice::from_ref(&main), Window::Whole).contains("counted from"),
+        "a session counted whole says nothing"
+    );
+    let parsed: Value = serde_json::from_str(&report_json(&[main], Window::Since(DEC_12))).unwrap();
+    assert_eq!(parsed["grep_calls"], 1);
+    assert_eq!(parsed["lsp_calls"], 0);
+    assert_eq!(parsed["output_bytes"], json!({"grep": 3, "lsp": 11}));
+    assert_eq!(parsed["cache"]["responses"], 1);
+    assert_eq!(parsed["cache"]["rebuilds_expired"], 1);
+    assert_eq!(parsed["cache"]["sessions"][0]["counted_from"], "12-12");
+    assert_eq!(
+        parsed["turns"]["main"],
+        json!({"transcripts": 1, "turns": 1})
+    );
+}
+
+#[test]
+fn a_session_entirely_in_the_window_is_counted_whole_and_says_nothing() {
+    let (_config, main) = shop();
+    let since = DEC_12 - 30 * 24 * 3600;
+    let windowed = session(&main, Window::Since(since)).unwrap();
+    assert_eq!(windowed, session(&main, Window::Whole).unwrap());
+    let parsed: Value = serde_json::from_str(&report_json(&[main], Window::Since(since))).unwrap();
+    assert_eq!(parsed["cache"]["sessions"][0]["counted_from"], Value::Null);
+}
+
+#[test]
+fn a_session_with_nothing_in_the_window_is_left_out_though_written_since() {
+    let (config, main) = shop();
+    assert!(
+        session(&main, Window::Since(DEC_12)).is_none(),
+        "written now, its entries and its subagent's all before 12-12"
+    );
+    assert_eq!(
+        report(std::slice::from_ref(&main), Window::Since(DEC_12)),
+        "no session to count"
+    );
+    let parsed: Value = serde_json::from_str(&report_json(
+        std::slice::from_ref(&main),
+        Window::Since(DEC_12),
+    ))
+    .unwrap();
+    assert_eq!(parsed["sessions"], 0);
+    assert_eq!(parsed["subagents"], 0);
+
+    config.write(
+        "aaaa1111/subagents/agent-2.jsonl",
+        &[calls("2026-12-13T00:00:00Z", &[("Grep", json!({}))])],
+    );
+    let found = session(&main, Window::Since(DEC_12)).unwrap();
+    assert_eq!(
+        (found.subagents, found.counts.grep),
+        (1, 1),
+        "only the subagent with entries in the window counts"
+    );
+    assert_eq!(found.counts.breakdown.main.transcripts, 0);
+    assert_eq!(found.counts.breakdown.subagent.transcripts, 1);
+    assert_eq!(found.counted_from, None);
+}
+
+#[test]
+fn a_subagent_last_written_before_the_window_is_not_read() {
+    let (config, main) = shop();
+    let stale = config.write(
+        "aaaa1111/subagents/agent-2.jsonl",
+        &[calls("2026-12-13T00:00:00Z", &[("Grep", json!({}))])],
+    );
+    written_days_ago(&stale, 20 * 365);
+    assert!(
+        session(&main, Window::Since(DEC_12)).is_none(),
+        "its file says it holds nothing since 12-12, so its lines are not looked at"
+    );
+    assert_eq!(
+        session(&main, Window::Whole).unwrap().subagents,
+        2,
+        "counted whole, every subagent is read"
+    );
+}
+
+/// `--days` through the command: the session line says where it was cut.
+#[test]
+fn stats_days_counts_a_resumed_session_from_the_window() {
+    let config = Config::new();
+    let dir = config.home.path().join(".claude");
+    config.write(
+        "llll1111.jsonl",
+        &[
+            calls("2000-01-01T00:00:00Z", &[("Grep", json!({}))]),
+            calls("2099-01-01T00:00:00Z", &[("LSP", json!({}))]),
+        ],
+    );
+    let out = stats_in(
+        &config,
+        &["--config-dir", dir.to_str().unwrap(), "--days", "3"],
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains(
+            "  llll1111  2099-01-01 (counted from 01-01)  codeglance 0  grep 0 (bash 0)  lsp 1"
+        ),
+        "{text}"
+    );
+    let parsed = json_of(&stats_in(
+        &config,
+        &[
+            "--config-dir",
+            dir.to_str().unwrap(),
+            "--days",
+            "3",
+            "--json",
+        ],
+    ));
+    assert_eq!(
+        (&parsed["grep_calls"], &parsed["lsp_calls"]),
+        (&json!(0), &json!(1))
+    );
+}
+
+#[test]
+fn a_session_resumed_without_a_call_in_the_window_has_no_calls_to_date_it() {
+    let config = Config::new();
+    let main = config.write(
+        "mmmm1111.jsonl",
+        &[
+            calls("2026-12-09T10:00:00Z", &[("Grep", json!({}))]),
+            prompt("2026-12-13T10:00:00Z", "anything new?"),
+        ],
+    );
+    let found = session(&main, Window::Since(DEC_12)).unwrap();
+    assert_eq!(found.date, "", "the call of 12-09 is outside");
+    assert_eq!(found.counts.greps(), 0);
+    assert_eq!(found.counted_from.as_deref(), Some("12-13"));
 }
