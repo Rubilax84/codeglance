@@ -35,7 +35,7 @@ fn map_file_outlines_a_document_by_its_headings_and_steps() {
 #[test]
 fn a_heading_is_no_definition_for_find_or_read() {
     let repo = TempRepo::new();
-    repo.write("README.md", "# Cart\n\n## Cart totals\ntext\n")
+    repo.write("README.md", "# Cart\n\n## Totals\ntext\n")
         .write("src/cart.ts", "export class Cart {}\n")
         .commit();
     let tools = tools(&repo);
@@ -48,7 +48,7 @@ fn a_heading_is_no_definition_for_find_or_read() {
         "src/cart.ts:1-1  class  Cart\n1\texport class Cart {}"
     );
     assert_eq!(
-        tools.find_symbol("Cart totals", None).unwrap(),
-        "no definition of `Cart totals`"
+        tools.find_symbol("Totals", None).unwrap(),
+        "no definition of `Totals`"
     );
 }

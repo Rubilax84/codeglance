@@ -44,16 +44,18 @@ pub enum Command {
     /// Definitions no other file names and their own file only declares:
     /// by name, approximate (of the whole repository without a target).
     Dead { target: Option<String> },
-    /// Where a symbol is defined.
+    /// Where a symbol is defined; several names at once.
     Find {
-        name: String,
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
         /// A project, alias or directory to search in.
         #[arg(long = "in", value_name = "TARGET")]
         target: Option<String>,
     },
-    /// The source of a definition: its name, or Class.method.
+    /// The source of a definition: its name, or Class.method; several at once.
     Read {
-        name: String,
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
         /// A project, alias, directory or file to search in.
         #[arg(long = "in", value_name = "TARGET")]
         target: Option<String>,

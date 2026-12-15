@@ -119,6 +119,16 @@ pub fn no_exact(asked: &str, name: &str, found: &[Definition], total: usize) -> 
     )
 }
 
+/// `no_exact` in one line, among the answers of several names: how many
+/// definitions start with the name, not where.
+pub fn no_exact_line(asked: &str, total: usize) -> String {
+    let asked = echoed(asked);
+    match total {
+        0 => format!("no definition of `{asked}`"),
+        _ => format!("no definition named exactly `{asked}`; {total} start with it: find_symbol"),
+    }
+}
+
 /// Each definition as `path:start-end  kind  name`, then its lines
 /// numbered; then where the `hidden` ones are, of `left` not shown, and how
 /// to read one of them.

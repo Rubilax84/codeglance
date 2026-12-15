@@ -43,7 +43,9 @@ pub struct MapFileArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct FindSymbolArgs {
-    /// The name (any case).
+    /// The name (any case); several space-separated.
+    #[serde(deserialize_with = "one_or_several")]
+    #[schemars(with = "String")]
     pub name: String,
     /// Optional: project, alias or directory to search in.
     pub target: Option<String>,
@@ -53,7 +55,9 @@ pub struct FindSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ReadSymbolArgs {
-    /// Exact name, or `Class.method`.
+    /// Exact name, or `Class.method`; several space-separated.
+    #[serde(deserialize_with = "one_or_several")]
+    #[schemars(with = "String")]
     pub name: String,
     /// Optional: project, alias, directory or file to search in.
     pub target: Option<String>,
@@ -69,6 +73,21 @@ pub struct SearchCodeArgs {
     pub target: Option<String>,
     #[serde(flatten)]
     pub at: Elsewhere,
+}
+
+/// `name` as the schema says, a string, or the list a model may send
+/// instead: its names joined by a space, as `several` splits them.
+fn one_or_several<'de, D: serde::Deserializer<'de>>(given: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Names {
+        One(String),
+        Several(Vec<String>),
+    }
+    Ok(match Names::deserialize(given)? {
+        Names::One(name) => name,
+        Names::Several(names) => names.join(" "),
+    })
 }
 
 #[tool_router(router = structure_router, vis = "pub(super)")]
@@ -115,7 +134,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Where a name is defined: path:line, kind, class. Exact matches first, then longer names. Use instead of grep for a definition.",
+        description = "Where a name is defined: path:line, kind, class. Exact matches first, then longer names. Several names in one call. Use instead of grep for a definition.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -130,7 +149,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Source of a definition by name, lines numbered: up to 3 definitions, 120 lines each. One call instead of find_symbol and Read.",
+        description = "Source of a definition by name, lines numbered: up to 3 definitions, 120 lines each. Several names in one call. One call instead of find_symbol and Read.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -181,5 +200,37 @@ impl Server {
                 .choose(at.repo.as_deref())
                 .and_then(|chosen| chosen.named(ask(&chosen.tools))),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_name_comes_as_a_string_or_a_list_joined_and_nothing_else() {
+        let read = |args| serde_json::from_value::<ReadSymbolArgs>(args).map(|a| a.name);
+        assert_eq!(read(json!({"name": "A B"})).unwrap(), "A B");
+        assert_eq!(
+            read(json!({"name": ["A", "Cart.add"]})).unwrap(),
+            "A Cart.add"
+        );
+        assert!(read(json!({"name": 3})).is_err());
+        assert!(read(json!({})).is_err(), "still required");
+        let find = serde_json::from_value::<FindSymbolArgs>(json!({"name": ["f", "g"]}));
+        assert_eq!(find.unwrap().name, "f g");
+    }
+
+    #[test]
+    fn the_listed_schema_of_a_name_stays_one_string() {
+        for schema in [
+            schemars::schema_for!(ReadSymbolArgs),
+            schemars::schema_for!(FindSymbolArgs),
+        ] {
+            let schema = serde_json::to_value(schema).unwrap();
+            assert_eq!(schema["properties"]["name"]["type"], "string", "{schema}");
+            assert_eq!(schema["required"], json!(["name"]));
+        }
     }
 }
