@@ -8,7 +8,7 @@ use tree_sitter::{Language, Node, Parser, Tree};
 
 /// A longer attribute or decorator is cut here.
 const ATTRIBUTE_MAX_CHARS: usize = 40;
-const CUT: &str = "…";
+pub(super) const CUT: &str = "…";
 
 pub(super) fn parse(language: &Language, source: &str) -> Result<Tree> {
     let mut parser = Parser::new();

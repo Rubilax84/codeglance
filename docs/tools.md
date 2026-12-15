@@ -95,8 +95,15 @@ fields, 95 methods, 14 injects`. A struct counts the methods of every
 the `impl` line counts its own. Injects are a class's injected dependencies,
 a constructor parameter typed with a class or a field set by `inject()`,
 apart from its fields; none is said when there are none, and a type that
-holds nothing (`struct Marker;`) says nothing. `codeglance file` prints the
-same.
+holds nothing (`struct Marker;`) says nothing. A comment that begins
+`WHY:`, `NOTE:` or `SAFETY:` is an entry too, under the definition whose
+lines hold it (at file level when none does), with its line and the first
+line of its text, cut at 100 characters: `SAFETY L31: the buffer was
+checked above`. The marker is read at the start of the comment's text,
+after `//`, `///`, `//!`, `#`, `/*` or a block's `*`, in capitals and
+followed by a colon; a string that contains one, `why:` and a marker in the
+middle of a comment are not notes. Markdown has none. `codeglance file`
+prints the same.
 
 ```
 export interface Order L1-12

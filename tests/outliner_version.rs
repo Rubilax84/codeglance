@@ -83,6 +83,7 @@ mod tests {
     #[test]
     fn works() {}
 }
+// SAFETY: a note is part of what a sample outlines as
 "#;
 
 const PYTHON: &str = r#"LIMIT = 10
@@ -105,6 +106,7 @@ def load():
 
 async def _fetch():
     pass
+# WHY: a note is part of what a sample outlines as
 "#;
 
 const GO: &str = r#"package shop

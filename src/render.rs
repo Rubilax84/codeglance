@@ -7,7 +7,7 @@ use crate::chunk::Span;
 use crate::find::Definition;
 use crate::nx::Project;
 use crate::outline::members::{self, Members};
-use crate::outline::{BINARY, LARGE, Outline, Symbol, SymbolKind, UNREADABLE};
+use crate::outline::{BINARY, LARGE, Note, Outline, Symbol, SymbolKind, UNREADABLE};
 use crate::outlines::MAX_PARSE_BYTES;
 use crate::scope::Scope;
 use crate::search::Hit;
@@ -75,7 +75,8 @@ pub fn project_map(scope: &Scope, rows: &[(String, Outline)], unseen: usize) -> 
 
 pub fn file_outline(outline: &Outline) -> String {
     let mut lines = Vec::new();
-    trees(&outline.symbols, 0, &mut lines);
+    let notes: Vec<&Note> = outline.notes.iter().collect();
+    trees(&outline.symbols, &notes, 0, &mut lines);
     let footer = match outline.parsed_as.as_str() {
         BINARY => "binary file".to_owned(),
         LARGE => format!("too large to outline: over {} MiB", MAX_PARSE_BYTES >> 20),
@@ -276,10 +277,20 @@ const SUMMED: &[SymbolKind] = &[SymbolKind::Class, SymbolKind::Struct, SymbolKin
 
 /// `symbols`, siblings at `depth`, each with what it holds when it is a
 /// class, a struct or an `impl` that holds anything, then its children
-/// under it.
-fn trees(symbols: &[Symbol], depth: usize, lines: &mut Vec<String>) {
+/// and the `notes` inside it under it. A note stands under the innermost
+/// definition whose lines hold it, or among the siblings when none does.
+fn trees(symbols: &[Symbol], notes: &[&Note], depth: usize, lines: &mut Vec<String>) {
     let members = members::of_siblings(symbols);
+    let holds =
+        |symbol: &Symbol, note: &Note| (symbol.start_line..=symbol.end_line).contains(&note.line);
+    let mut loose = notes
+        .iter()
+        .filter(|note| !symbols.iter().any(|symbol| holds(symbol, note)))
+        .peekable();
     for (at, symbol) in symbols.iter().enumerate() {
+        while let Some(note) = loose.next_if(|note| note.line < symbol.start_line) {
+            lines.push(note_label(note, depth));
+        }
         let export = if symbol.exported { "export " } else { "" };
         let held = match members.get(&at) {
             Some(held) if SUMMED.contains(&symbol.kind) && *held != Members::default() => {
@@ -292,8 +303,26 @@ fn trees(symbols: &[Symbol], depth: usize, lines: &mut Vec<String>) {
             INDENT.repeat(depth),
             symbol_label(symbol)
         ));
-        trees(&symbol.children, depth + 1, lines);
+        let inside: Vec<&Note> = (notes.iter().copied())
+            .filter(|note| holds(symbol, note))
+            .collect();
+        trees(&symbol.children, &inside, depth + 1, lines);
     }
+    lines.extend(loose.map(|note| note_label(note, depth)));
+}
+
+/// `SAFETY L42: the buffer was checked above`.
+fn note_label(note: &Note, depth: usize) -> String {
+    let text = match note.text.is_empty() {
+        true => String::new(),
+        false => format!(": {}", shown(&note.text)),
+    };
+    format!(
+        "{}{} L{}{text}",
+        INDENT.repeat(depth),
+        note.marker.label(),
+        note.line
+    )
 }
 
 /// `48 fields, 95 methods, 14 injects` for a type, `3 methods` for an

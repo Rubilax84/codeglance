@@ -1,5 +1,5 @@
 {
-  "version": "outliners-7",
+  "version": "outliners-8",
   "outlines": {
     "Sample.java": {
       "parsed_as": "java",
@@ -365,7 +365,7 @@
     },
     "sample.py": {
       "parsed_as": "python",
-      "lines": 20,
+      "lines": 21,
       "symbols": [
         {
           "kind": "const",
@@ -433,11 +433,18 @@
           "end_line": 20,
           "children": []
         }
+      ],
+      "notes": [
+        {
+          "marker": "WHY",
+          "line": 21,
+          "text": "a note is part of what a sample outlines as"
+        }
       ]
     },
     "sample.rs": {
       "parsed_as": "rust",
-      "lines": 20,
+      "lines": 21,
       "symbols": [
         {
           "kind": "module",
@@ -599,6 +606,13 @@
               "children": []
             }
           ]
+        }
+      ],
+      "notes": [
+        {
+          "marker": "SAFETY",
+          "line": 21,
+          "text": "a note is part of what a sample outlines as"
         }
       ]
     },

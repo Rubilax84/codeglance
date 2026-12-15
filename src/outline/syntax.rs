@@ -20,7 +20,7 @@ const QUOTES: &[char] = &['\'', '"', '`'];
 pub fn symbols(language: &Language, source: &str) -> Result<Parsed> {
     let tree = parse(language, source)?;
     let symbols = Walker::new(source.as_bytes(), Depth::top()).walk(tree.root_node());
-    Ok(Parsed::of(&tree, symbols))
+    Ok(Parsed::of(&tree, source, symbols))
 }
 
 /// What an enclosing `export` statement adds to the declaration in it.

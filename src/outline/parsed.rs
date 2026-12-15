@@ -4,7 +4,7 @@
 //! definitions after it are not in the outline: the tools say so rather
 //! than answer from it as if it were whole.
 
-use super::Symbol;
+use super::{Note, Symbol, notes};
 use tree_sitter::Tree;
 
 #[derive(Debug, Default)]
@@ -12,6 +12,8 @@ pub struct Parsed {
     pub symbols: Vec<Symbol>,
     /// Whether the source did not parse cleanly, so `symbols` may lack some.
     pub errors: bool,
+    /// The comments that say why, by line.
+    pub notes: Vec<Note>,
 }
 
 impl Parsed {
@@ -20,14 +22,17 @@ impl Parsed {
         Parsed {
             symbols,
             errors: false,
+            notes: Vec::new(),
         }
     }
 
-    /// Symbols read from `tree`, which had errors when its root has one.
-    pub fn of(tree: &Tree, symbols: Vec<Symbol>) -> Parsed {
+    /// Symbols read from `tree` of `source`, which had errors when its root
+    /// has one, and the notes in its comments.
+    pub fn of(tree: &Tree, source: &str, symbols: Vec<Symbol>) -> Parsed {
         Parsed {
             symbols,
             errors: tree.root_node().has_error(),
+            notes: notes::read(tree, source),
         }
     }
 }

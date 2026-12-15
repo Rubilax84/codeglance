@@ -21,6 +21,7 @@ fn outline() -> Outline {
         lines: 3,
         symbols: Vec::new(),
         parse_errors: false,
+        notes: Vec::new(),
     }
 }
 
@@ -199,6 +200,7 @@ fn the_line_of_a_name_is_lost_on_the_way_through_the_cache() {
         lines: 3,
         symbols,
         parse_errors: false,
+        notes: Vec::new(),
     };
     assert_eq!(outline.symbols[0].name_line, Some(2));
     assert_eq!(outline.symbols[1].name_line, None);

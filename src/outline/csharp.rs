@@ -54,7 +54,11 @@ impl GrammarOutliner for CSharp {
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(Parsed::of(&tree, walker.compilation_unit(tree.root_node())))
+        Ok(Parsed::of(
+            &tree,
+            source,
+            walker.compilation_unit(tree.root_node()),
+        ))
     }
 }
 

@@ -8,6 +8,7 @@ mod loaded;
 mod markdown;
 pub mod members;
 mod nodes;
+mod notes;
 mod parsed;
 mod pattern;
 mod python;
@@ -23,6 +24,7 @@ pub use java::Java;
 pub use languages::{JavaScript, Tsx, TypeScript};
 pub use loaded::{GrammarOutliner, Loaded};
 pub use markdown::Markdown;
+pub use notes::{Marker, Note, shown_notes};
 pub use parsed::Parsed;
 pub use python::Python;
 pub use rust::Rust;
@@ -153,6 +155,10 @@ pub struct Outline {
     /// missing from `symbols` (`Parsed::errors`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parse_errors: bool,
+    /// The `WHY:`, `NOTE:` and `SAFETY:` comments, by line: shown under the
+    /// definition each stands in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
 }
 
 impl Outline {
