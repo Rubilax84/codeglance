@@ -81,6 +81,10 @@ class Quotas(unittest.TestCase):
         loaded = config.load_repos()
         self.assertEqual(quotas.problems(list(config.load_tasks(loaded).values()), loaded), [])
 
+    def test_a_repository_no_task_uses_is_not_counted(self):
+        tasks = [task()]
+        self.assertEqual(quotas.problems(tasks, {"r": repo()}), quotas.problems(tasks, {"r": repo(), "x": repo(name="x")}))
+
     def test_reports_each_gap(self):
         found = quotas.problems([task(), task(id="u", type="anti", size="L")], {"r": repo()})
         self.assertIn("r: 2 tasks, not 5", found)
@@ -201,6 +205,16 @@ class Workspace(CloneFixture):
         git(copy, "checkout", "-q", "other")
         with self.assertRaisesRegex(workspace.LeakError, "HEAD"):
             workspace.assert_no_leak(self.task, copy)
+
+    def test_a_question_starts_at_its_own_commit(self):
+        question = replace(self.task, type="nav", commit=self.task.parent,
+                                       key=(("a.py", "f"),), test=())
+        copy = self.prepare()
+        workspace.assert_no_leak(question, copy)  # its commit is the parent: not a leak
+        git(copy, "fetch", "-q", str(self.root / "r"), "main")
+        git(copy, "branch", "other", "FETCH_HEAD")
+        with self.assertRaisesRegex(workspace.LeakError, "refs other"):
+            workspace.assert_no_leak(question, copy)
 
     def test_reference_overlay_apply(self):
         copy = self.prepare()

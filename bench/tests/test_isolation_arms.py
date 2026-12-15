@@ -53,7 +53,13 @@ class On(unittest.TestCase):
         t = Transcript(init=init(servers=[{"name": "codeglance", "status": "failed"}]), hooks=[hook("SessionStart"), {}])
         found = isolation.problems(t, "on")
         self.assertEqual(found, ["on arm's codeglance server is 'failed'", "on arm has no codeglance tool",
-                                 "on arm's hooks never ran for ['PreToolUse']"])
+                                 "on arm's hooks never ran for ['PreToolUse']",
+                                 "on arm ran hooks codeglance has none for: ['']"])
+
+    def test_a_foreign_hook(self):
+        hooks = [*ON_HOOKS, hook("PostToolUse"), hook("Stop"), hook("Notification")]
+        self.assertEqual(isolation.problems(Transcript(init=ON_INIT, hooks=hooks), "on"),
+                         ["on arm ran hooks codeglance has none for: ['Notification', 'Stop']"])
 
 
 class Common(unittest.TestCase):

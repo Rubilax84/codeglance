@@ -1,6 +1,6 @@
-"""A whole bench: every task in both arms, one run at a time, each scored as it ends.
+"""A whole bench: every task in both arms on each model, one run at a time, each scored as it ends.
 
-The arms' order is drawn per task, so a drift in time (the model's load,
+The arms' order is drawn per task and model, so a drift in time (the model's load,
 a warm cache) does not favour the arm that always goes first. A run whose
 transcript shows an isolation problem is set aside and run once more. A
 run already scored cleanly is kept, so an interrupted batch resumes.
@@ -16,21 +16,29 @@ from typing import Callable
 
 from .arms import ARMS
 
-RunOne = Callable[[str, str, Path], dict]  # (task id, arm, out) -> meta
+RunOne = Callable[[str, str, str, Path], dict]  # (task id, model, arm, out) -> meta
 ScoreOne = Callable[[Path], dict]  # run folder -> score
 REJECTED = ".rejected"
 ATTEMPTS = 2
 
 
-def order(task_ids: list[str], seed: int) -> list[tuple[str, str]]:
-    """(task, arm) in the tasks' order, the two arms of each in a seeded random order."""
+Run = tuple[str, str, str]  # (task id, model, arm)
+
+
+def order(task_ids: list[str], seed: int, models: list[str]) -> list[Run]:
+    """(task, model, arm) in the tasks' order, the two arms of each task and model in a seeded random order."""
     rng = random.Random(seed)
     out = []
     for task_id in task_ids:
-        arms = list(ARMS)
-        rng.shuffle(arms)
-        out.extend((task_id, arm) for arm in arms)
+        for model in models:
+            arms = list(ARMS)
+            rng.shuffle(arms)
+            out.extend((task_id, model, arm) for arm in arms)
     return out
+
+
+def folder(root: Path, run: Run) -> Path:
+    return root / "-".join(run)
 
 
 def finished(out: Path) -> dict | None:
@@ -42,26 +50,27 @@ def finished(out: Path) -> dict | None:
     return score if not score["isolation_problems"] or score.get("attempts", 0) >= ATTEMPTS else None
 
 
-def run_all(plan: list[tuple[str, str]], root: Path, run_one: RunOne, score_one: ScoreOne,
+def run_all(plan: list[Run], root: Path, run_one: RunOne, score_one: ScoreOne,
             log: Callable[[str], None] = print) -> list[dict]:
     scores = []
-    for task_id, arm in plan:
-        out = root / f"{task_id}-{arm}"
+    for run in plan:
+        out = folder(root, run)
         kept = finished(out)
         if kept is None:
-            kept = _attempt(task_id, arm, out, run_one, score_one, log)
+            kept = _attempt(run, out, run_one, score_one, log)
         scores.append(kept)
     return scores
 
 
-def _attempt(task_id: str, arm: str, out: Path, run_one: RunOne, score_one: ScoreOne, log) -> dict:
+def _attempt(run: Run, out: Path, run_one: RunOne, score_one: ScoreOne, log) -> dict:
+    task_id, model, arm = run
     for attempt in range(1, ATTEMPTS + 1):
         set_aside(out)
-        meta = run_one(task_id, arm, out)
+        meta = run_one(task_id, model, arm, out)
         score = score_one(out)
         drop_copy(meta)
-        log(json.dumps({"task": task_id, "arm": arm, "attempt": attempt, "cost": score["cost"]["total_cost_usd"],
-                        "isolation_problems": score["isolation_problems"]}))
+        log(json.dumps({"task": task_id, "model": model, "arm": arm, "attempt": attempt,
+                        "cost": score["cost"]["total_cost_usd"], "isolation_problems": score["isolation_problems"]}))
         if not score["isolation_problems"]:
             break
     score["attempts"] = attempt

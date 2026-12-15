@@ -13,11 +13,14 @@ Measure = Callable[[dict], "float | None"]
 MEASURES: dict[str, Measure] = {
     "read tokens before 1st edit": lambda s: s["outcomes"]["read_tokens_before_first_edit"],
     "turns before 1st edit": lambda s: s["outcomes"]["turns_before_first_edit"],
+    "read tokens, whole run": lambda s: s["outcomes"].get("read_tokens_total"),
+    "turns to 1st relevant file": lambda s: s["outcomes"].get("turns_to_first_relevant"),
+    "read tokens before 1st relevant file": lambda s: s["outcomes"].get("read_tokens_before_first_relevant"),
     "re-reads": lambda s: s["outcomes"]["rereads"],
     "cost USD": lambda s: s["cost"]["total_cost_usd"],
     "output tokens": lambda s: s["cost"]["output_tokens"],
 }
-GROUPS = {"repo kind": "kind", "task type": "type"}
+GROUPS = {"model": "model", "repo kind": "kind", "task type": "type"}
 
 
 def pairs(scores: list[dict], measure: Measure) -> list[tuple[float, float]]:
@@ -31,9 +34,10 @@ def pairs(scores: list[dict], measure: Measure) -> list[tuple[float, float]]:
 
 
 def _paired(scores: list[dict]) -> list[tuple[dict, dict]]:
-    by_task: dict[str, dict[str, dict]] = {}
+    """(on, off) of the same task on the same model."""
+    by_task: dict[tuple, dict[str, dict]] = {}
     for score in scores:
-        by_task.setdefault(score["task"], {})[score["arm"]] = score
+        by_task.setdefault((score["task"], score.get("model")), {})[score["arm"]] = score
     return [(arms["on"], arms["off"]) for arms in by_task.values() if "on" in arms and "off" in arms]
 
 
@@ -45,26 +49,35 @@ def _cell(value) -> str:
     return str(value)
 
 
-def row(score: dict) -> str:
-    o, c, d = score["outcomes"], score["cost"], score["diff"]
+def _verdict(score: dict):
+    """Tests passed (`*`: they pass at the parent too), or a question's key named (named/of)."""
+    if "answer" in score:
+        return f"key {score['answer']['named']}/{score['answer']['of']}"
     tests = score.get("tests", {}).get("passed")
     if tests is not None and not score.get("tests_discriminate", True):
-        tests = f"{tests}*"
+        return f"{tests}*"
+    return tests
+
+
+def row(score: dict) -> str:
+    o, c, d = score["outcomes"], score["cost"], score.get("diff", {})
     spirals = "/".join(str(v) for v in o["spirals"].values())
     cells = [
-        score["task"], score["arm"], c["total_cost_usd"], c["num_turns"],
+        score["task"], score.get("model"), score["arm"], c["total_cost_usd"], c["num_turns"],
         round((c["duration_ms"] or 0) / 1000), c["output_tokens"],
-        o["read_tokens_before_first_edit"], o["turns_before_first_edit"], o["rereads"],
-        o["codeglance_calls"], o["refused_reads"], spirals, tests, d["line_f1"], d["files_jaccard"],
+        o["read_tokens_before_first_edit"], o["turns_before_first_edit"], o.get("read_tokens_total"),
+        o.get("turns_to_first_relevant"), o["rereads"],
+        o["codeglance_calls"], o["refused_reads"], spirals, _verdict(score), d.get("line_f1"), d.get("files_jaccard"),
         len(score["isolation_problems"]),
     ]
     return "| " + " | ".join(_cell(cell) for cell in cells) + " |"
 
 
 HEADER = (
-    "| task | arm | cost $ | turns | s | out tok | read tok <1st edit | turns <1st edit | re-reads "
-    "| cg calls | refused | spirals r/d/a | tests | line F1 | files J | isolation problems |\n"
-    "|" + "---|" * 16
+    "| task | model | arm | cost $ | turns | s | out tok | read tok <1st edit | turns <1st edit | read tok total "
+    "| turns to 1st relevant | re-reads | cg calls | refused | spirals r/d/a | tests / key | line F1 | files J "
+    "| isolation problems |\n"
+    "|" + "---|" * 19
 )
 
 
@@ -85,7 +98,11 @@ def comparison(scores: list[dict]) -> list[str]:
     passed_on = sum(on["tests"]["passed"] for on, _ in tested)
     passed_off = sum(off["tests"]["passed"] for _, off in tested)
     lines.append(f"| tests passed (discriminating tasks) | {len(tested)} | {passed_on} | {passed_off} | - | - |")
-    f1 = pairs(scores, lambda s: s["diff"]["line_f1"])
+    asked = [(on, off) for on, off in paired if "answer" in on and "answer" in off]
+    if asked:
+        lines.append(f"| questions answered (key named) | {len(asked)} | {sum(on['answer']['passed'] for on, _ in asked)} "
+                     f"| {sum(off['answer']['passed'] for _, off in asked)} | - | - |")
+    f1 = pairs(scores, lambda s: s["diff"]["line_f1"] if "diff" in s else None)
     if f1:
         difference = statistics.median(on - off for on, off in f1)
         lines.append(f"| line F1 (median; on-off median {difference:+.3f}) | {len(f1)} "
@@ -111,13 +128,13 @@ def usage(scores: list[dict]) -> list[str]:
 
 
 def render(scores: list[dict]) -> str:
-    ordered = sorted(scores, key=lambda s: (s["task"], s["arm"]))
+    ordered = sorted(scores, key=lambda s: (s["task"], str(s.get("model")), s["arm"]))
     total = sum(s["cost"]["total_cost_usd"] or 0 for s in scores)
     lines = [f"{len(scores)} runs, ${total:.2f} in total. `*` marks tests that pass at the parent too.", "",
              "## On vs off, all tasks", "", *comparison(scores), "", "## codeglance use and spirals", "",
              *usage(scores)]
     for title, key in GROUPS.items():
-        for value in sorted({s[key] for s in scores}):
-            lines += ["", f"## On vs off, {title} {value}", "", *comparison([s for s in scores if s[key] == value])]
+        for value in sorted({str(s.get(key)) for s in scores}):
+            lines += ["", f"## On vs off, {title} {value}", "", *comparison([s for s in scores if str(s.get(key)) == value])]
     lines += ["", "## Runs", "", HEADER, *(row(s) for s in ordered)]
     return "\n".join(lines) + "\n"

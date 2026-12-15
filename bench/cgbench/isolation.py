@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
-from .arms import DISALLOWED, SERVER
+from .arms import DISALLOWED, SERVER, hooks
 from .transcript import Transcript
 
 EXPECTED_HOOK_EVENTS = {"SessionStart", "PreToolUse"}
+# Every event the on arm installs a hook for; any other ran from elsewhere.
+INSTALLED_HOOK_EVENTS = set(hooks(Path(SERVER)))
 # The clones' folder is named by the brief (~/work/codeglance-bench-repos)
 # and shows in the targets of the dependency links; that path is no mention.
 MENTION = re.compile(r"codeglance(?!-bench-repos)", re.I)
@@ -44,6 +47,9 @@ def problems(transcript: Transcript, arm: str) -> list[str]:
         missing = EXPECTED_HOOK_EVENTS - events
         if missing:
             found.append(f"on arm's hooks never ran for {sorted(missing)}")
+        foreign = events - INSTALLED_HOOK_EVENTS
+        if foreign:  # a hook of the repository's own, or of the user's
+            found.append(f"on arm ran hooks codeglance has none for: {sorted(foreign)}")
     return found
 
 

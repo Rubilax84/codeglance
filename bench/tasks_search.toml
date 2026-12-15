@@ -1,0 +1,497 @@
+# The v2 "search" set of the replay bench (#14): 24 tasks the agent cannot
+# do without finding code first. Real commits of the large repositories in
+# repos.toml; the agent starts at `parent` (as in v1) with a prompt written
+# by hand from the commit and its issue: a symptom or a user-level request
+# that names no file, function, type, module or identifier of the answer.
+# `bench.py tasks --set search --check` holds the quotas and lints every
+# prompt against its reference diff (cgbench/lint.py).
+#
+# type: bug (the cause is two or more calls away from the visible symptom),
+# contract (a signature, a field or an error and its callers: 5+ hunks of
+# the reference in 2+ files), feature (by analogy: the pattern to copy is in
+# another module), nav (a question, no edit: the answer must name each
+# file and function of `key`; `commit` = `parent`).
+# Quotas: 8 bug, 8 contract, 4 feature, 4 nav; no small repository; 16 or
+# more of the 20 edit tasks with tests that fail at the parent.
+
+# ---- ripgrep (large, Rust) ----
+
+[[task]]
+id = "s-rg-glob-cwd"
+repo = "ripgrep"
+commit = "e8b49b6758d49d67428d3510e3fc4270515f2b11"
+parent = "43fc97d43a4c61d65e7d74d4110c8480fe42ea5b"
+type = "bug"
+size = "M"
+lines = 44
+test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r1764"]
+prompt = """
+Excluding a directory with a negated glob on the command line (an
+exclamation mark, the directory's name, a trailing slash) works when I run
+the search from the directory's parent, but not when my current directory
+is that very directory and I search the tree by its absolute path: its
+files are still listed. Run from anywhere, with any search root, such a
+negated directory glob must exclude the directory and everything in it.
+"""
+
+[[task]]
+id = "s-rg-stats-bytes"
+repo = "ripgrep"
+commit = "4ab1862dc04783b6615807d4b4511388c6b30364"
+parent = "6244e635a1a5aa4d401826b1e970d59a3f6cbf7c"
+type = "bug"
+size = "S"
+lines = 11
+test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r2944"]
+prompt = """
+With statistics turned on and a per-file limit on the number of matches,
+the reported number of bytes searched is wrong. A file of five lines of
+"foo" and a digit, searched for foo and stopped after two matches, should
+report 10 bytes searched (the two lines that were read), but it reports a
+different number. When a search stops early, count only what it consumed.
+"""
+
+[[task]]
+id = "s-rg-quiet-without-match"
+repo = "ripgrep"
+commit = "126bbeab8c1cbbc1d6cb36b4c2d560574233856d"
+parent = "859d54270ec19f8ffc98343d9af886c10728d680"
+type = "bug"
+size = "M"
+lines = 56
+test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r3108"]
+prompt = """
+Adding the quiet flag to a search that lists the files without a match
+flips the exit status: a file that lacks the pattern now exits with 1 and
+a file that has it exits with 0, the opposite of the same command without
+the quiet flag. Quiet must only suppress the output; the exit status has
+to be the one the unsuppressed command would give, for listing matching
+files, listing non-matching files and plain searches alike.
+"""
+
+[[task]]
+id = "s-rg-global-ignore-root"
+repo = "ripgrep"
+commit = "b610d1cb1506feab33459c5853e4c0d0cb16a6e2"
+parent = "9ec08522bee566c8fbf03c340acd7a1ff1789a9f"
+type = "contract"
+size = "L"
+lines = 172
+test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r3179"]
+prompt = """
+Patterns in a global ignore file (the excludes file named in git's user
+configuration, or a file passed with the ignore-file flag) are meant to be
+read relative to the current working directory. That holds when I search
+with no path argument, but when I pass a path, such as an absolute path to
+a directory below the working directory, an anchored pattern (one that
+starts with a slash) no longer matches and the file it names is searched.
+The directory walker has to learn which directory those global patterns
+are relative to and match paths against it, wherever the search starts.
+"""
+
+[[task]]
+id = "s-rg-nul-pattern"
+repo = "ripgrep"
+commit = "9ed7565fcb47d02e76398d41f24ba0817f6b9c2f"
+parent = "7bb9f35d2d0b02952e20c082b17be856788e5f44"
+type = "contract"
+size = "L"
+lines = 152
+test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r1838"]
+prompt = """
+A pattern that can match a NUL byte quietly finds nothing, because binary
+detection stops reading a file at its first NUL anyway; users take the
+empty result for a real answer. Unless the user asked to search binary
+files as text, a pattern that could match a literal NUL must be refused
+up front with a message saying why and a failing exit status. With the
+text flag the same pattern must still search normally.
+"""
+
+[[task]]
+id = "s-rg-json-replace"
+repo = "ripgrep"
+commit = "292bc54e64e55b69fec806bf3ee6481958e2946f"
+parent = "5be67c1244f494414629f71be859e0e1552dd6fd"
+type = "feature"
+size = "L"
+lines = 117
+test = ["cargo", "test", "--offline", "-q", "--test", "integration", "json::"]
+lint_allow = ["replacement"]
+prompt = """
+The option that substitutes text for each match is ignored when the output
+format is JSON: matches come out with only their original text, so editors
+that consume the JSON cannot preview a substitution. The plain text output
+already applies substitutions; do the same for JSON. Every submatch object of a match message gets one
+more key, replacement: the replaced text in the same form as the submatch's
+own text (an object with text, or bytes for invalid UTF-8), or null when no
+replacement was requested.
+"""
+
+[[task]]
+id = "s-rg-max-bytes"
+repo = "ripgrep"
+commit = "5302ffaeb2d8b582603f5c88bf352d4c631cf684"
+parent = "855d9d30b551261d82912556897d0df1fe33936e"
+type = "feature"
+size = "L"
+lines = 123
+test = ["cargo", "test", "--offline", "-q", "--test", "integration", "max_bytes"]
+prompt = """
+Add a --max-bytes=NUM flag that limits how many bytes of each file (or of
+standard input) are searched: anything past the first NUM bytes is ignored,
+as if the file ended there, and a match that would cross the limit is not
+reported. It takes a plain number of bytes, is documented with the other
+limit flags, and a file that looks binary within the limit is still
+reported as a binary match without reading the rest of it.
+"""
+
+[[task]]
+id = "s-rg-nav-skip"
+repo = "ripgrep"
+commit = "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f"
+parent = "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f"
+type = "nav"
+key = [
+  {file = "crates/ignore/src/walk.rs", function = "should_skip_entry"},
+  {file = "crates/ignore/src/dir.rs", function = "matched_dir_entry"},
+]
+prompt = """
+Do not change any code. Explain how this tool decides, while it walks a
+directory tree, that a file or directory it has found is skipped instead
+of searched: name the file and the function where the walker asks the
+question, and the file and the function that answers it by consulting the
+ignore rules. Say in which order the different sources of ignore rules are
+consulted and which one wins.
+"""
+
+# ---- hono (large, TypeScript) ----
+
+[[task]]
+id = "s-hono-ssg-symlink"
+repo = "hono"
+commit = "958f00c0e328142117b438905275e9d4e23b0892"
+parent = "e15d4f63d2335a62be249f9e5c315047ff5ac5dc"
+type = "bug"
+size = "S"
+lines = 29
+test = ["node_modules/.bin/vitest", "--run", "src/helper/ssg/ssg.test.tsx"]
+prompt = """
+Static site generation follows symbolic links when it writes pages: if a
+directory inside the output folder is a link to somewhere outside it, a
+route under that directory is written outside the output folder. Writing
+must refuse any file whose real location (links resolved) is not inside
+the real output folder. Resolving links is up to the file system module
+each runtime supplies, so a module that cannot resolve them keeps working
+as before; give the runtimes' own modules (Bun, Deno and the others in the
+repository) what they need for the check, and make the Bun one create
+directories for real instead of doing nothing.
+"""
+
+[[task]]
+id = "s-hono-static-rewrite"
+repo = "hono"
+commit = "e15d4f63d2335a62be249f9e5c315047ff5ac5dc"
+parent = "f6e5ce1473781ffa1fa245c78c4767a78988515c"
+type = "bug"
+size = "S"
+lines = 13
+test = ["node_modules/.bin/vitest", "--run", "src/middleware/serve-static/index.test.ts"]
+prompt = """
+The static file middleware lets an application map a request path to
+another file path with a callback, but whatever that callback returns is
+joined to the root folder unchecked, so a mapping that yields a parent
+folder segment (..) or a backslash escapes the root and serves any file.
+The request path itself is already checked for this. Check the mapped
+path the same way: if it has a dot-dot segment or a backslash, serve
+nothing, call the not-found callback with the original request path and
+hand over to the next handler. A mapping is applied only when no fixed
+file path was configured, as before.
+"""
+
+[[task]]
+id = "s-hono-async-provider"
+repo = "hono"
+commit = "24f5adac3a4713e8898839f68b0ac88e3d450f3e"
+parent = "e86bdaf4c98035b6a0fa8b76e84061e518813ce1"
+type = "bug"
+size = "M"
+lines = 45
+test = ["node_modules/.bin/vitest", "--run", "src/jsx/index.test.tsx"]
+lint_allow = ["context"]
+prompt = """
+When rendering JSX to a string on the server, an asynchronous component
+reads the wrong context value if it resumes after another provider of the
+same context has started rendering: two sibling providers with values A
+and B, each wrapping a child that awaits something before reading the
+context, render "B" twice (or "A" twice) depending on timing, and a child
+of an outer provider can see an inner provider's value. Each component
+must read the value of its nearest enclosing provider no matter when its
+asynchronous work finishes.
+"""
+
+[[task]]
+id = "s-hono-proto-param"
+repo = "hono"
+commit = "9ead0de624652381b9d2ecb2826f645b3bae3970"
+parent = "03358245b7398ee121e9262d4df60465358ff85c"
+type = "contract"
+size = "S"
+lines = 24
+test = ["node_modules/.bin/vitest", "--run", "src/hono.test.ts", "src/router/"]
+prompt = """
+A route with a path parameter called __proto__ (for example /:__proto__, or the
+same followed by a dot and an extension) is accepted, but the parameter object a handler reads is
+a plain object, so the value is silently dropped or, worse, touches the
+object's prototype. Registering such a route must fail with the error the
+routers already raise for a path they cannot support, in every routing
+engine the framework ships and with the same rule for all of them; a
+parameter whose name merely starts with those characters followed by more
+word characters stays allowed.
+"""
+
+[[task]]
+id = "s-hono-bun-ws-errors"
+repo = "hono"
+commit = "fb48e2b295dd434a67a050c453f4d5d815b2972c"
+parent = "bfdc9723c347d938be1e5ccdcf80e68388acd1b8"
+type = "contract"
+size = "M"
+lines = 86
+test = ["node_modules/.bin/vitest", "--run", "src/adapter/bun/websocket.test.ts"]
+prompt = """
+On the Bun runtime, an exception thrown from a web socket event handler
+(open, message, close) escapes to the runtime and kills the connection
+without the application's error handler ever seeing it, unlike on the
+other runtimes. Route those exceptions to the application's error
+callback for web socket events, if one was given, instead of letting them
+escape; the code exists twice, in the built-in adapter and in the
+separately published Bun package, and both copies must behave the same.
+"""
+
+[[task]]
+id = "s-hono-jsx-attr-escape"
+repo = "hono"
+commit = "6cbe361b7ad2947fd672f23ed689eef81c2f0615"
+parent = "8b7f9e97d661dbc8e933cf81dc36fec8d35b9146"
+type = "contract"
+size = "L"
+lines = 177
+test = ["node_modules/.bin/vitest", "--run", "src/jsx/base.test.tsx", "src/jsx/jsx-runtime.test.tsx"]
+prompt = """
+In server-side JSX rendering, an attribute whose value is a JSX element or
+another object (including a promise of one, or an object whose string
+conversion is asynchronous) is written into the HTML without escaping, so
+a quote or an angle bracket inside it breaks out of the attribute. Render
+such attributes as escaped text in both JSX runtimes, while content
+the author explicitly marked as raw or built with the HTML template helper
+stay trusted, and templates produced by the precompile transform are not
+trusted inside attributes either.
+"""
+
+[[task]]
+id = "s-hono-jwt-typ"
+repo = "hono"
+commit = "9995a384d90bc5aa42b70d7a761469e278ee5076"
+parent = "0e24cf650659915629e8b3c401a4799dc89604b3"
+type = "feature"
+size = "S"
+lines = 22
+test = ["node_modules/.bin/vitest", "--run", "src/middleware/jwt/index.test.ts", "src/utils/jwt/jwt.test.ts"]
+lint_allow = ["typ"]
+prompt = """
+Token verification accepts a token only when its header's typ is JWT or
+missing, so access tokens of the usual authorization framework (typ at+jwt) are always refused and
+there is no way to insist on a particular type. Verification already takes
+options for the expected issuer and audience; add one more option, typ, a
+string or a list: when given, the header's typ must equal one of them, and
+when not given the old rule holds. A typ is a media type, so compare it
+case-insensitively and with or without an application/ prefix. The option
+must reach both kinds of verification (by a shared secret or key, and by a
+key set), and through them the middlewares.
+"""
+
+[[task]]
+id = "s-hono-nav-dispatch"
+repo = "hono"
+commit = "aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6"
+parent = "aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6"
+type = "nav"
+key = [
+  {file = "src/hono-base.ts", function = "dispatch"},
+  {file = "src/compose.ts", function = "compose"},
+  {file = "src/router/smart-router/router.ts", function = "match"},
+]
+prompt = """
+Do not change any code. Trace what happens to an incoming request in this
+framework, from the moment the application object receives it to the
+response: name the file and the function that receives and dispatches it,
+the file and the function that runs the matched middleware and handlers in
+order, and the file and the function where the default routing engine
+picks which of the bundled engines to use for the first lookup.
+"""
+
+# ---- datasette (large, Python) ----
+
+[[task]]
+id = "s-ds-view-blob"
+repo = "datasette"
+commit = "a03629b8585eaf3ef836e84708321bbccdf2d052"
+parent = "f39695082d24e955dbd3bae7235358f2325f2210"
+type = "bug"
+size = "M"
+lines = 46
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_csv.py", "tests/test_table_html.py", "-k", "blob"]
+prompt = """
+Opening the HTML page of a SQL view that returns a binary column fails
+with a server error (500), and the CSV export of the same view stops after
+its header line. Tables with binary columns work, and so do arbitrary SQL
+queries that return binary values. Views usually have neither a primary
+key nor a row id, so there is no row to link a binary value to; link it
+to its download by content hash instead, the way query pages already do,
+so the page renders and the export carries every row.
+"""
+
+[[task]]
+id = "s-ds-facet-pages"
+repo = "datasette"
+commit = "d6d4d0ab418c161f7cdcc358115505c75bd039b3"
+parent = "9e03c5128f5b83c7c13ccf39f73394342ab29423"
+type = "bug"
+size = "S"
+lines = 28
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_facets.py"]
+lint_allow = ["table"]
+prompt = """
+On the second and later pages of a table, the facet counts change: they
+count only the rows from the current page onwards instead of every row the
+filters select, and clicking a facet value from such a page keeps the
+pagination cursor, so it lands on an empty or wrong page. Facet counts
+must ignore pagination, and a link that selects or deselects a facet
+value must start again from the first page while keeping every other
+argument of the address.
+"""
+
+[[task]]
+id = "s-ds-row-json-shape"
+repo = "datasette"
+commit = "8b529de02fc9472189cc6600a8cbedd2123ad8fc"
+parent = "2d5e496778b321a8c4202666f0dcba94ae49d8d7"
+type = "contract"
+size = "M"
+lines = 31
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_api.py", "tests/test_column_types.py", "-k", "row"]
+lint_allow = ["row", "rows"]
+prompt = """
+The JSON for a single record (the address of one record with a .json
+extension) returns that record as the only item of a "rows" list, which
+every client has to unwrap. Change it to return the record as an object
+under a "row" key. A single lookup cannot be cut short, so drop the key
+that says the result was cut short; the extra that carries rendered cell
+values must follow the same single-object shape, the in-browser editing
+code that reads this JSON must keep working, and a missing record must
+still be an error.
+"""
+
+[[task]]
+id = "s-ds-renderer-paths"
+repo = "datasette"
+commit = "3daa2e01fa2ab7371a4990642bae18631f586dd2"
+parent = "abdcca9540ade6ee8c7b4da83bd0d56039464ee7"
+type = "contract"
+size = "M"
+lines = 37
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_plugins.py", "tests/test_utils.py", "-k", "renderer or format"]
+lint_allow = ["path", "full_path", "database", "table"]
+prompt = """
+Plugins that register an output format want to link back to the HTML
+version of the page they render, but their callbacks get no clean way to
+build that address. Let both of an output format's callbacks (the one that
+decides whether it can render and the one that renders) optionally accept
+two more arguments: path, the address of the HTML page without the format
+extension, and full_path, the same with the query string; pass them on the
+database, query, table and record pages. Also, the helper that builds the
+address of another format must replace the extension the current request
+used rather than adding a query string argument nobody reads any more.
+"""
+
+[[task]]
+id = "s-ds-unknown-format"
+repo = "datasette"
+commit = "29bfe857f8ee77be4b5ff0399c599673fb4289a8"
+parent = "aa0f9b3579ca91a65993461ef04c8942c47d4dfd"
+type = "contract"
+size = "M"
+lines = 62
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_error_shape.py"]
+lint_allow = ["table"]
+prompt = """
+Asking for a table or a query with an extension no renderer knows (such as
+.blah) fails with a 500 instead of a 404. Errors also decide differently,
+page by page, whether the client wants JSON: the 405 and the 403 responses
+each have their own test, and one of them misses a content type that
+carries a charset parameter. Unknown formats must be a 404; one shared
+check decides whether a request wants a JSON error, honouring both the
+accepted types and the content type with parameters; PUT, PATCH and DELETE
+on a table address answer 405; and a 403 for a CSV or TSV address is plain
+text.
+"""
+
+[[task]]
+id = "s-ds-truncated-header"
+repo = "datasette"
+commit = "3d458742384bee73fdb9efaf5b9c2cfb9afc6823"
+parent = "6c32d6ebab3e643c000feb1d3609c1b15a3d04c7"
+type = "feature"
+size = "S"
+lines = 29
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_csv.py", "tests/test_api.py", "-k", "truncated"]
+prompt = """
+A CSV or TSV export of a custom SQL query or a stored query has no way to
+say that rows were left out because of the maximum number of rows
+returned; JSON has a key for it but the text formats do not. Add response
+headers to every export of a custom or stored query, in every format
+including formats added by plugins: Datasette-Truncated with true or
+false, and, when it is true, Datasette-Max-Returned-Rows with the limit
+applied. List both among the headers exposed to scripts when cross-origin
+requests are enabled, the way other custom headers already are, and keep
+a header a format's renderer set itself. Table exports are unchanged.
+"""
+
+[[task]]
+id = "s-ds-nav-permissions"
+repo = "datasette"
+commit = "73b866cccf332334e3720e6b3aff92c6c59d7c30"
+parent = "73b866cccf332334e3720e6b3aff92c6c59d7c30"
+type = "nav"
+key = [
+  {file = "datasette/app.py", function = "allowed"},
+  {file = "datasette/utils/actions_sql.py", function = "check_permissions_for_actions"},
+]
+prompt = """
+Do not change any code. When this application decides whether a signed-in
+actor may view a given table, where is that decided? Name the file and the
+method that view code calls to ask the question, and the file and the
+function that answers it by combining the rules plugins contribute. Say
+briefly how a rule that denies and a rule that allows at different levels
+(the whole instance, a database, a table) are resolved against each other.
+"""
+
+[[task]]
+id = "s-ds-nav-filters"
+repo = "datasette"
+commit = "73b866cccf332334e3720e6b3aff92c6c59d7c30"
+parent = "73b866cccf332334e3720e6b3aff92c6c59d7c30"
+type = "nav"
+key = [
+  {file = "datasette/views/table.py", function = "_table_filters"},
+  {file = "datasette/filters.py", function = "build_where_clauses"},
+]
+lint_allow = ["table"]
+prompt = """
+Do not change any code. On a table page, a query string argument such as
+age__gt=30 narrows the rows shown. Explain how such an argument becomes
+part of the SQL that is run: name the file and the function on the table
+page side that collects these arguments, and the file and the function
+that turns them into the conditions and parameters of the SQL statement.
+Say where a plugin can add conditions of its own.
+"""

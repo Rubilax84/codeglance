@@ -11,7 +11,11 @@
   brought in before the first edit, the turns to it, re-reads, the tests
   with the reference's test files over the result, closeness to the
   reference diff and passive "spiral" counts, and reports medians with a
-  bootstrap interval. Not part of the crate; only a 4-run trial has run.
+  bootstrap interval. Not part of the crate. A v2 "search" set (24 tasks
+  from the large repositories: symptom prompts linted against the
+  reference, navigation questions scored by a key, the turns and read
+  tokens to the first relevant file), a private set read from outside the
+  repository, and Sonnet and Haiku arms with a budget each.
 - **`names`, an array, in `read_symbol`, `find_symbol` and `find_uses`** (#13).
   The schema now shows `names: ["parseConfig", "Cart.add"]` (array of
   strings, at most 8 a call, echoed as before), so a model reading it makes

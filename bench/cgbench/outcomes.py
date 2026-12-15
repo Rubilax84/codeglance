@@ -6,7 +6,7 @@ import math
 import posixpath
 from collections import Counter
 
-from . import classify, spirals
+from . import classify, relevance, spirals
 from .rereads import LineCount, ReadLog
 from .transcript import Call, Transcript
 
@@ -42,7 +42,22 @@ def _follows(call: Call, previous: str) -> bool:
     return any(target.lower() in lowered for target in _targets(call))
 
 
-def measure(transcript: Transcript, cwd: str, line_count: LineCount) -> dict:
+def _reading_tokens(calls: list[Call]) -> int:
+    return sum(tokens(call.result) for call in calls if classify.is_reading(call.name, call.input))
+
+
+def _first_relevant(calls: list[Call], relevant: tuple[str, ...]) -> dict:
+    """How far the run went before it opened a file of the answer: turns, calls, read tokens."""
+    found = relevance.first(calls, relevant)
+    if found is None:
+        return {"turns_to_first_relevant": None, "calls_to_first_relevant": None,
+                "read_tokens_before_first_relevant": None}
+    before = [call for call in calls if call.order < found.order]
+    return {"turns_to_first_relevant": found.turn, "calls_to_first_relevant": len(before),
+            "read_tokens_before_first_relevant": _reading_tokens(before)}
+
+
+def measure(transcript: Transcript, cwd: str, line_count: LineCount, relevant: tuple[str, ...] = ()) -> dict:
     calls = transcript.main_calls
     edit = _first_edit(calls)
     edit_order = edit.order if edit else math.inf
@@ -83,6 +98,8 @@ def measure(transcript: Transcript, cwd: str, line_count: LineCount) -> dict:
         "read_tokens_before_first_edit": sum(tokens(c.result) for c in reading_before if not c.subagent),
         "subagent_read_tokens_before_first_edit": sum(tokens(c.result) for c in reading_before if c.subagent),
         "reads_before_first_edit": sum(not c.subagent for c in reading_before),
+        "read_tokens_total": _reading_tokens(calls),
+        **_first_relevant(calls, relevant),
         "rereads": rereads,
         "refused_reads": refused,
         "codeglance_calls": codeglance_calls,

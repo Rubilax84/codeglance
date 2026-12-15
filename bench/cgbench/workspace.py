@@ -31,10 +31,28 @@ def prepare(task: Task, repo: Repo, dest: Path, root: Path = REPOS_ROOT, link: b
     (dest / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
     git(dest, "config", "user.name", "bench")
     git(dest, "config", "user.email", BENCH_EMAIL)
+    _strip(repo, dest)
     if link:
         _link_deps(task, repo, dest, root)
     assert_no_leak(task, dest)
     return dest
+
+
+def _strip(repo: Repo, dest: Path) -> None:
+    """Deletes `repo.strip` from the copy, marked skip-worktree so neither status nor the diff shows it."""
+    if not repo.strip:
+        return
+    tracked = git(dest, "ls-files", "-z", "--", *repo.strip).split("\0")
+    tracked = [path for path in tracked if path]
+    if tracked:
+        subprocess.run(["git", "update-index", "--skip-worktree", "--stdin"], cwd=dest, check=True,
+                       input="\n".join(tracked).encode())
+    for path in repo.strip:
+        target = dest / path
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink(missing_ok=True)
 
 
 def _link_deps(task: Task, repo: Repo, dest: Path, root: Path) -> None:
@@ -52,6 +70,8 @@ def assert_no_leak(task: Task, dest: Path) -> None:
     tips = set(git(dest, "for-each-ref", "--format=%(objectname)").split())
     if tips != {task.parent}:
         raise LeakError(f"{task.id}: refs other than the parent: {sorted(tips - {task.parent})}")
+    if not task.edits:
+        return  # a question starts at its own commit: no answer to hide
     present = subprocess.run(
         ["git", "cat-file", "-e", f"{task.commit}^{{commit}}"], cwd=dest, capture_output=True
     )
