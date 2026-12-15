@@ -1,5 +1,6 @@
 //! The files git knows in one repository, and the only way to read them.
 
+mod branch;
 mod contents;
 mod folder;
 pub(crate) mod git;
@@ -12,6 +13,7 @@ mod repo_path;
 mod source;
 mod toplevel;
 
+pub use branch::branch;
 pub use contents::{MAX_PARSE_BYTES, read_unless_large, unopenable};
 pub use folder::Folder;
 pub use git::{CALL_LIMIT, HOOK_LIMIT};

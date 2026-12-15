@@ -9,6 +9,7 @@
 use super::board_memory::{Memory, SELF_FILE, board_of};
 use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
 use super::edit_lines::{EditedFile, edited};
+use super::own_claims::Own;
 use crate::board::{
     Board, Entry, ORIENTATION, Outlined, Worktree, alive, entry_line, envai_on_path, hits, in_file,
     latest, look_since, newest, news, open_claims, parent, reader_in, render,
@@ -20,8 +21,8 @@ use std::path::{Path, PathBuf};
 const SEEN_FILE: &str = "board-seen";
 /// The board's stamp when the session last read it.
 const STAMP_FILE: &str = "board-stamp";
-/// The claims the session was told of, one `by\tat\titem` a line.
-const TOLD_FILE: &str = "board-told";
+/// The claims the session was told of, one `told_mark` a line.
+pub(super) const TOLD_FILE: &str = "board-told";
 /// At most this many entries at one prompt or tool call, the newest.
 const NEWS_AT_ONCE: usize = 5;
 const NEWS_CHARS: usize = 200;
@@ -106,8 +107,10 @@ impl BoardNews {
             return None;
         }
         let mut texts = Vec::new();
-        texts.extend(claimed(&memory, &root, &entries, &edited, reader, now));
-        let fresh = news(&entries, look_since(seen, now), reader);
+        let own = Own::of(&memory, event);
+        texts.extend(claimed(&memory, &root, &entries, &edited, &own, now));
+        let mut fresh = news(&entries, look_since(seen, now), reader);
+        fresh.retain(|entry| !own.holds(entry));
         if !fresh.is_empty() {
             let open = open_claims(&entries, now, alive);
             let lines: Vec<String> = latest(&fresh, NEWS_AT_ONCE)
@@ -131,19 +134,21 @@ impl BoardNews {
 }
 
 /// The others' claims the edits of `edited` meet that the session was not
-/// told of yet, one sentence for all of them. A file is read (and outlined,
-/// for a claim of a symbol) only when someone else claimed in it.
+/// told of yet, one sentence for all of them. A claim of `own`'s (its name,
+/// or its session: a session and its subagents are one piece of work) is
+/// no other's. A file is read (and outlined, for a claim of a symbol) only
+/// when someone else claimed in it.
 fn claimed(
     memory: &Memory,
     root: &str,
     entries: &[Entry],
     edited: &[EditedFile],
-    reader: Option<&str>,
+    own: &Own,
     now: u64,
 ) -> Option<String> {
     let claims: Vec<Entry> = open_claims(entries, now, alive)
         .into_iter()
-        .filter(|claim| reader != Some(claim.by.as_str()))
+        .filter(|claim| !own.holds(claim))
         .collect();
     let told = memory.read(TOLD_FILE).unwrap_or_default();
     let symbols = Outlined::new(Worktree(PathBuf::from(root)));
@@ -157,7 +162,7 @@ fn claimed(
             continue;
         }
         for hit in hits(&claims, &relative, &edit.lines(), &symbols) {
-            let mark = format!("{}\t{}\t{}", hit.claim.by, hit.claim.at, hit.item);
+            let mark = told_mark(hit.claim, hit.item);
             let known =
                 told.lines().any(|line| line == mark) || fresh.iter().any(|(m, _)| *m == mark);
             if !known {
@@ -175,6 +180,11 @@ fn claimed(
          the board) before going on, or leave the file. {ORIENTATION}",
         lines.join("; ")
     ))
+}
+
+/// How the told file names a claim's `item` the session was told of.
+pub(super) fn told_mark(claim: &Entry, item: &str) -> String {
+    format!("{}\t{}\t{item}", claim.by, claim.at)
 }
 
 #[cfg(test)]
@@ -528,6 +538,48 @@ mod tests {
         assert!(
             news.contains("claimed src/f.rs: \"long\"\n"),
             "one that holds is not marked: {news}"
+        );
+    }
+
+    #[test]
+    fn a_claim_the_session_made_under_another_name_is_its_own() {
+        let place = Place::new();
+        let now = 100_000 * MIN;
+        let session = "0b7d3c1e-5f2a-4c8e-9d61-3a4b5c6d7e8f";
+        let claim = |by: &str, file: &str, session: &str| {
+            let claim = Entry::claim(by, vec![file.into()], "on edit", now, now + 60 * MIN, None)
+                .unwrap()
+                .with_session(Some(session));
+            Board::new(&place.boards, &place.root)
+                .append(&claim, &place.root)
+                .unwrap();
+        };
+        claim("claude-code 7", "src/a.rs", session);
+        claim(
+            "codex 9",
+            "src/b.rs",
+            "7e8f0b7d-3c1e-5f2a-4c8e-9d613a4b5c6d",
+        );
+        let edit = |file: &str| {
+            let extra = json!({
+                "tool_name": "Edit",
+                "tool_input": {"file_path": place.root.join(file)},
+                "tool_response": "",
+                "session_id": session,
+                "agent_id": "a1b2",
+            });
+            place
+                .news
+                .notice(&place.event("PostToolUse", extra), now + MIN)
+        };
+        let first = edit("src/a.rs").unwrap();
+        assert!(!first.contains("claude-code 7"), "its session's: {first}");
+        assert!(!first.contains("You changed"), "its session's: {first}");
+        assert!(first.contains("codex 9 claimed src/b.rs"), "news: {first}");
+        let told = edit("src/b.rs").unwrap();
+        assert!(
+            told.starts_with("You changed a file another agent claimed on the board: codex 9"),
+            "another session's: {told}"
         );
     }
 

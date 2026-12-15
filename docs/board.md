@@ -125,6 +125,46 @@ its session, under a memory of its own. The session's own entries are
 left out by the name its board answers start with. A call that finds the
 board unchanged costs a few small reads and a stat.
 
+### Claims on edit
+
+An agent that forgets to claim leaves the board blind to what it changes.
+So in Claude Code the hook (`PreToolUse` on `Edit`, `MultiEdit`, `Write`
+and `NotebookEdit`) claims the file on the board before the session first
+edits it, and `SessionEnd` releases what it claimed:
+
+- The claim is the session's: under its own server's seat (the server
+  whose mark names the agent the hook runs for), with its session, a
+  subagent's edit included - a session and its subagents are one piece of
+  work. The board, the commit guard and the read guard take it for the
+  session's own; the others see it like any claim.
+- Why: the session's title (its app or `/rename` set it), else the branch
+  the checkout is on (read from `.git/HEAD`, no git process), marked `on
+  edit`: `feat/7-claim · on edit`. The words of the session's requests are
+  never written to the board.
+- One write a file a session: an edit while the claim has more than half of
+  its 120 minutes left and its server runs writes nothing; the next one
+  renews it. It also ends with its server, or after its time.
+- The edit always goes ahead. When another session holds the file (all of
+  it, or a folder holding it), the agent gets one line before the edit:
+  who, how long ago and why; once for each claim, and the news after the
+  edit does not say it again. A claim of a symbol is told after the edit,
+  only when the edit meets it.
+- Only a file of the repository the session works in: a path outside it,
+  written so or through a link, one in `.git` and a folder are left alone.
+- Silent where the agent has no server at the board (its launcher did not
+  start codeglance for it, or the board has none): nothing is written then.
+- Off with `CODEGLANCE_CLAIM_ON_EDIT=off` (or `0`, `false`, `no`) in the
+  hook's environment.
+
+The cost: an edit whose claim holds reads two small files of the session's
+folder, spells the path as the board does and signals its server; the
+board is not read. A first edit or a renewal adds the marks, the entries
+and one appended line of about 200 bytes (`release` adds one more a
+session). Measured on a release build, the process start included: a first
+edit takes about 1.5 ms more than a later one, and a later one what a tool
+call that is no edit takes (4 to 5 ms). Codex edits by `apply_patch` and Antigravity sends no edits to
+the hook, so neither claims on edit.
+
 ### Claims at commit: the git hook
 
 The agent hook above sees an agent's own `git commit`; git's own

@@ -223,7 +223,10 @@ so every path goes through one guard:
   Beside them, per session and per subagent: `edited-files` (how far the transcript was read, then the
   paths of the last 256 files it edited), `bet-refused` and `bet-lost`
   (the paths of the last 256 files the read guard refused whole, and of
-  those then read by a range, whose whole reads run), `retried-<guard>` (how many
+  those then read by a range, whose whole reads run), `edit-claims` (the
+  claims the hook made for the session and its subagents on edit: until,
+  server pid, seat, repository and file, one a line, removed at `SessionEnd`),
+  `edit-claim-title` (the session's title, looked up once), `retried-<guard>` (how many
   refused calls were made again, a number) and `grep-hints` (how many
   greps for a definition were told where it is, a number).
 - The orientation a subagent is given is kept in

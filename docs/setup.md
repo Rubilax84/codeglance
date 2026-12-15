@@ -44,12 +44,15 @@ Then the hook, one command for every event it answers, in
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Bash|mcp__.*codeglance.*",
+        "matcher": "Read|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*codeglance.*",
         "hooks": [{ "type": "command", "command": "codeglance hook" }]
       }
     ],
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 60 }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
     ],
     "SubagentStart": [
       { "hooks": [{ "type": "command", "command": "codeglance hook", "timeout": 10 }] }
@@ -120,7 +123,10 @@ does: Claude Code runs it before every tool call of the session and of
 every subagent. This is the `PreToolUse` entry of the hook above.
 The codeglance part of the matcher is for the board: before a subagent's
 board call the hook tells the server which subagent makes it (see "A board
-for every agent"); without it the hook guards reads as before.
+for every agent"); without it the hook guards reads as before. The edit
+tools in it, with `SessionEnd`, claim a file before the session first edits
+it ("Claims on edit" in [the board](board.md)); without them nothing is
+claimed for the agent.
 `codeglance hook` refuses a Read, or a Bash call of nothing but plain
 `cat FILE...`, `less FILE...`, `more FILE...`, `bat FILE...`, `sed -n A,Bp FILE`,
 `sed '' FILE`, `head [-n N] FILE...` or `tail -n +K FILE...`

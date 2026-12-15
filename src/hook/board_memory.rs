@@ -25,13 +25,20 @@ impl Memory {
     /// The folder of the session of `event`, or of its subagent when the
     /// event is one's: a subagent reads the board as an agent of its own.
     pub(super) fn of(sessions: &Path, event: &Value) -> Option<Memory> {
-        let transcript = Path::new(event["transcript_path"].as_str()?);
-        let mut name = session_name(transcript);
+        let mut name = session_of(event)?;
         if let Some(agent) = event[AGENT_ID].as_str() {
             name = format!("{name}-agent-{agent}");
         }
         Some(Memory {
             dir: session_dir::of(sessions, &name),
+        })
+    }
+
+    /// The folder of the session of `event`, a subagent's events counted
+    /// as the session's: for what the session and its subagents do as one.
+    pub(super) fn of_session(sessions: &Path, event: &Value) -> Option<Memory> {
+        Some(Memory {
+            dir: session_dir::of(sessions, &session_of(event)?),
         })
     }
 
@@ -101,6 +108,11 @@ impl Memory {
         self.write(PLACE_FILE, &format!("{cwd}\n{root}"));
         Some(root)
     }
+}
+
+/// The session's name, from its transcript.
+fn session_of(event: &Value) -> Option<String> {
+    Some(session_name(Path::new(event["transcript_path"].as_str()?)))
 }
 
 /// The memory of the session (or subagent) of `event`, the board of its
