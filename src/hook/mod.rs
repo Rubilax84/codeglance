@@ -1,9 +1,6 @@
 //! Claude Code hooks, one command for all of them: `codeglance hook` reads
 //! the event on stdin and answers by its name. `read_guard` sends an agent
-//! to the outline instead of reading a long file whole; `grep_hint` tells
-//! a session that grepped for where a name is defined where it is, and
-//! the tool that prints it. `roster`
-//! tells a session that starts which other sessions of the project work now or worked last, and
+//! to the outline instead of reading a long file whole. `roster` tells a session that starts which other sessions of the project work now or worked last, and
 //! `same_file` tells one that edited a file that another working now
 //! changed it a moment ago. `diff_guard` answers a `git diff`, `git show`
 //! or `gh pr diff` that would print a large diff whole with the files it
@@ -32,7 +29,6 @@ mod edit_claim;
 mod edit_lines;
 mod edits;
 mod glob;
-mod grep_hint;
 mod hatch;
 mod orientation;
 mod own_claims;
@@ -48,7 +44,6 @@ pub use commit_guard::CommitGuard;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
 pub use edit_claim::EditClaim;
-pub use grep_hint::{GrepHint, HINTS_PER_CONTEXT, MOST_FILES, MOST_PLACES};
 pub use hatch::IGNORED_AFTER;
 pub use orientation::{MAX_LINES as ORIENTATION_MAX_LINES, Orientation};
 pub use read_guard::{
@@ -139,14 +134,11 @@ pub fn answer(event: &Value) -> Option<Value> {
             let context_size = (name == USER_PROMPT_SUBMIT)
                 .then(|| ContextSize::new(sessions.clone()).notice(event))
                 .flatten();
-            let hint = (name == POST_TOOL_USE)
-                .then(|| {
-                    read_guard::record_outlines(&sessions, event);
-                    GrepHint::new(sessions.clone()).notice(event)
-                })
-                .flatten();
+            if name == POST_TOOL_USE {
+                read_guard::record_outlines(&sessions, event);
+            }
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
-            joined(name, [board, context_size, same_file, hint])
+            joined(name, [board, context_size, same_file])
         }
         _ => None,
     }

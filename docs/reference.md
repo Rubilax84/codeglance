@@ -226,9 +226,9 @@ so every path goes through one guard:
   those then read by a range, whose whole reads run), `edit-claims` (the
   claims the hook made for the session and its subagents on edit: until,
   server pid, seat, repository and file, one a line, removed at `SessionEnd`),
-  `edit-claim-title` (the session's title, looked up once), `retried-<guard>` (how many
-  refused calls were made again, a number) and `grep-hints` (how many
-  greps for a definition were told where it is, a number).
+  `edit-claim-title` (the session's title, looked up once) and `retried-<guard>` (how many
+  refused calls were made again, a number). A `grep-hints` file an older
+  version left is removed when the folders are tidied.
 - The orientation a subagent is given is kept in
   `~/.cache/codeglance/orientation/<the sha256 of the repository's path>`,
   0600 in a 0700 folder: the stamp it was made for and the words (directory

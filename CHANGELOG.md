@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The line after a grep for a definition is gone** (#6). Added in 0.8.1,
+  it was given 31 times in a week and the next lookup of that name went
+  through codeglance none of them (grep 8 times, the file read with `sed`
+  or `cat` 9 times). The `PostToolUse` entry still brings the board's news
+  and the outlines a session saw; the hook entries need no change. The
+  `grep-hints` count older versions kept in a session's folder is removed
+  when the folders are tidied.
 - **Several names in one lookup** (#6). `codeglance read A B C` and
   `codeglance find A B`, and over MCP `read_symbol` and `find_symbol` with
   `name` holding several names separated by spaces or commas (a list of

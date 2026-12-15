@@ -14,10 +14,11 @@ pub use crate::atomic::PRIVATE_FILE_MODE;
 /// the entries' vectors, from when the model ranked transcripts too.
 const OLDER_EXTENSIONS: &[&str] = &["vec"];
 /// What `codeglance recall` kept in a session's folder until it moved to
-/// `envai recall`: each session's words, and the compaction summary on its
-/// way between two hooks. Named whole, not by extension: `txt` is no one's
-/// alone.
-const OLDER_FILES: &[&str] = &["terms.cgs", "terms.tmp", "summary.txt"];
+/// `envai recall` (each session's words, and the compaction summary on its
+/// way between two hooks), and the count of the hints after a grep for a
+/// definition, removed in #6. Named whole, not by extension: `txt` is no
+/// one's alone.
+const OLDER_FILES: &[&str] = &["terms.cgs", "terms.tmp", "summary.txt", "grep-hints"];
 
 /// `<sessions>/<session>`, the name made plain.
 pub fn of(sessions: &Path, session: &str) -> PathBuf {
@@ -159,11 +160,17 @@ mod tests {
     }
 
     #[test]
-    fn tidy_removes_the_files_recall_kept_and_nothing_else() {
+    fn tidy_removes_the_files_older_versions_kept_and_nothing_else() {
         let home = tempfile::tempdir().unwrap();
         let session = home.path().join("s1");
         fs::create_dir_all(&session).unwrap();
-        let old = ["terms.cgs", "terms.tmp", "summary.txt", "entries.vec"];
+        let old = [
+            "terms.cgs",
+            "terms.tmp",
+            "summary.txt",
+            "grep-hints",
+            "entries.vec",
+        ];
         let kept = ["board.jsonl", "notes.txt", "records", "terms.cgs.bak"];
         for name in old.iter().chain(&kept) {
             fs::write(session.join(name), "x").unwrap();

@@ -112,8 +112,6 @@ outline first, not never whole:
   was shown, the same read runs. A file the session already edited, or holds
   a claim on, reads whole without a refusal; so does one it was refused and
   then read a range of: the outline did not do, and it is not refused again.
-- After a grep for where a name is defined, the hook may add a line naming
-  the definition. Use it: `read_symbol`, or `codeglance read <name>`.
 
 Reading the file through another door (a range of the full length, a pipe
 added only to pass) spends the context the refusal was protecting. Do not ask
