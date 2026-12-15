@@ -4,12 +4,11 @@
 
 use super::args::{Cli, Command};
 use super::here::Here;
-use super::model::embedder;
+use super::model::{embedder, required};
 use anyhow::{Context, Result};
 use codeglance::board::{self, Board, Seat};
 use codeglance::cache::{FileCache, PRUNE_AGE};
 use codeglance::cache_dir::{caches_dir, prune_abandoned};
-use codeglance::embed::SETUP;
 use codeglance::fit::fit;
 use codeglance::lexical::DiskTerms;
 use codeglance::regions::DiskRegions;
@@ -60,8 +59,8 @@ pub fn run(cli: Cli) -> Result<()> {
     let here = Here::new(&cwd, root.dir());
     let target = |given: Option<String>| given.map(|given| here.target(&given));
     let (model, tokenizer) = (cli.model, cli.tokenizer);
-    let embedder = || embedder(&model, &tokenizer);
-    let search = || embedder().map(|embedder| Search::standard(&root, embedder));
+    let required = || required(&model, &tokenizer);
+    let search = || required().map(|embedder| Search::standard(&root, embedder));
     let answer = match cli.command {
         Command::Serve => {
             let cache = root.cache();
@@ -76,7 +75,7 @@ pub fn run(cli: Cli) -> Result<()> {
             let review = root
                 .repository()
                 .map(|repository| Review::standard(repository.to_path_buf()));
-            let embedder = embedder();
+            let embedder = embedder(&model, &tokenizer);
             let search = embedder
                 .clone()
                 .map(|embedder| Search::standard(&root, embedder));
@@ -126,15 +125,11 @@ pub fn run(cli: Cli) -> Result<()> {
             let review = Review::standard(repository.to_path_buf());
             return exit_with(review.uses_of(&names.join(" "), depth)?);
         }
-        Command::Index { target: given } => {
-            index_on_stderr(&search().context(SETUP)?, target(given).as_deref())?
-        }
+        Command::Index { target: given } => index_on_stderr(&search()?, target(given).as_deref())?,
         Command::Search {
             query,
             target: given,
-        } => search()
-            .context(SETUP)?
-            .search(&query, target(given).as_deref())?,
+        } => search()?.search(&query, target(given).as_deref())?,
         Command::Review {
             diff,
             pr,
@@ -163,7 +158,7 @@ pub fn run(cli: Cli) -> Result<()> {
                 None => Changes::Files(paths.iter().map(|path| here.path(path)).collect()),
             };
             let repository = root.repository().context(ONE_REPOSITORY)?;
-            let embedder = embedder().context(SETUP)?;
+            let embedder = required()?;
             Similar::standard(repository.to_path_buf(), embedder).similar(&changes)?
         }
     };

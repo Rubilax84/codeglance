@@ -31,16 +31,19 @@ fn a_model_with_a_broken_description_is_not_used_and_says_why() {
     std::fs::create_dir(&package).unwrap();
     std::fs::write(models.path().join("tokenizer.json"), "{}").unwrap();
     std::fs::write(models.path().join("m.json"), "{\"id\": \"m\"}").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
-        .args(["search", "anything"])
-        .env(MODEL_ENV, &package)
-        .current_dir(repo.root())
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success());
-    assert!(stderr.contains("is not a model description"), "{stderr}");
-    assert!(stderr.contains("codeglance model"), "{stderr}");
+    for args in [&["search", "anything"][..], &["index"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(args)
+            .env(MODEL_ENV, &package)
+            .current_dir(repo.root())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(stderr.contains("is not a model description"), "{stderr}");
+        // The model is there: telling them to download one would mislead.
+        assert!(!stderr.contains("codeglance model"), "{stderr}");
+    }
 }
 
 fn stdout(out: &std::process::Output) -> String {

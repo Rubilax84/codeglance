@@ -2,21 +2,32 @@
 //! commands that search by meaning.
 
 use anyhow::{Context, Result};
-use codeglance::embed::{self, Embedder, ModelLocation};
+use codeglance::embed::{self, Embedder, ModelLocation, SETUP};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The embedding model, when it is set up and this platform runs it; a
 /// model whose description is broken is left out, and said so on stderr.
+/// For `serve`, which runs without semantic search when there is no model.
 pub fn embedder(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Option<Arc<dyn Embedder>> {
-    let location = ModelLocation::find(model.clone(), tokenizer.clone())?;
-    match embed::open(location) {
-        Ok(embedder) => embedder.map(Arc::from),
-        Err(error) => {
-            eprintln!("codeglance: {error:#}");
-            None
-        }
-    }
+    open(model, tokenizer).unwrap_or_else(|error| {
+        eprintln!("codeglance: {error:#}");
+        None
+    })
+}
+
+/// The embedding model for a command that cannot run without it: a missing
+/// model is answered with how to set one up, a broken one with what is wrong
+/// with it (the setup hint would only mislead there).
+pub fn required(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Result<Arc<dyn Embedder>> {
+    open(model, tokenizer)?.context(SETUP)
+}
+
+fn open(model: &Option<PathBuf>, tokenizer: &Option<PathBuf>) -> Result<Option<Arc<dyn Embedder>>> {
+    let Some(location) = ModelLocation::find(model.clone(), tokenizer.clone()) else {
+        return Ok(None);
+    };
+    Ok(embed::open(location)?.map(Arc::from))
 }
 
 /// The model in the default folder, downloaded when it is not there yet.
