@@ -1,7 +1,7 @@
 //! The counts as text: one line a session, then all of them together, and
 //! how much each kind of call answered with.
 
-use super::{Cost, Counts, Session};
+use super::{Arms, Cost, Counts, Session};
 
 const PERCENT: usize = 100;
 const KB: u64 = 1024;
@@ -19,8 +19,10 @@ pub fn report(sessions: &[Session]) -> String {
         counted(subagents, "subagent")
     )];
     let mut all = Counts::default();
+    let mut arms = Arms::default();
     for session in sessions {
         all.merge(&session.counts);
+        arms.merge(&session.arms);
         let name = crate::sessions::short_name(&session.name);
         let date = match session.date.as_str() {
             "" => "no calls  ",
@@ -102,6 +104,9 @@ pub fn report(sessions: &[Session]) -> String {
                 ));
             }
         }
+    }
+    if !arms.is_empty() {
+        lines.extend(arms.lines(size));
     }
     lines.push(match all.lookups() {
         0 => "no lookups to compare".to_owned(),
@@ -246,6 +251,7 @@ mod tests {
             date: "2026-12-01".to_owned(),
             counted_from: None,
             subagents: 0,
+            arms: Arms::default(),
             counts: Counts {
                 grep: 1,
                 ..Counts::default()
@@ -272,6 +278,7 @@ mod tests {
             date: "2026-12-01".to_owned(),
             counted_from: None,
             subagents: 0,
+            arms: Arms::default(),
             counts: Counts {
                 breakdown,
                 ..Counts::default()

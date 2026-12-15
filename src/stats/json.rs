@@ -1,7 +1,7 @@
 //! The counts as one JSON object, for a program to read: every session
 //! together, under field names that stay as they are.
 
-use super::{Counts, Session};
+use super::{Arms, Counts, Session};
 use serde_json::json;
 
 /// `codeglance_by_tool` is by MCP tool or `cli <subcommand>`;
@@ -20,10 +20,15 @@ use serde_json::json;
 /// (`expired`, `compacted`, `changed`) with the response numbers of the
 /// changed ones; each session's `counted_from` is the `MM-DD` its counting
 /// began on when `--days` left its earlier entries out, else `null`.
+/// `orientation_arms` holds, by arm of the orientation experiment, the
+/// subagents drawn into it and their lookups, codeglance calls, read
+/// bytes, whole-file reads and turns; `{}` when none was drawn.
 pub fn report(sessions: &[Session]) -> String {
     let mut all = Counts::default();
+    let mut arms = Arms::default();
     for session in sessions {
         all.merge(&session.counts);
+        arms.merge(&session.arms);
     }
     json!({
         "sessions": sessions.len(),
@@ -43,6 +48,7 @@ pub fn report(sessions: &[Session]) -> String {
             "subagent": all.breakdown.subagent,
         },
         "before_first_edit": all.episodes.summaries(),
+        "orientation_arms": arms.json(),
         "cache": {
             "responses": all.cost.responses,
             "input_tokens": all.cost.input,

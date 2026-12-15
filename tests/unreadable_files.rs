@@ -86,6 +86,13 @@ fn find_and_read_answer_from_the_rest_and_name_the_unreadable_file() {
         assert!(read.ends_with(UNREAD_LINE), "{swap:?}: {read}");
         let none = tools.read_symbol("bad", None).unwrap();
         assert_eq!(none, format!("no definition of `bad`\n{UNREAD_LINE}"));
+        let several = tools.read_symbol("bad nothing", None).unwrap();
+        assert_eq!(
+            several,
+            format!(
+                "no definition of `bad`\n{UNREAD_LINE}\n\nno definition of `nothing`\n{UNREAD_LINE}"
+            )
+        );
     }
 }
 

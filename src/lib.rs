@@ -7,7 +7,8 @@
 //! `grammar` loads, installs and checks the grammars that are not compiled
 //! in (C#); `scope` and `nx` turn a target into files; `render` writes text;
 //! `body` cuts a definition's source out of its file;
-//! `tools` joins them for the CLI and the MCP `server`, which
+//! `tools` joins them for the CLI and the MCP `server` (`several`
+//! answers several names in one call), which
 //! answers about the repositories under its own through `roots`. Semantic search:
 //! `chunk` cuts files along their outlines, `embed` turns chunks into
 //! vectors, `vectors` keeps them by blob id (through `store`, like the
@@ -64,6 +65,7 @@ pub mod scope;
 pub mod search;
 pub mod server;
 pub mod sessions;
+pub mod several;
 pub mod shell;
 pub mod shown;
 pub mod shown_path;

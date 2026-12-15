@@ -45,6 +45,22 @@ fn read_prints_a_definition_and_fails_on_no_name() {
         "src/cart.ts:2-2  method  add  (in Cart)\n2\t  add() {}\n"
     );
     assert!(!read(&[" "]).status.success());
+    assert!(!read(&[]).status.success(), "a name is required");
+    let both = read(&["Cart", "Cart.add"]);
+    assert_eq!(
+        stdout(&both),
+        "src/cart.ts:1-3  class  Cart\n1\texport class Cart {\n2\t  add() {}\n3\t}\n\n\
+         src/cart.ts:2-2  method  add  (in Cart)\n2\t  add() {}\n"
+    );
+    let found = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["find", "Cart", "nothing"])
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    assert_eq!(
+        stdout(&found),
+        "src/cart.ts:1  class  Cart\n\nno definition of `nothing`\n"
+    );
 }
 
 #[test]

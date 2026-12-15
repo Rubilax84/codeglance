@@ -55,9 +55,10 @@ pub fn print(
             (found, Window::Whole)
         }
     };
+    let kept = sessions::sessions_dir();
     let report = match json {
-        true => codeglance::stats::report_json(&paths, window),
-        false => codeglance::stats::report(&paths, window),
+        true => codeglance::stats::report_json(&paths, window, kept.as_deref()),
+        false => codeglance::stats::report(&paths, window, kept.as_deref()),
     };
     println!("{report}");
     Ok(())

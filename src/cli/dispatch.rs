@@ -106,13 +106,13 @@ pub fn run(cli: Cli) -> Result<()> {
         }
         Command::File { path } => Tools::standard(&root).map_file(&here.path(&path))?,
         Command::Find {
-            name,
+            names,
             target: given,
-        } => Tools::standard(&root).find_symbol(&name, target(given).as_deref())?,
+        } => Tools::standard(&root).find_symbol(&names.join(" "), target(given).as_deref())?,
         Command::Read {
-            name,
+            names,
             target: given,
-        } => Tools::standard(&root).read_symbol(&name, target(given).as_deref())?,
+        } => Tools::standard(&root).read_symbol(&names.join(" "), target(given).as_deref())?,
         Command::Index { target: given } => {
             index_on_stderr(&search().context(SETUP)?, target(given).as_deref())?
         }

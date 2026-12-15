@@ -373,14 +373,3 @@ fn claims_under_two_seats_and_in_two_repositories_are_released_where_each_was_ma
         "a board it cannot write does not stop the others"
     );
 }
-
-#[test]
-fn the_setting_turns_the_claims_off_only_with_an_off_word() {
-    for off in ["off", "0", "FALSE", " no "] {
-        assert!(!switched_on(Some(OsStr::new(off))), "{off}");
-    }
-    for on in ["on", "1", "yes", ""] {
-        assert!(switched_on(Some(OsStr::new(on))), "{on}");
-    }
-    assert!(switched_on(None));
-}

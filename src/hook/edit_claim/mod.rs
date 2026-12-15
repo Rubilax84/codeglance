@@ -41,8 +41,6 @@ use std::path::{Component, Path, PathBuf};
 
 /// The setting that turns the claims off.
 pub const SETTING_ENV: &str = "CODEGLANCE_CLAIM_ON_EDIT";
-/// The values of the setting that mean off, in any letter case.
-const OFF: &[&str] = &["0", "off", "false", "no"];
 const SESSION_ID: &str = "session_id";
 const GIT_DIR: &str = ".git";
 /// What ends a folder's name on the board.
@@ -51,13 +49,6 @@ const FOLDER_MARK: char = '/';
 const CLAIM_MICROS: u64 = CLAIM_MINUTES * MICROS_PER_MINUTE;
 /// A claim with less than this left is renewed by the next edit.
 const RENEW_WHEN_LEFT: u64 = CLAIM_MICROS / 2;
-
-/// Whether the setting, as it is set, leaves the claims on.
-pub fn switched_on(setting: Option<&OsStr>) -> bool {
-    setting
-        .and_then(OsStr::to_str)
-        .is_none_or(|value| !OFF.iter().any(|off| value.trim().eq_ignore_ascii_case(off)))
-}
 
 pub struct EditClaim {
     /// The folder sessions keep their own files in.

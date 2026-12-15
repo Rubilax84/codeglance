@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- **An orientation experiment at a subagent's start** (#6). Each subagent
+  is drawn into an arm by a hash of its id: 70 in a hundred
+  (`orientation`) start with five lines on how to look code up (several
+  names in one `read_symbol` or `codeglance read`, `map_file` before a
+  long file, grep for text and uses, the CLI with `--repo` for another
+  repository) above the repository's shape they were given before; 30
+  (`none`) start with nothing. The line naming each tool and the board is
+  gone from the orientation. The arm is kept in the subagent's session
+  folder (`orientation-arm`), and `stats` (and `stats --json`, under
+  `orientation_arms`) compares the arms: subagents, codeglance's share of
+  their lookups, the bytes their reads answered with, files read whole
+  and turns, in all and a subagent. `CODEGLANCE_ORIENTATION=off` says and
+  keeps nothing. The `SubagentStart` hook entry is unchanged.
+- **The line after a grep for a definition is gone** (#6). Added in 0.8.1,
+  it was given 31 times in a week and the next lookup of that name went
+  through codeglance none of them (grep 8 times, the file read with `sed`
+  or `cat` 9 times). The `PostToolUse` entry still brings the board's news
+  and the outlines a session saw; the hook entries need no change. The
+  `grep-hints` count older versions kept in a session's folder is removed
+  when the folders are tidied.
+- **Several names in one lookup** (#6). `codeglance read A B C` and
+  `codeglance find A B`, and over MCP `read_symbol` and `find_symbol` with
+  `name` holding several names separated by spaces or commas (a list of
+  strings is taken too), answer every name in one reply, each as it would
+  alone: the same 3 definitions of 120 lines a name, at most 8 names and
+  600 lines together, the names left out named at the end. A name with no
+  definition, or whose lookup failed, takes one line and the others still
+  answer. One name answers exactly as before, so existing calls and
+  permission rules are unchanged; the schema stays one string (`name`),
+  and the descriptions say `Several names in one call`. In a week of
+  transcripts half the definition greps of three subagents asked for 2-7
+  names in one pattern, where the CLI took one name a call. A name with a
+  space in it (`find Cart totals`) is now two names.
 - **The hook claims a file before a session first edits it** (#7). On
   `PreToolUse` of `Edit`, `MultiEdit`, `Write` or `NotebookEdit` in Claude
   Code the file is claimed on the board under the session's own server,

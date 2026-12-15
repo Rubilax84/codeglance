@@ -36,6 +36,23 @@ text of each answer once, pictures left out, under the kind of the call it
 answers. A shell command counts whole under grep when a lookup starts one
 of its parts, so `grep -rn X src && cat a.ts` adds the `cat` to grep too.
 
+When subagents were drawn into the arms of the orientation experiment
+([at their start](sessions.md#orientation-for-a-subagent)), a block
+compares the arms, each subagent counted in the arm kept in its folder
+and those with none kept left out:
+
+```
+Orientation experiment, subagents by arm:
+  orientation  subagents 14  codeglance 41% of 220 lookups  read 812.0 KB (58.0 KB a subagent), 9 whole  turns 530 (37 a subagent)
+  none  subagents 6  codeglance 12% of 140 lookups  read 655.3 KB (109.2 KB a subagent), 11 whole  turns 290 (48 a subagent)
+```
+
+`read` is what Read and the shell reads above answered with, whole and by
+range together; the arms are 70 and 30 in a hundred, so compare the
+figures a subagent. `--json` has them under `orientation_arms`, by arm:
+`subagents`, `lookups`, `codeglance_calls`, `read_bytes`,
+`whole_file_reads` and `turns`.
+
 `--sessions N` sets how many (10 by default). Only counts are printed: no
 command, path or text from a transcript. A gigabyte of transcripts
 takes about a second.
@@ -226,9 +243,11 @@ so every path goes through one guard:
   those then read by a range, whose whole reads run), `edit-claims` (the
   claims the hook made for the session and its subagents on edit: until,
   server pid, seat, repository and file, one a line, removed at `SessionEnd`),
-  `edit-claim-title` (the session's title, looked up once), `retried-<guard>` (how many
-  refused calls were made again, a number) and `grep-hints` (how many
-  greps for a definition were told where it is, a number).
+  `edit-claim-title` (the session's title, looked up once) and `retried-<guard>` (how many
+  refused calls were made again, a number). A subagent's folder,
+  `<session>-agent-<agent id>`, holds `orientation-arm`: the arm of the
+  orientation experiment it was drawn into, `orientation` or `none`. A `grep-hints` file an older
+  version left is removed when the folders are tidied.
 - The orientation a subagent is given is kept in
   `~/.cache/codeglance/orientation/<the sha256 of the repository's path>`,
   0600 in a 0700 folder: the stamp it was made for and the words (directory
@@ -258,7 +277,8 @@ so every path goes through one guard:
 
 - An answer is at most 400 lines, then `… N more (narrow the path)`;
   `find_symbol` lists at most 50 definitions, `read_symbol` shows 3 of 120
-  lines each, `review` 100 definitions and 5 files of uses for each.
+  lines each; asked several names at once, both take at most 8 and stop
+  past 600 lines together, at a name's end, naming the rest; `review` 100 definitions and 5 files of uses for each.
 - Every answer, over MCP and on the command line, has each line cut at
   400 characters (`… N more`) and the whole cut at 64 KiB on a line's end
   (`… N more lines past 65536 bytes`), so a minified file or a generated

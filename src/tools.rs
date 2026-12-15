@@ -15,6 +15,7 @@ use crate::render::{self, MAX_LINES};
 use crate::repo::git::CALL_LIMIT;
 use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
+use crate::several::{self, Answer};
 use crate::shown::echoed;
 use crate::unsearched::Unsearched;
 use anyhow::{Result, bail};
@@ -102,37 +103,45 @@ impl Tools {
         }
     }
 
-    pub fn find_symbol(&self, name: &str, target: Option<&str>) -> Result<String> {
-        let name = asked(name)?;
+    /// Where each name in `names` is defined; several at once as
+    /// `several` joins them.
+    pub fn find_symbol(&self, names: &str, target: Option<&str>) -> Result<String> {
         let repo = self.scan()?;
-        let (found, unsearched) = self.definitions(&repo, name, target)?;
-        let (kept, total) = find::rank(name, found);
-        let answer = render::definitions(name, &kept, total);
-        Ok(match total {
-            0 => unsearched.after_nothing_found(answer),
-            _ => unsearched.after(answer),
+        let code = self.code_files(&repo, target)?;
+        several::answer(names, |name| {
+            let (found, unsearched) = self.definitions(&repo, name, &code)?;
+            let (kept, total) = find::rank(name, found);
+            let answer = render::definitions(name, &kept, total);
+            Ok(Answer::found(match total {
+                0 => unsearched.after_nothing_found(answer),
+                _ => unsearched.after(answer),
+            }))
         })
     }
 
     /// The source of the definitions named exactly `name`, or `Class.method`;
     /// with none of that name, the ones that start with it, as find_symbol
-    /// lists them.
-    pub fn read_symbol(&self, name: &str, target: Option<&str>) -> Result<String> {
-        self.read_symbol_in(&self.scan()?, name, target)
+    /// lists them. Several names at once as `several` joins them.
+    pub fn read_symbol(&self, names: &str, target: Option<&str>) -> Result<String> {
+        let repo = self.scan()?;
+        let code = self.code_files(&repo, target)?;
+        several::answer(names, |name| self.read_one(&repo, name, &code))
     }
 
-    /// `read_symbol` in `repo`, scanned already.
-    pub fn read_symbol_in(&self, repo: &Repo, name: &str, target: Option<&str>) -> Result<String> {
-        let asked = asked(name)?;
+    /// `read_symbol` of one name in `repo`, scanned already, among `code`.
+    fn read_one(&self, repo: &Repo, asked: &str, code: &[String]) -> Result<Answer> {
         let wanted = Wanted::parse(asked);
-        let (found, unsearched) = self.definitions(repo, wanted.name, target)?;
+        let (found, unsearched) = self.definitions(repo, wanted.name, code)?;
         let (exact, others): (Vec<_>, Vec<_>) = found
             .into_iter()
             .partition(|definition| wanted.is(definition));
         if exact.is_empty() {
             let (kept, total) = find::rank(wanted.name, others);
             let answer = render::no_exact(asked, wanted.name, &kept, total);
-            return Ok(unsearched.after_nothing_found(answer));
+            return Ok(Answer {
+                text: unsearched.after_nothing_found(answer),
+                missing: Some(unsearched.after_nothing_found(render::no_exact_line(asked, total))),
+            });
         }
         let (mut exact, total) = find::rank(wanted.name, exact);
         let hidden = exact.split_off(READ_MAX.min(exact.len()));
@@ -142,34 +151,30 @@ impl Tools {
             bodies.push(Body::cut(definition, &source));
         }
         let left = total - bodies.len();
-        Ok(unsearched.after(render::bodies(&bodies, &hidden, left)))
+        Ok(Answer::found(
+            unsearched.after(render::bodies(&bodies, &hidden, left)),
+        ))
+    }
+
+    /// The code files of `target`, the files a definition is looked for
+    /// in, resolved once for every name of a call.
+    fn code_files(&self, repo: &Repo, target: Option<&str>) -> Result<Vec<String>> {
+        Ok(scope::paths(repo, target)?
+            .into_iter()
+            .filter(|path| self.outlines.defines(path))
+            .collect())
     }
 
     /// Every definition whose name starts with `name`, from the outlines of
-    /// the code files of `target`, and the files among them not read.
+    /// the `code` files, through the same cache, and those of them too
+    /// large to outline or unreadable; a document is not opened.
     fn definitions(
         &self,
         repo: &Repo,
         name: &str,
-        target: Option<&str>,
+        code: &[String],
     ) -> Result<(Vec<Definition>, Unsearched)> {
-        self.definitions_among(repo, name, scope::paths(repo, target)?)
-    }
-
-    /// Every definition whose name starts with `name`, from the outlines of
-    /// the code files among `paths`, through the same cache, and those of
-    /// them too large to outline or unreadable; a document is not opened.
-    fn definitions_among(
-        &self,
-        repo: &Repo,
-        name: &str,
-        paths: Vec<String>,
-    ) -> Result<(Vec<Definition>, Unsearched)> {
-        let code: Vec<String> = paths
-            .into_iter()
-            .filter(|path| self.outlines.defines(path))
-            .collect();
-        let found = self.outlines.each(repo, &code, |path, outline| {
+        let found = self.outlines.each(repo, code, |path, outline| {
             (
                 find::matches(name, path, &outline.symbols),
                 outline.parsed_as,
@@ -192,14 +197,6 @@ impl Tools {
     /// together.
     pub fn scan(&self) -> Result<Repo> {
         self.source.scan()
-    }
-}
-
-/// The name asked for, without the spaces around it.
-fn asked(name: &str) -> Result<&str> {
-    match name.trim() {
-        "" => bail!("give a name to look for"),
-        name => Ok(name),
     }
 }
 

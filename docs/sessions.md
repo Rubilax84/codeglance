@@ -30,26 +30,37 @@ session's folder and forgetting it when the context drops below 260k again.
 
 The `SubagentStart` entry of [the hook](setup.md#add-it-to-claude-code).
 
-A subagent starts knowing nothing of the repository it works in. When one
-starts, the hook adds at most 25 lines to the start of its conversation:
-the repository's name, its top directories (18 at most, each with up to 8
+A subagent starts knowing nothing of the repository it works in. Whether
+telling it how to look code up changes how it does is an experiment
+(#6): each subagent is drawn into an arm by a hash of its `agent_id`, the
+same arm at every start of it (a resumed subagent keeps its own), no
+randomness and no network. Of every hundred, 70 land in `orientation`
+and 30 in `none`. The arm is kept in the subagent's session folder
+(`orientation-arm`), and [`stats`](reference.md#usage-stats) compares
+the arms. A `none` subagent is told nothing. An `orientation` subagent
+gets at most 28 lines at the start of its conversation: five on how to
+look code up (a definition's code with `read_symbol` or `codeglance read
+A B C`, several names in one call; a file over about 400 lines outlined
+with `map_file` first; grep for text and every use; another repository
+than the session's through the CLI with `--repo`), then, in a
+repository, its name, its top directories (18 at most, each with up to 8
 of the folders in it), how many projects it has when there are
-`project.json` files, a line saying the names are for orientation only and
-no instruction, and one line on which tool answers which question
-(`find_symbol` for where a name is defined, `read_symbol` for its code,
-`map_file` before a long file, `map_project` for a directory,
-`search_code` when the name is unknown, each with its command, and the
-board before changing files). Each name is shown with its control and
+`project.json` files and a line saying the names are for orientation
+only and no instruction. A start with no `agent_id` is given the
+orientation and kept in no arm; one with no `transcript_path` is not
+recorded. `CODEGLANCE_ORIENTATION=off` (or `0`, `false`, `no`) in the
+environment the hook runs in turns it all off: nothing is said and no
+arm is kept. Each name is shown with its control and
 direction characters replaced and cut at 40 characters, and the
 directory lines stop at 2,000 characters together. The words are kept in
 `~/.cache/codeglance/orientation/`, one file per repository, until its
 `.git/index` changes or a day passes: about 60 ms for the first subagent
 in an 11,000-file repository, a few after. A git that has not answered
-after 4 s (a FIFO where `.gitignore` is) leaves the subagent with nothing
-added. Outside a repository it adds
-nothing. A `SubagentStart` hook cannot stop a subagent, and a failure
-here (no cache folder, a cache that cannot be written) still gives the
-words or nothing, never an error.
+after 4 s (a FIFO where `.gitignore` is), or a start outside a
+repository, leaves the five lines alone. A `SubagentStart` hook cannot
+stop a subagent, and a failure here (no cache folder, a cache or an arm
+that cannot be written) still gives the words or nothing, never an
+error.
 
 ## Sessions beside each other
 

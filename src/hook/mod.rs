@@ -1,9 +1,6 @@
 //! Claude Code hooks, one command for all of them: `codeglance hook` reads
 //! the event on stdin and answers by its name. `read_guard` sends an agent
-//! to the outline instead of reading a long file whole; `grep_hint` tells
-//! a session that grepped for where a name is defined where it is, and
-//! the tool that prints it. `roster`
-//! tells a session that starts which other sessions of the project work now or worked last, and
+//! to the outline instead of reading a long file whole. `roster` tells a session that starts which other sessions of the project work now or worked last, and
 //! `same_file` tells one that edited a file that another working now
 //! changed it a moment ago. `diff_guard` answers a `git diff`, `git show`
 //! or `gh pr diff` that would print a large diff whole with the files it
@@ -13,8 +10,9 @@
 //! its context crosses a threshold. `board_news` brings the board to a session
 //! without its asking, `board_caller` tells the server which subagent
 //! makes a board call, and `board_session` which session it serves.
-//! `orientation` tells a subagent that starts the shape of the repository
-//! and which tool answers which question. `edit_claim` claims a file on
+//! `subagent_start` draws a subagent that starts into the orientation
+//! experiment's arms: `orientation` tells it how to look code up and the
+//! shape of the repository, or nothing is said. `edit_claim` claims a file on
 //! the board before a session first edits it, and releases its claims at
 //! `SessionEnd`.
 
@@ -32,13 +30,14 @@ mod edit_claim;
 mod edit_lines;
 mod edits;
 mod glob;
-mod grep_hint;
 mod hatch;
 mod orientation;
 mod own_claims;
 mod read_guard;
 mod roster;
 mod same_file;
+mod setting;
+mod subagent_start;
 mod verdict;
 
 pub use board_caller::BoardCaller;
@@ -48,7 +47,6 @@ pub use commit_guard::CommitGuard;
 pub use context_size::ContextSize;
 pub use diff_guard::DiffGuard;
 pub use edit_claim::EditClaim;
-pub use grep_hint::{GrepHint, HINTS_PER_CONTEXT, MOST_FILES, MOST_PLACES};
 pub use hatch::IGNORED_AFTER;
 pub use orientation::{MAX_LINES as ORIENTATION_MAX_LINES, Orientation};
 pub use read_guard::{
@@ -57,6 +55,7 @@ pub use read_guard::{
 };
 pub use roster::Roster;
 pub use same_file::SameFile;
+pub use subagent_start::SubagentStart;
 pub use verdict::Verdict;
 
 use crate::board::{self, Board};
@@ -124,11 +123,12 @@ pub fn answer(event: &Value) -> Option<Value> {
             joined(SESSION_START, [roster, board])
         }
         SUBAGENT_START => {
+            if !setting::switched_on(std::env::var_os(subagent_start::SETTING_ENV).as_deref()) {
+                return None;
+            }
             let orientation = Orientation::new(home()?.join(ORIENTATION_DIR));
-            joined(
-                SUBAGENT_START,
-                [orientation.context(event, SystemTime::now())],
-            )
+            let start = SubagentStart::new(orientation, sessions_dir());
+            joined(SUBAGENT_START, [start.context(event, SystemTime::now())])
         }
         name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
             if name == USER_PROMPT_SUBMIT {
@@ -139,14 +139,11 @@ pub fn answer(event: &Value) -> Option<Value> {
             let context_size = (name == USER_PROMPT_SUBMIT)
                 .then(|| ContextSize::new(sessions.clone()).notice(event))
                 .flatten();
-            let hint = (name == POST_TOOL_USE)
-                .then(|| {
-                    read_guard::record_outlines(&sessions, event);
-                    GrepHint::new(sessions.clone()).notice(event)
-                })
-                .flatten();
+            if name == POST_TOOL_USE {
+                read_guard::record_outlines(&sessions, event);
+            }
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
-            joined(name, [board, context_size, same_file, hint])
+            joined(name, [board, context_size, same_file])
         }
         _ => None,
     }
@@ -202,7 +199,7 @@ fn board_news(sessions: &std::path::Path) -> Option<BoardNews> {
 /// The claims of the files a session edits, unless the setting turns
 /// them off; without a home none.
 fn edit_claim() -> Option<EditClaim> {
-    if !edit_claim::switched_on(std::env::var_os(edit_claim::SETTING_ENV).as_deref()) {
+    if !setting::switched_on(std::env::var_os(edit_claim::SETTING_ENV).as_deref()) {
         return None;
     }
     let (sessions, boards) = board_places(&sessions_dir().unwrap_or_default())?;

@@ -1012,3 +1012,26 @@ fn a_commit_into_a_symbol_another_agent_claimed_is_refused_once_and_another_runs
     repo.git(&["add", "a.ts"]);
     assert_eq!(hook_at_home(&commit, home.path()), "", "another function");
 }
+
+#[test]
+fn an_outline_shown_by_map_file_after_the_call_lets_the_whole_read_run() {
+    let repo = TempRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
+    let file = repo.root().join("src/long.ts");
+    let at = |name: &str, tool: &str, input: Value| {
+        json!({"hook_event_name": name, "tool_name": tool, "tool_input": input,
+               "cwd": repo.root(), "transcript_path": "/t/abc.jsonl",
+               "tool_response": {"content": [{"type": "text", "text": "outline"}]}})
+    };
+    let whole = at("PreToolUse", "Read", json!({"file_path": file}));
+    let elsewhere = tempfile::tempdir().unwrap();
+    assert!(refused(&hook_at_home(&whole, elsewhere.path())).is_some());
+    let shown = at(
+        "PostToolUse",
+        "mcp__codeglance__map_file",
+        json!({"path": "src/long.ts"}),
+    );
+    hook_at_home(&shown, home.path());
+    assert_eq!(refused(&hook_at_home(&whole, home.path())), None);
+}

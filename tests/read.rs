@@ -211,3 +211,43 @@ fn a_rust_method_is_read_as_its_type_s_whether_its_impl_is_a_trait_s_or_not() {
         "{fmt}"
     );
 }
+
+#[test]
+fn several_names_are_read_in_one_call_and_a_missing_one_takes_a_line() {
+    let repo = TempRepo::new();
+    repo.write(
+        "a.ts",
+        "export function saveOrder() {}\nexport class Cart {\n  add() {}\n}\n",
+    )
+    .commit();
+    let (tools, _) = repo.tools();
+    assert_eq!(
+        tools
+            .read_symbol("Cart.add saveOrder, save nothing", None)
+            .unwrap(),
+        "a.ts:3-3  method  add  (in Cart)\n3\t  add() {}\n\n\
+         a.ts:1-1  function  saveOrder\n1\texport function saveOrder() {}\n\n\
+         no definition named exactly `save`; 1 start with it: find_symbol\n\n\
+         no definition of `nothing`"
+    );
+    assert!(
+        tools.read_symbol("a b", Some("../")).is_err(),
+        "one scope for all"
+    );
+}
+
+#[test]
+fn several_names_are_found_in_one_call() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function save() {}\nexport class Cart {}\n")
+        .commit();
+    let (tools, _) = repo.tools();
+    assert_eq!(
+        tools.find_symbol("save Cart gone", None).unwrap(),
+        "a.ts:1  function  save\n\na.ts:2  class  Cart\n\nno definition of `gone`"
+    );
+    assert_eq!(
+        tools.find_symbol("gone", None).unwrap(),
+        "no definition of `gone`"
+    );
+}

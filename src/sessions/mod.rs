@@ -2,8 +2,10 @@
 //! folder each session keeps its own files in (`session_dir`, read by the
 //! board, the read guard and the other hooks), a project's transcripts
 //! (`project`), which `stats` and the neighbours read, and which profile's
-//! transcripts `stats` reads (`profile`, asking `envai`).
+//! transcripts `stats` reads (`profile`, asking `envai`), and the arm of
+//! the orientation experiment each subagent was drawn into (`arm`).
 
+pub mod arm;
 pub mod envai;
 pub mod profile;
 pub mod project;
@@ -34,6 +36,12 @@ const SHORT_NAME_CHARS: usize = 8;
 /// The start of a session's name, as lists show it.
 pub fn short_name(name: &str) -> String {
     name.chars().take(SHORT_NAME_CHARS).collect()
+}
+
+/// The name of the folder of `session`'s subagent `agent`: a subagent
+/// keeps files of its own beside its session's.
+pub fn subagent_name(session: &str, agent: &str) -> String {
+    format!("{session}-agent-{agent}")
 }
 
 pub fn session_name(path: &Path) -> String {
