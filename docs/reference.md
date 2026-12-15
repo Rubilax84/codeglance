@@ -221,7 +221,9 @@ so every path goes through one guard:
   removed at a compaction or `/clear`; each guard keeps the call it
   refused last as `<guard>-refused` (`read-refused`, `diff-refused`).
   Beside them, per session and per subagent: `edited-files` (how far the transcript was read, then the
-  paths of the last 256 files it edited), `retried-<guard>` (how many
+  paths of the last 256 files it edited), `bet-refused` and `bet-lost`
+  (the paths of the last 256 files the read guard refused whole, and of
+  those then read by a range, whose whole reads run), `retried-<guard>` (how many
   refused calls were made again, a number) and `grep-hints` (how many
   greps for a definition were told where it is, a number).
 - The orientation a subagent is given is kept in

@@ -96,12 +96,14 @@ Where the hook is installed it stands in front of file reads. The rule is
 outline first, not never whole:
 
 - A read of most of a long source file (over 400 lines; the whole file or
-  80% of its lines) is refused once, with the outline or the call that
-  prints it. Take the outline (`map_file`, or `codeglance file <path>`), then
+  80% of its lines), by Read or by a Bash command that prints it whole
+  (`cat`, `less`, `more`, `bat`, `sed -n p`, `sed ''`), is refused once, with
+  the outline or the call that prints it. Take the outline (`map_file`, or `codeglance file <path>`), then
   read the ranges the task needs.
 - The whole file is truly needed (it is being rewritten): once its outline
   was shown, the same read runs. A file the session already edited, or holds
-  a claim on, reads whole without a refusal.
+  a claim on, reads whole without a refusal; so does one it was refused and
+  then read a range of: the outline did not do, and it is not refused again.
 - After a grep for where a name is defined, the hook may add a line naming
   the definition. Use it: `read_symbol`, or `codeglance read <name>`.
 

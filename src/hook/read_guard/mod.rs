@@ -33,6 +33,7 @@
 mod call;
 mod edited;
 mod in_hand;
+mod lost_bet;
 mod message;
 mod outlined;
 mod reads;
@@ -58,6 +59,7 @@ use crate::outlines;
 use crate::render;
 use crate::roots::Reach;
 use in_hand::InHand;
+use lost_bet::LostBets;
 use message::{base_of, cap_outline, folder_of, name_of};
 use outlined::Outlined;
 use reads::file_reads;
@@ -144,17 +146,20 @@ impl ReadGuard {
         if !reads.iter().all(|read| read.within(&reach)) {
             return None;
         }
+        let memory = self
+            .sessions
+            .is_absolute()
+            .then(|| Memory::of(&self.sessions, event))
+            .flatten();
+        if let Some(memory) = &memory {
+            LostBets::new(memory).ranged(ranged_files(&reads));
+        }
         let whole = tracked_whole(&reads);
         let long: Vec<&SourceRead> = whole
             .iter()
             .copied()
             .filter(|read| read.lines > LONG_FILE_LINES)
             .collect();
-        let memory = self
-            .sessions
-            .is_absolute()
-            .then(|| Memory::of(&self.sessions, event))
-            .flatten();
         let outlined = memory.as_ref().map(Outlined::new);
         // Finding the folder asks git: only for a call about to be refused.
         let folder = OnceCell::new();
@@ -202,6 +207,7 @@ impl ReadGuard {
                 return outline.map(Verdict::Note);
             }
             hatch.open(event);
+            LostBets::new(memory).refused(refused.iter().map(|read| read.file.as_path()));
             reason = format!("{reason} {WAY_PAST}");
         }
         shown(&outline);
@@ -228,8 +234,8 @@ impl ReadGuard {
     }
 
     /// The reads of `reads` whose outline the context of `event` was not
-    /// shown and whose file it does not work on; all of them without a
-    /// `memory` of the context. `folder` asks git, only when one is left.
+    /// shown, whose bet was not lost and whose file it does not work on;
+    /// all of them without a `memory` of the context. `folder` asks git, only when one is left.
     fn unseen_or_unheld<'r, 'f>(
         &self,
         reads: Vec<&'r SourceRead>,
@@ -240,10 +246,10 @@ impl ReadGuard {
         let Some(memory) = memory else {
             return reads;
         };
-        let outlined = Outlined::new(memory);
+        let (outlined, bets) = (Outlined::new(memory), LostBets::new(memory));
         let unseen: Vec<&SourceRead> = reads
             .into_iter()
-            .filter(|read| !outlined.has(&read.file))
+            .filter(|read| !outlined.has(&read.file) && !bets.lost(&read.file))
             .collect();
         if unseen.is_empty() {
             return unseen;
@@ -286,6 +292,15 @@ fn tracked_whole(reads: &[SourceRead]) -> Vec<&SourceRead> {
         .into_iter()
         .filter(|read| !ignored.contains(&read.file))
         .collect()
+}
+
+/// The files of `reads` read by a range over part of them: what an agent
+/// refused a whole file comes back with.
+fn ranged_files(reads: &[SourceRead]) -> impl Iterator<Item = &Path> {
+    reads
+        .iter()
+        .filter(|read| read.range.is_some() && !read.takes_most())
+        .map(|read| read.file.as_path())
 }
 
 /// The hook's answer on stdout that refuses the tool call with `reason`.

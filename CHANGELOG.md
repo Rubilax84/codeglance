@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **The read guard covers the pagers and `sed ''` too** (#2). A Bash call of
+  nothing but `less FILE`, `more FILE`, `bat FILE` (with `-p`, `--plain`,
+  `-P`, `--paging=never` or `-n`) or `sed '' FILE` prints the file whole, as
+  `cat` does, and a long source file read so is refused with the answer a
+  Read gets. Any other option (`bat -r 10:20`, `less -N`, `more +20`), a pipe
+  (`cat f | wc -l`), a redirect, a short file or one that is not source runs
+  as before. `stats` counts these reads as whole reads too.
+- **A lost bet is not refused again** (#2). A refusal bets that the outline
+  and a range will do; when the agent, refused a file, came back for a range
+  of it and then asks for it whole all the same, that file's whole reads run
+  from then on in that context, by Read and by Bash, also once the file
+  changed (the outline it saw counted only while the file was unchanged).
+  Kept as paths in `bet-refused` and `bet-lost` of the session's folder.
 - **`stats --days N` counts only what was written in the window** (#10).
   A transcript is still picked by when its file was last written, but its
   entries are now counted by their own time: calls, answers, cost and
