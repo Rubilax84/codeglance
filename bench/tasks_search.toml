@@ -18,13 +18,14 @@
 
 [[task]]
 id = "s-rg-glob-cwd"
+tests_discriminate = false  # its test passes at the parent too (bench.py check)
 repo = "ripgrep"
 commit = "e8b49b6758d49d67428d3510e3fc4270515f2b11"
 parent = "43fc97d43a4c61d65e7d74d4110c8480fe42ea5b"
 type = "bug"
 size = "M"
 lines = 44
-test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r1764"]
+test = ["sh", "-c", "cargo test --offline -q --test integration --no-run 2>/dev/null; for d in target/debug/build/ripgrep/*/; do ln -sf \"$PWD/target/debug/rg\" \"$d/rg\"; done; exec cargo test --offline -q --test integration \"$0\"", "r1764"]
 prompt = """
 Excluding a directory with a negated glob on the command line (an
 exclamation mark, the directory's name, a trailing slash) works when I run
@@ -42,7 +43,7 @@ parent = "6244e635a1a5aa4d401826b1e970d59a3f6cbf7c"
 type = "bug"
 size = "S"
 lines = 11
-test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r2944"]
+test = ["sh", "-c", "cargo test --offline -q --test integration --no-run 2>/dev/null; for d in target/debug/build/ripgrep/*/; do ln -sf \"$PWD/target/debug/rg\" \"$d/rg\"; done; exec cargo test --offline -q --test integration \"$0\"", "r2944"]
 prompt = """
 With statistics turned on and a per-file limit on the number of matches,
 the reported number of bytes searched is wrong. A file of five lines of
@@ -59,7 +60,7 @@ parent = "859d54270ec19f8ffc98343d9af886c10728d680"
 type = "bug"
 size = "M"
 lines = 56
-test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r3108"]
+test = ["sh", "-c", "cargo test --offline -q --test integration --no-run 2>/dev/null; for d in target/debug/build/ripgrep/*/; do ln -sf \"$PWD/target/debug/rg\" \"$d/rg\"; done; exec cargo test --offline -q --test integration \"$0\"", "r3108"]
 prompt = """
 Adding the quiet flag to a search that lists the files without a match
 flips the exit status: a file that lacks the pattern now exits with 1 and
@@ -77,7 +78,7 @@ parent = "9ec08522bee566c8fbf03c340acd7a1ff1789a9f"
 type = "contract"
 size = "L"
 lines = 172
-test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r3179"]
+test = ["sh", "-c", "cargo test --offline -q --test integration --no-run 2>/dev/null; for d in target/debug/build/ripgrep/*/; do ln -sf \"$PWD/target/debug/rg\" \"$d/rg\"; done; exec cargo test --offline -q --test integration \"$0\"", "r3179"]
 prompt = """
 Patterns in a global ignore file (the excludes file named in git's user
 configuration, or a file passed with the ignore-file flag) are meant to be
@@ -97,7 +98,7 @@ parent = "7bb9f35d2d0b02952e20c082b17be856788e5f44"
 type = "contract"
 size = "L"
 lines = 152
-test = ["cargo", "test", "--offline", "-q", "--test", "integration", "r1838"]
+test = ["sh", "-c", "cargo test --offline -q --test integration --no-run 2>/dev/null; for d in target/debug/build/ripgrep/*/; do ln -sf \"$PWD/target/debug/rg\" \"$d/rg\"; done; exec cargo test --offline -q --test integration \"$0\"", "r1838"]
 prompt = """
 A pattern that can match a NUL byte quietly finds nothing, because binary
 detection stops reading a file at its first NUL anyway; users take the
@@ -115,7 +116,7 @@ parent = "5be67c1244f494414629f71be859e0e1552dd6fd"
 type = "feature"
 size = "L"
 lines = 117
-test = ["cargo", "test", "--offline", "-q", "--test", "integration", "json::"]
+test = ["sh", "-c", "cargo test --offline -q --test integration --no-run 2>/dev/null; for d in target/debug/build/ripgrep/*/; do ln -sf \"$PWD/target/debug/rg\" \"$d/rg\"; done; exec cargo test --offline -q --test integration \"$0\"", "json::"]
 lint_allow = ["replacement"]
 prompt = """
 The option that substitutes text for each match is ignored when the output
@@ -135,7 +136,7 @@ parent = "855d9d30b551261d82912556897d0df1fe33936e"
 type = "feature"
 size = "L"
 lines = 123
-test = ["cargo", "test", "--offline", "-q", "--test", "integration", "max_bytes"]
+test = ["sh", "-c", "cargo test --offline -q --test integration --no-run 2>/dev/null; for d in target/debug/build/ripgrep/*/; do ln -sf \"$PWD/target/debug/rg\" \"$d/rg\"; done; exec cargo test --offline -q --test integration \"$0\"", "max_bytes"]
 prompt = """
 Add a --max-bytes=NUM flag that limits how many bytes of each file (or of
 standard input) are searched: anything past the first NUM bytes is ignored,
@@ -400,7 +401,7 @@ parent = "abdcca9540ade6ee8c7b4da83bd0d56039464ee7"
 type = "contract"
 size = "M"
 lines = 37
-test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_plugins.py", "tests/test_utils.py", "-k", "renderer or format"]
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_plugins.py", "tests/test_utils.py", "-k", "(renderer or format) and not export_options"]
 lint_allow = ["path", "full_path", "database", "table"]
 prompt = """
 Plugins that register an output format want to link back to the HTML

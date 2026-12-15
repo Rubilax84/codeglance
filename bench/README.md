@@ -181,6 +181,10 @@ repository kind and task type; on and off are paired within a model.
   move to pnpm.
 - **Skills are off in both arms** (no setting source), so a skill that
   names codeglance is not measured.
+- **ripgrep's old integration tests look for `rg` beside the test binary**,
+  which cargo 1.100 no longer puts there (its build-dir layout): the search
+  set's test commands build first and link `target/debug/rg` into place.
+  An agent running those tests itself, in either arm, sees them fail.
 - **Express's mocha keeps the process alive** after the suite (open
   handles), so its test command passes `--exit`.
 - **Focused test commands**: express and datasette run the files the

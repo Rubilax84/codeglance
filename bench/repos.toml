@@ -74,6 +74,8 @@ setup = [
   # the test tools are a dependency group, which pip installs only from 25.1 on
   ["{deps}/venv/bin/pip", "install", "-q", "--group", "dev"],
   ["{deps}/venv/bin/pip", "uninstall", "-q", "-y", "datasette"],
+  # the search set's parents (2026-11-08..15) still import it; the pin dropped it
+  ["{deps}/venv/bin/pip", "install", "-q", "asgiref>=3.2.10"],
 ]
 links = { ".venv" = "{deps}/venv" }
 test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--ignore=tests/browser"]
