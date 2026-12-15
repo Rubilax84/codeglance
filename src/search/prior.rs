@@ -12,9 +12,13 @@ use crate::chunk::Span;
 pub const TEST_DEMOTION: f32 = 1.0;
 /// A chunk up to this many lines is short.
 pub const SHORT_CHUNK_LINES: usize = 3;
-/// What a short chunk loses: measured on plain-language questions about a
-/// TypeScript monorepo, 2 to 4 do the same, 1 half of it.
-pub const SHORT_DEMOTION: f32 = 2.0;
+/// What a short chunk loses. At 2 it sank the constants and types a
+/// question does ask for below longer code even when the cosine put them
+/// first by up to two standard deviations (a size limit, a threshold, a
+/// type alias; 48 of the evaluation set's 120 answers are a constant or a
+/// type); at 1 a short chunk still ranks below code it about ties with
+/// (#12).
+pub const SHORT_DEMOTION: f32 = 1.0;
 
 /// File name parts that mark a test, a test helper or a story
 /// (`orders.spec.ts`, `split-fixtures.spec-helper.ts`).

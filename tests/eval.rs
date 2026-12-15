@@ -242,6 +242,18 @@ fn only_keeps_the_questions_of_the_split_asked() {
 }
 
 #[test]
+fn the_repository_s_sets_load_from_the_file_asked_for() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("eval");
+    let blind = Set::load(&dir, Path::new(eval::QUESTIONS_FILE)).unwrap();
+    assert_eq!(blind.questions.len(), 120);
+    let named = Set::load(&dir, Path::new(eval::IDENTIFIER_QUESTIONS_FILE)).unwrap();
+    assert_eq!(named.questions.len(), 30);
+    assert!(named.questions.iter().all(|q| q.split == Split::Held));
+    let error = Set::load(&dir, Path::new("absent.jsonl")).unwrap_err();
+    assert!(format!("{error:#}").contains("absent.jsonl"), "{error:#}");
+}
+
+#[test]
 fn a_question_about_a_corpus_or_language_the_set_lacks_is_refused() {
     let mut stray = questions(&[("one", "a.ts", 1, "tune")]);
     stray[0].corpus = "elsewhere".to_owned();

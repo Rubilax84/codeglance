@@ -273,6 +273,10 @@ pub enum Command {
         /// The folder of corpora.toml and questions.jsonl.
         #[arg(long, value_name = "DIR", default_value = "eval")]
         set: PathBuf,
+        /// The questions to ask, a file in the set's folder
+        /// (identifier_questions.jsonl: queries that name the code).
+        #[arg(long, value_name = "FILE", default_value = codeglance::eval::QUESTIONS_FILE)]
+        questions: PathBuf,
         /// Which questions to ask.
         #[arg(long, value_enum, default_value_t = Splits::All)]
         split: Splits,
