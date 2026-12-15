@@ -17,13 +17,8 @@ pub const DEFAULT_CONFIG: &str = ".claude";
 const PROJECTS_DIR: &str = "projects";
 const TRANSCRIPT_EXTENSION: &str = "jsonl";
 
-/// `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude` (an absolute `$HOME`); `None`
-/// with neither.
-pub fn config_dir() -> Option<PathBuf> {
-    config_dir_of(std::env::var_os(CONFIG_ENV), crate::home::home())
-}
-
-/// `config_dir` for the variable's value `env` and the home directory `home`.
+/// `env`, the value of `CONFIG_ENV`, unless empty; else `.claude` under
+/// `home`; `None` with neither.
 pub fn config_dir_of(env: Option<std::ffi::OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
     match env.filter(|value| !value.is_empty()) {
         Some(config) => Some(PathBuf::from(config)),

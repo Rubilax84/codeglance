@@ -66,6 +66,7 @@ pub mod server;
 pub mod sessions;
 pub mod shell;
 pub mod shown;
+pub mod shown_path;
 pub mod similar;
 pub mod stats;
 pub mod store;

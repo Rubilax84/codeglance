@@ -6,9 +6,9 @@
 
 use super::Check;
 use super::mcp::SERVER;
-use super::shown_path::shown_path;
 use crate::program::{Located, locate};
 use crate::shown::echoed;
+use crate::shown_path::shown_path;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 

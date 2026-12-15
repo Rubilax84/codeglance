@@ -1,8 +1,11 @@
 //! Where the sessions of Claude Code and their per-session files are: the
 //! folder each session keeps its own files in (`session_dir`, read by the
-//! board, the read guard and the other hooks), and a project's
-//! transcripts (`project`), which `stats` and the neighbours read.
+//! board, the read guard and the other hooks), a project's transcripts
+//! (`project`), which `stats` and the neighbours read, and which profile's
+//! transcripts `stats` reads (`profile`, asking `envai`).
 
+pub mod envai;
+pub mod profile;
 pub mod project;
 pub(crate) mod session_dir;
 

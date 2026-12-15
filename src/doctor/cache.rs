@@ -3,11 +3,11 @@
 //! folder above it that is there, and whether the outlines and vectors
 //! are cached already or are made on the first call.
 
-use super::shown_path::shown_path;
 use super::{Check, Probe};
 use crate::cache::FORMAT_VERSION;
 use crate::cache_dir::{CACHES_DIR, CacheDir};
 use crate::repo::{Root, main_checkout};
+use crate::shown_path::shown_path;
 use crate::vectors::VECTORS_FOLDER;
 use rustix::fs::{Access, access};
 use std::path::{Path, PathBuf};

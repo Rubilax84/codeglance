@@ -16,7 +16,6 @@ mod model;
 pub mod render;
 mod repository;
 mod runs;
-mod shown_path;
 mod version;
 
 pub use agents::{CODEX_HOME_ENV, Places};

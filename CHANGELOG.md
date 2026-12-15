@@ -11,6 +11,17 @@
   as `counted_from` per session. A session or subagent that wrote nothing in
   the window is left out, and a subagent last written before it is not
   opened. `--sessions N` counts whole sessions, as before.
+- **`stats` reads the profile the agent in the folder gets** (#5):
+  `--config-dir`, else `CLAUDE_CONFIG_DIR`, else the profile envai starts
+  there (`envai status --json`, a second at most; envai missing, failing or
+  slow is no answer), else `~/.claude`. In a work folder envai runs with
+  `~/.claude-work`, `stats` used to count the personal profile's old
+  sessions as this folder's. The first line names the profile and why
+  (`profile: ~/.claude-work (from envai)`; on stderr with `--json`), and
+  when it has no session of the folder and another `~/.claude*` profile
+  has some, the error names that one with the options that read it.
+  `--config-dir` now goes with `--sessions`: the project's latest sessions
+  in that profile.
 
 ## 0.9.1 - 2026-12-13
 

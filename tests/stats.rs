@@ -69,15 +69,36 @@ impl Config {
     }
 
     fn sessions(&self) -> PathBuf {
+        self.sessions_in(".claude")
+    }
+
+    /// The project's folder of sessions in the profile `profile` of home.
+    fn sessions_in(&self, profile: &str) -> PathBuf {
         let slug: String = self
             .project
             .to_string_lossy()
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
             .collect();
-        let dir = self.home.path().join(".claude/projects").join(slug);
+        let dir = self.home.path().join(profile).join("projects").join(slug);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// The only folder on `PATH` when the command runs: empty, so no envai,
+    /// until a test puts a stand-in there.
+    fn bin(&self) -> PathBuf {
+        let bin = self.home.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        bin
+    }
+
+    /// A stand-in `envai` running the shell `script`.
+    fn envai(&self, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let envai = self.bin().join("envai");
+        fs::write(&envai, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&envai, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     fn write(&self, relative: &str, lines: &[String]) -> PathBuf {
@@ -302,30 +323,22 @@ fn a_session_is_dated_by_its_latest_call_whatever_the_order() {
 #[test]
 fn the_command_counts_the_project_it_runs_in() {
     let (config, _) = shop();
-    let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_codeglance"))
-            .arg("stats")
-            .args(args)
-            .env("HOME", config.home.path())
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .current_dir(&config.project)
-            .output()
-            .unwrap()
-    };
-    let out = run(&[]);
+    let out = stats_in(&config, &[]);
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        String::from_utf8_lossy(&out.stdout).starts_with("2 sessions and 1 subagent"),
+        String::from_utf8_lossy(&out.stdout)
+            .starts_with("profile: ~/.claude\n2 sessions and 1 subagent"),
         "{}",
         String::from_utf8_lossy(&out.stdout)
     );
-    assert!(!run(&["--sessions", "0"]).status.success());
+    assert!(!stats_in(&config, &["--sessions", "0"]).status.success());
     let homeless = Command::new(env!("CARGO_BIN_EXE_codeglance"))
         .arg("stats")
+        .env("PATH", config.bin())
         .env_remove("HOME")
         .env_remove("CLAUDE_CONFIG_DIR")
         .current_dir(&config.project)
@@ -352,14 +365,23 @@ fn written_days_ago(path: &Path, days: u64) {
 
 /// `codeglance stats` with these arguments, `HOME` the config's.
 fn stats_in(config: &Config, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_codeglance"))
+    stats_with(config, None, args)
+}
+
+/// `stats_in` with `CLAUDE_CONFIG_DIR` set to `variable`.
+fn stats_with(config: &Config, variable: Option<&Path>, args: &[&str]) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_codeglance"));
+    command
         .arg("stats")
         .args(args)
         .env("HOME", config.home.path())
+        .env("PATH", config.bin())
         .env_remove("CLAUDE_CONFIG_DIR")
-        .current_dir(&config.project)
-        .output()
-        .unwrap()
+        .current_dir(&config.project);
+    if let Some(variable) = variable {
+        command.env("CLAUDE_CONFIG_DIR", variable);
+    }
+    command.output().unwrap()
 }
 
 fn json_of(out: &std::process::Output) -> Value {
@@ -460,7 +482,8 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
     );
     let text = stats_in(&config, &["--config-dir", dir, "--days", "3650"]);
     assert!(
-        String::from_utf8_lossy(&text.stdout).starts_with("3 sessions and 1 subagent"),
+        String::from_utf8_lossy(&text.stdout)
+            .starts_with("profile: ~/.claude (from --config-dir)\n3 sessions and 1 subagent"),
         "without --json, the text report: {}",
         String::from_utf8_lossy(&text.stdout)
     );
@@ -507,7 +530,7 @@ fn stats_json_without_a_config_dir_counts_the_project() {
 
 /// A path that is not a directory, or not a Claude Code configuration, is
 /// refused; one with no projects yet has no sessions; `--days` belongs to
-/// `--config-dir`, and `--sessions` does not go with it.
+/// `--config-dir`, and `--sessions` does not go with `--days`.
 #[test]
 fn stats_refuses_what_is_no_config_dir_and_flags_that_do_not_go_together() {
     let (config, dir, _outside) = two_projects();
@@ -533,7 +556,10 @@ fn stats_refuses_what_is_no_config_dir_and_flags_that_do_not_go_together() {
     refused(&["--config-dir", "/"], "is not a Claude Code configuration");
     refused(&["--days", "3"], "--config-dir");
     let dir = dir.to_str().unwrap();
-    refused(&["--config-dir", dir, "--sessions", "2"], "cannot be used");
+    refused(
+        &["--config-dir", dir, "--sessions", "2", "--days", "2"],
+        "cannot be used",
+    );
     refused(&["--config-dir", dir, "--days", "0"], "invalid value");
     let empty = config.home.path().join(".claude-empty");
     fs::create_dir_all(&empty).unwrap();
@@ -1380,4 +1406,160 @@ fn a_session_resumed_without_a_call_in_the_window_has_no_calls_to_date_it() {
     assert_eq!(found.date, "", "the call of 12-09 is outside");
     assert_eq!(found.counts.greps(), 0);
     assert_eq!(found.counted_from.as_deref(), Some("12-13"));
+}
+
+/// A home with a session of the project in `~/.claude` (a grep) and two in
+/// `~/.claude-work` (an LSP call each), and envai's stand-in answering
+/// `status --json` with the work profile only when run in the project.
+fn two_profiles() -> (Config, PathBuf) {
+    let config = Config::new();
+    config.write(
+        "pppp0001.jsonl",
+        &[calls("2026-12-01T00:00:00Z", &[("Grep", json!({}))])],
+    );
+    let work = config.sessions_in(".claude-work");
+    for name in ["wwww0001", "wwww0002"] {
+        fs::write(
+            work.join(format!("{name}.jsonl")),
+            calls("2026-12-14T00:00:00Z", &[("LSP", json!({}))]),
+        )
+        .unwrap();
+    }
+    let work = config.home.path().join(".claude-work");
+    config.envai(&format!(
+        r#"[ "$1 $2" = "status --json" ] && [ "$(pwd -P)" = "{}" ] || exit 1
+printf '{{"profile": "%s", "root": "/x"}}' "{}""#,
+        config.project.display(),
+        work.display()
+    ));
+    (config, work)
+}
+
+fn stdout_of(out: &std::process::Output) -> String {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn stats_reads_the_profile_envai_starts_in_the_folder_and_says_so() {
+    let (config, _) = two_profiles();
+    let text = stdout_of(&stats_in(&config, &[]));
+    assert!(
+        text.starts_with("profile: ~/.claude-work (from envai)\n2 sessions and 0 subagents"),
+        "{text}"
+    );
+    assert!(text.contains("lsp 2"), "{text}");
+}
+
+#[test]
+fn envai_is_asked_about_the_folder_repo_names() {
+    let (config, _) = two_profiles();
+    let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["--repo", config.project.to_str().unwrap(), "stats"])
+        .env("HOME", config.home.path())
+        .env("PATH", config.bin())
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .current_dir(config.home.path())
+        .output()
+        .unwrap();
+    let text = stdout_of(&out);
+    assert!(
+        text.starts_with("profile: ~/.claude-work (from envai)\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_variable_wins_over_envai_and_the_option_over_both() {
+    let (config, work) = two_profiles();
+    let default = config.home.path().join(".claude");
+    let text = stdout_of(&stats_with(&config, Some(&default), &[]));
+    assert!(
+        text.starts_with("profile: ~/.claude (from CLAUDE_CONFIG_DIR)\n1 session and 0 subagents"),
+        "{text}"
+    );
+    let text = stdout_of(&stats_with(
+        &config,
+        Some(&default),
+        &["--config-dir", work.to_str().unwrap(), "--sessions", "1"],
+    ));
+    assert!(
+        text.starts_with("profile: ~/.claude-work (from --config-dir)\n1 session and 0 subagents"),
+        "--config-dir goes with --sessions, the project's latest there: {text}"
+    );
+}
+
+#[test]
+fn envai_failing_slow_or_naming_no_folder_leaves_the_default() {
+    let (config, _) = two_profiles();
+    let defaulted = |why: &str| {
+        let text = stdout_of(&stats_in(&config, &[]));
+        assert!(
+            text.starts_with("profile: ~/.claude\n1 session and 0 subagents"),
+            "{why}: {text}"
+        );
+    };
+    config.envai("exit 1");
+    defaulted("failing");
+    config.envai(r#"printf '{"profile": "/no/such/folder"}'"#);
+    defaulted("naming a folder that is not there");
+    config.envai("printf 'profile: work'");
+    defaulted("not JSON");
+    config.envai("exec /bin/sleep 5");
+    let started = std::time::Instant::now();
+    defaulted("slow");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(4),
+        "envai is waited for a second, not to its end"
+    );
+    fs::remove_file(config.bin().join("envai")).unwrap();
+    defaulted("not installed");
+}
+
+#[test]
+fn json_stays_one_object_and_the_profile_goes_to_stderr() {
+    let (config, _) = two_profiles();
+    let out = stats_in(&config, &["--json"]);
+    assert_eq!(json_of(&out)["lsp_calls"], 2);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "profile: ~/.claude-work (from envai)\n"
+    );
+}
+
+#[test]
+fn a_profile_without_this_folder_s_sessions_names_another_that_has_them() {
+    let (config, _) = two_profiles();
+    config.envai("exit 1");
+    fs::remove_dir_all(config.sessions()).unwrap();
+    let out = stats_in(&config, &[]);
+    assert!(!out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "profile: ~/.claude\n",
+        "named before it fails"
+    );
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("no Claude Code sessions for"), "{said}");
+    assert!(
+        said.ends_with(
+            "\n~/.claude-work has sessions of this folder: \
+             codeglance stats --config-dir ~/.claude-work --sessions 10\n"
+        ),
+        "{said}"
+    );
+    let said =
+        String::from_utf8_lossy(&stats_in(&config, &["--sessions", "3"]).stderr).into_owned();
+    assert!(said.contains("--sessions 3\n"), "the count asked: {said}");
+
+    fs::remove_dir_all(config.sessions_in(".claude-work")).unwrap();
+    let said = String::from_utf8_lossy(&stats_in(&config, &[]).stderr).into_owned();
+    assert!(
+        !said.contains("has sessions of this folder"),
+        "no other profile has any: {said}"
+    );
 }
