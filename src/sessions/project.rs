@@ -64,7 +64,8 @@ pub fn transcripts_since(config: &Path, since: SystemTime) -> Result<Vec<PathBuf
         .with_context(|| format!("{} is not a directory", config.display()))?;
     ensure!(
         transcript::is_config_dir(&config),
-        "{} is not a Claude Code configuration: its name starts with .claude",
+        "{} is not a Claude Code configuration (its name starts with .claude) nor a Codex \
+         directory (it holds sessions/)",
         config.display()
     );
     let Ok(projects) = std::fs::read_dir(config.join(PROJECTS_DIR)) else {

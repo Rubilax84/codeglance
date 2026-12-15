@@ -8,47 +8,42 @@
 //! Measured on the work that was done, not on a test run, so a rule added
 //! to CLAUDE.md can be judged by the sessions after it. Only the counts
 //! are printed, never what a session said.
+//! Claude Code's transcripts (`claude`) and Codex's rollouts (`codex`) are
+//! each read into the same `Session`, marked by its agent; the report adds
+//! them up by agent and all together.
 
+mod agent;
 mod arms;
 mod call;
+mod claude;
+mod codex;
 mod cost;
 mod development;
 mod episodes;
 mod grep_target;
 mod json;
+mod ledger;
 mod other;
 mod reads;
 mod render;
 mod timestamp;
+mod totals;
 mod window;
 
+pub use agent::Agent;
 pub use arms::{ArmTotals, Arms};
 pub use call::{Call, classify, read_file};
+pub use claude::{session, sessions};
+pub use codex::sessions as codex_sessions;
 pub use cost::Cost;
 pub use episodes::{Episode, EpisodeSummary, Episodes};
 pub use other::{Breakdown, Bucket, Turns, read_group};
+pub use timestamp::epoch_seconds;
+pub use totals::Totals;
 pub use window::Window;
 
-use crate::transcript;
-use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
-use std::io::{BufRead, BufReader};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-const SUBAGENTS_DIR: &str = "subagents";
-/// A line holds a call only if it holds this; the rest are not parsed.
-const TOOL_USE_MARK: &str = "\"tool_use\"";
-/// A line answers a call only if it holds this.
-const RESULT_MARK: &str = "\"tool_result\"";
-/// A line holds an assistant turn only if it holds this.
-const ASSISTANT_MARK: &str = "\"assistant\"";
-/// A line holds a user prompt only if it holds this.
-const USER_MARK: &str = "\"user\"";
-const DATE_CHARS: usize = 10;
-/// The calls an agent made; a request log (`api-request-blob`) repeats them.
-const ASSISTANT: &str = "assistant";
-/// The answers come back in the next user turn.
-const USER: &str = "user";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Counts {
@@ -118,244 +113,58 @@ impl Counts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub name: String,
+    pub agent: Agent,
     /// `YYYY-MM-DD` of its last call counted, empty when it made none.
     pub date: String,
     /// `MM-DD` of its first entry counted, when the window left earlier
     /// ones out.
     pub counted_from: Option<String>,
-    pub subagents: usize,
+    /// `None` when its agent keeps no subagents apart.
+    pub subagents: Option<usize>,
     pub counts: Counts,
     /// Its subagents' counts by the orientation arm each was drawn into.
     pub arms: Arms,
 }
 
-/// The counts of `paths` in `window`, newest first as given, and all of
-/// them; with `kept`, the sessions' folders, their subagents by arm too.
+/// The counts of Claude Code's transcripts at `paths` in `window`, newest
+/// first as given, and all of them; with `kept`, the sessions' folders,
+/// their subagents by arm too.
 pub fn report(paths: &[PathBuf], window: Window, kept: Option<&Path>) -> String {
     render::report(&sessions(paths, window, kept))
 }
 
-/// The counts of `paths` in `window` all together, as one JSON object.
+/// The counts of Claude Code's transcripts at `paths` in `window` all
+/// together, as one JSON object.
 pub fn report_json(paths: &[PathBuf], window: Window, kept: Option<&Path>) -> String {
     json::report(&sessions(paths, window, kept))
 }
 
-fn sessions(paths: &[PathBuf], window: Window, kept: Option<&Path>) -> Vec<Session> {
-    paths
-        .iter()
-        .filter_map(|path| session(path, window, kept))
-        .collect()
+/// The counts of `sessions`, of any agent, one line each in their order,
+/// then by agent and all together.
+pub fn report_of(sessions: &[Session]) -> String {
+    render::report(sessions)
 }
 
-/// The entries of a session and its subagents written in `window`, the
-/// subagents by arm when `kept` holds the sessions' folders. A file that
-/// is no transcript is no session, nor is one with nothing in the window.
-pub fn session(path: &Path, window: Window, kept: Option<&Path>) -> Option<Session> {
-    let path = transcript::allowed(path).ok()?;
-    let mut counts = Counts::default();
-    let mut date = String::new();
-    let main = count(&path, false, window, &mut counts, &mut date);
-    let mut subagents = 0;
-    let mut arms = Arms::default();
-    for subagent in subagent_transcripts(&path, window) {
-        let mut own = Counts::default();
-        if count(&subagent, true, window, &mut own, &mut date).counts_transcript() {
-            subagents += 1;
-            if let Some(arm) = kept.and_then(|kept| Arms::arm_of(kept, &path, &subagent)) {
-                arms.add(arm, &own);
-            }
-        }
-        counts.merge(&own);
-    }
-    if !main.counts_transcript() && subagents == 0 {
-        return None;
-    }
-    Some(Session {
-        name: crate::sessions::session_name(&path),
-        date,
-        counted_from: main.counted_from(),
-        subagents,
-        counts,
-        arms,
-    })
+/// The counts of `sessions`, of any agent, as one JSON object.
+pub fn report_json_of(sessions: &[Session]) -> String {
+    json::report(sessions)
 }
 
-enum Detail {
-    None,
-    Other(String),
-    ReadExt(&'static str),
-}
-
-struct Asked {
-    kind: &'static str,
-    detail: Detail,
-}
-
-/// Adds the calls of one transcript in `window` and the size of their
-/// answers; `date` ends as the latest call counted. Every entry is read,
-/// so a call before the window still names the answer after it and the
-/// cache's clock runs on, but one outside it adds only to a count that is
-/// dropped.
-fn count(
-    path: &Path,
-    is_subagent: bool,
-    window: Window,
-    counts: &mut Counts,
-    date: &mut String,
-) -> window::Cut {
-    let mut cut = window::Cut::new(window);
-    let Ok(file) = std::fs::File::open(path) else {
-        return cut;
-    };
-    let mut dropped = Counts::default();
-    let mut asked: HashMap<String, Asked> = HashMap::new();
-    let mut tracker = episodes::Tracker::new(is_subagent);
-    let mut turns: usize = 0;
-    let mut development = development::Development::default();
-    let mut cost = cost::Tracker::new(is_subagent);
-    // Read as bytes: a line that is not UTF-8 is skipped alone, where
-    // `lines()` would end the read of the whole rest of the transcript.
-    for bytes in BufReader::new(file).split(b'\n').map_while(Result::ok) {
-        let Ok(line) = std::str::from_utf8(&bytes) else {
-            continue;
+/// `first` and `second`, each newest first by the date of its latest call,
+/// as one list newest first; each keeps its own order among equal dates,
+/// and `first`'s go before `second`'s of the same date.
+pub fn newest_first(first: Vec<Session>, second: Vec<Session>) -> Vec<Session> {
+    let mut merged = Vec::with_capacity(first.len() + second.len());
+    let mut first = first.into_iter().peekable();
+    let mut second = second.into_iter().peekable();
+    while let (Some(a), Some(b)) = (first.peek(), second.peek()) {
+        let next = match b.date > a.date {
+            true => second.next(),
+            false => first.next(),
         };
-        if !line.contains(TOOL_USE_MARK)
-            && !line.contains(RESULT_MARK)
-            && !line.contains(ASSISTANT_MARK)
-            && !line.contains(USER_MARK)
-        {
-            continue;
-        }
-        let Ok(event) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        let counted = cut.admits(&event);
-        let counts: &mut Counts = match counted {
-            true => &mut *counts,
-            false => &mut dropped,
-        };
-        if event["type"] == USER {
-            if let Some(blocks) = event["message"]["content"].as_array() {
-                answered(blocks, &mut asked, counts, &mut tracker);
-            }
-            cost.on_user(&event);
-            tracker.on_user(&event);
-            continue;
-        }
-        if event["type"] != ASSISTANT {
-            continue;
-        }
-        turns += usize::from(counted);
-        cost.on_assistant(&event, &mut counts.cost);
-        let Some(blocks) = event["message"]["content"].as_array() else {
-            tracker.on_assistant(&event, &[], &mut counts.episodes);
-            continue;
-        };
-        let calls: Vec<&Value> = blocks
-            .iter()
-            .filter(|block| block["type"] == "tool_use")
-            .collect();
-        let mut classified: Vec<(&Value, Call)> = Vec::with_capacity(calls.len());
-        let cwd = event["cwd"].as_str().unwrap_or_default();
-        for block in &calls {
-            let call = classify(block["name"].as_str().unwrap_or_default(), &block["input"]);
-            if development.is_development(&call, &block["input"], cwd) {
-                continue;
-            }
-            let detail = match &call {
-                Call::Other(key) => Detail::Other(key.clone()),
-                Call::ReadWhole | Call::ReadRange => {
-                    let ext = read_group(&read_file(
-                        block["name"].as_str().unwrap_or_default(),
-                        &block["input"],
-                    ));
-                    counts.breakdown.add_read_call(ext);
-                    Detail::ReadExt(ext)
-                }
-                _ => Detail::None,
-            };
-            if let Some(id) = block["id"].as_str() {
-                asked.insert(
-                    id.to_owned(),
-                    Asked {
-                        kind: call.kind(),
-                        detail,
-                    },
-                );
-            }
-            classified.push((*block, call));
-        }
-        tracker.on_assistant(&event, &classified, &mut counts.episodes);
-        for (_, call) in classified {
-            counts.add(call);
-        }
-        let at: String = event["timestamp"]
-            .as_str()
-            .unwrap_or_default()
-            .chars()
-            .take(DATE_CHARS)
-            .collect();
-        if counted && !calls.is_empty() && at > *date {
-            *date = at;
-        }
+        merged.extend(next);
     }
-    if cut.counts_transcript() {
-        counts.breakdown.record_transcript(is_subagent, turns);
-    }
-    cut
-}
-
-/// Each answer counts once, under the kind of the call it answers; one to
-/// a call this transcript never made counts nowhere.
-fn answered(
-    blocks: &[Value],
-    asked: &mut HashMap<String, Asked>,
-    counts: &mut Counts,
-    tracker: &mut episodes::Tracker,
-) {
-    for block in blocks.iter().filter(|block| block["type"] == "tool_result") {
-        let id = block["tool_use_id"].as_str().unwrap_or_default();
-        if let Some(call) = asked.remove(id) {
-            let bytes = text_bytes(&block["content"]);
-            tracker.record_answer(id, bytes);
-            counts.add_output(call.kind, bytes);
-            match call.detail {
-                Detail::Other(key) => counts.breakdown.add_other_bytes(&key, bytes),
-                Detail::ReadExt(ext) => counts.breakdown.add_read_bytes(ext, bytes),
-                Detail::None => {}
-            }
-        }
-    }
-}
-
-/// The text of an answer: a string, or the text of its parts (a picture
-/// has none).
-fn text_bytes(content: &Value) -> u64 {
-    let bytes = match content {
-        Value::String(text) => text.len(),
-        Value::Array(parts) => parts
-            .iter()
-            .map(|part| part["text"].as_str().map_or(0, str::len))
-            .sum(),
-        _ => 0,
-    };
-    bytes as u64
-}
-
-/// The transcripts of a session's subagents, `<session>/subagents/*.jsonl`:
-/// regular files only (no link), each a transcript by `transcript::allowed`,
-/// and none last written before `window`, which holds nothing in it.
-fn subagent_transcripts(session: &Path, window: Window) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(session.with_extension("").join(SUBAGENTS_DIR)) else {
-        return Vec::new();
-    };
-    let mut found: Vec<PathBuf> = entries
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-        .filter(|entry| window.may_hold(entry))
-        .map(|entry| entry.path())
-        .filter(|path| transcript::allowed(path).is_ok())
-        .collect();
-    found.sort();
-    found
+    merged.extend(first);
+    merged.extend(second);
+    merged
 }

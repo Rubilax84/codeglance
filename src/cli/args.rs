@@ -124,7 +124,8 @@ pub enum Command {
     /// the sessions of every project of that configuration wrote in the
     /// latest days. The profile read is the one the agent here gets
     /// (--config-dir, CLAUDE_CONFIG_DIR, envai's, else ~/.claude), named on
-    /// the first line. Also the prompt-cache cost
+    /// the first line, and Codex's sessions of the project beside it
+    /// (CODEX_HOME, else ~/.codex), each marked by its agent. Also the prompt-cache cost
     /// of each session, in input-token equivalents (not dollars: input x1,
     /// 5m cache write x1.25, 1h write x2, read x0.1, output x5), and the
     /// responses that rebuilt the cache. Only counts are printed.
@@ -139,8 +140,9 @@ pub enum Command {
         )]
         sessions: Option<usize>,
         /// Read this Claude Code configuration directory (what
-        /// CLAUDE_CONFIG_DIR names); without --sessions, every project's
-        /// sessions in it.
+        /// CLAUDE_CONFIG_DIR names) or this Codex directory (what
+        /// CODEX_HOME names, one holding sessions/) alone; without
+        /// --sessions, every project's sessions in it.
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
         /// With --config-dir: what was written in this many latest days,

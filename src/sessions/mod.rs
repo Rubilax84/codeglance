@@ -3,9 +3,11 @@
 //! board, the read guard and the other hooks), a project's transcripts
 //! (`project`), which `stats` and the neighbours read, and which profile's
 //! transcripts `stats` reads (`profile`, asking `envai`), and the arm of
-//! the orientation experiment each subagent was drawn into (`arm`).
+//! the orientation experiment each subagent was drawn into (`arm`); and
+//! where Codex keeps its sessions (`codex`).
 
 pub mod arm;
+pub mod codex;
 pub mod envai;
 pub mod profile;
 pub mod project;

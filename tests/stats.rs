@@ -200,7 +200,7 @@ fn a_session_s_subagents_count_in_the_arm_each_was_drawn_into() {
     subagent.breakdown.record_transcript(true, 1);
     expected.add(Arm::Orientation, &subagent);
     assert_eq!(found.arms, expected);
-    assert_eq!(found.subagents, 1);
+    assert_eq!(found.subagents, Some(1));
     assert_eq!(found.counts.grep_in_bash, 1, "the session still counts it");
     assert!(arms(None).is_empty(), "no folders: no arms");
     let text = report(
@@ -225,7 +225,8 @@ fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
     let found = session(&main, Window::Whole, None).unwrap();
     assert_eq!(found.name, "aaaa1111");
     assert_eq!(
-        found.subagents, 1,
+        found.subagents,
+        Some(1),
         "neither the .txt nor the link beside it is one"
     );
     assert_eq!(found.date, "2026-12-04", "the latest call, a subagent's");
@@ -312,8 +313,8 @@ fn the_report_has_a_line_a_session_and_the_share_of_codeglance() {
     assert_eq!(
         report(&[main, empty.clone()], Window::Whole, None),
         "2 sessions and 1 subagent, newest first:\n  \
-           aaaa1111  2026-12-04  codeglance 2  grep 2 (bash 1)  lsp 1  read 1 whole, 1 by range\n  \
-           bbbb2222  no calls    codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
+           aaaa1111  claude  2026-12-04  codeglance 2  grep 2 (bash 1)  lsp 1  read 1 whole, 1 by range\n  \
+           bbbb2222  claude  no calls    codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
          all: codeglance 2  grep 2 (bash 1)  lsp 1  read 1 whole, 1 by range\n\
          codeglance: cli review 1, find_symbol 1\n\
          answers: codeglance 4 B  grep 10 B (bash 5 B)  lsp 0 B  read 10 B whole, 0 B by range  \
@@ -327,7 +328,7 @@ fn the_report_has_a_line_a_session_and_the_share_of_codeglance() {
     assert_eq!(
         report(&[empty], Window::Whole, None),
         "1 session and 0 subagents, newest first:\n  \
-           bbbb2222  no calls    codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
+           bbbb2222  claude  no calls    codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
          all: codeglance 0  grep 0 (bash 0)  lsp 0  read 0 whole, 0 by range\n\
          turns: main 1 turn (1 transcript), subagent 0 turns (0 transcripts)\n\
          no lookups to compare",
@@ -486,7 +487,15 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
         &["--config-dir", dir, "--days", "3650", "--json"],
     ));
     let cache = week.as_object_mut().unwrap().remove("cache").unwrap();
+    let mut claude = week.as_object_mut().unwrap().remove("by_agent").unwrap()["claude"].take();
+    claude.as_object_mut().unwrap().remove("cache");
+    assert_eq!(claude, week, "one agent: its totals are all of them");
     assert_eq!(cache["responses"], 0, "no usage in these transcripts");
+    assert_eq!(
+        (&cache["cache_write_5m_tokens"], &cache["rebuilds"]),
+        (&json!(0), &json!(0)),
+        "no usage: none written, not unknown"
+    );
     assert_eq!(cache["weighted_input_equivalents"], 0);
     assert_eq!(
         week,
@@ -1328,7 +1337,7 @@ fn a_window_counts_only_the_entries_written_in_it_cost_and_rebuilds_included() {
 
     let text = report(std::slice::from_ref(&main), Window::Since(DEC_12), None);
     assert!(
-        text.contains("  kkkk1111  2026-12-12 (counted from 12-12)  codeglance 0  grep 1"),
+        text.contains("  kkkk1111  claude  2026-12-12 (counted from 12-12)  codeglance 0  grep 1"),
         "{text}"
     );
     assert!(
@@ -1387,7 +1396,7 @@ fn a_session_with_nothing_in_the_window_is_left_out_though_written_since() {
     let found = session(&main, Window::Since(DEC_12), None).unwrap();
     assert_eq!(
         (found.subagents, found.counts.grep),
-        (1, 1),
+        (Some(1), 1),
         "only the subagent with entries in the window counts"
     );
     assert_eq!(found.counts.breakdown.main.transcripts, 0);
@@ -1409,7 +1418,7 @@ fn a_subagent_last_written_before_the_window_is_not_read() {
     );
     assert_eq!(
         session(&main, Window::Whole, None).unwrap().subagents,
-        2,
+        Some(2),
         "counted whole, every subagent is read"
     );
 }
@@ -1433,7 +1442,7 @@ fn stats_days_counts_a_resumed_session_from_the_window() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
         text.contains(
-            "  llll1111  2099-01-01 (counted from 01-01)  codeglance 0  grep 0 (bash 0)  lsp 1"
+            "  llll1111  claude  2099-01-01 (counted from 01-01)  codeglance 0  grep 0 (bash 0)  lsp 1"
         ),
         "{text}"
     );
