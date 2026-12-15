@@ -72,7 +72,9 @@ Then the hook, one command for every event it answers, in
 
 It sends subagents to the outline before they read a long file
 ([the hook](#make-subagents-use-it-the-hook)) and brings the board to the session ([a board for every
-agent](board.md#a-board-for-every-agent)). [envai](https://gitlab.com/dryaglin.andrei/envai)
+agent](board.md#a-board-for-every-agent)); most subagents start told how to
+look code up, as [an experiment](sessions.md#orientation-for-a-subagent)
+(`CODEGLANCE_ORIENTATION=off` stops it). [envai](https://gitlab.com/dryaglin.andrei/envai)
 writes both, the server and the hook, with `envai codeglance on <profile>`.
 
 Claude Code defers MCP tools behind tool search by default: the prompt holds

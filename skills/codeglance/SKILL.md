@@ -140,6 +140,10 @@ Its first line names the profile it read (the agent's own here: envai's or
 Accepting means all three, each time: `similar`, `review`, `stats`. One run
 for the list of grown types is not a review.
 
+Most subagents (70 in a hundred) start with five lines on how to look code
+up; the others with none, as an experiment. `stats` ends with a block
+comparing the two arms a subagent; `CODEGLANCE_ORIENTATION=off` stops it.
+
 Only counts are printed. A low codeglance share beside many greps, files read
 whole, or refusals that cost turns are gaps: say so in the acceptance note and
 put the tools into the next brief by name.

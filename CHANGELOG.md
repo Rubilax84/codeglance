@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **An orientation experiment at a subagent's start** (#6). Each subagent
+  is drawn into an arm by a hash of its id: 70 in a hundred
+  (`orientation`) start with five lines on how to look code up (several
+  names in one `read_symbol` or `codeglance read`, `map_file` before a
+  long file, grep for text and uses, the CLI with `--repo` for another
+  repository) above the repository's shape they were given before; 30
+  (`none`) start with nothing. The line naming each tool and the board is
+  gone from the orientation. The arm is kept in the subagent's session
+  folder (`orientation-arm`), and `stats` (and `stats --json`, under
+  `orientation_arms`) compares the arms: subagents, codeglance's share of
+  their lookups, the bytes their reads answered with, files read whole
+  and turns, in all and a subagent. `CODEGLANCE_ORIENTATION=off` says and
+  keeps nothing. The `SubagentStart` hook entry is unchanged.
 - **The line after a grep for a definition is gone** (#6). Added in 0.8.1,
   it was given 31 times in a week and the next lookup of that name went
   through codeglance none of them (grep 8 times, the file read with `sed`
