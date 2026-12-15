@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Several names in one lookup** (#6). `codeglance read A B C` and
+  `codeglance find A B`, and over MCP `read_symbol` and `find_symbol` with
+  `name` holding several names separated by spaces or commas (a list of
+  strings is taken too), answer every name in one reply, each as it would
+  alone: the same 3 definitions of 120 lines a name, at most 8 names and
+  600 lines together, the names left out named at the end. A name with no
+  definition, or whose lookup failed, takes one line and the others still
+  answer. One name answers exactly as before, so existing calls and
+  permission rules are unchanged; the schema stays one string (`name`),
+  and the descriptions say `Several names in one call`. In a week of
+  transcripts half the definition greps of three subagents asked for 2-7
+  names in one pattern, where the CLI took one name a call. A name with a
+  space in it (`find Cart totals`) is now two names.
 - **The hook claims a file before a session first edits it** (#7). On
   `PreToolUse` of `Edit`, `MultiEdit`, `Write` or `NotebookEdit` in Claude
   Code the file is claimed on the board under the session's own server,

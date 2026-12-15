@@ -6,8 +6,8 @@
 
 Every tool is also a CLI command that prints the same text:
 `codeglance projects`, `codeglance map <target>`, `codeglance file <path>`,
-`codeglance find <name> [--in <target>]`,
-`codeglance read <name> [--in <target>]`, `codeglance dead [target]` (and `codeglance similar` and
+`codeglance find <name>... [--in <target>]`,
+`codeglance read <name>... [--in <target>]`, `codeglance dead [target]` (and `codeglance similar` and
 `codeglance review`, see [Similar code](search.md#similar-code) and
 [Review map](search.md#review-map); `codeglance stats`, see
 [Usage stats](reference.md#usage-stats); `codeglance board`, `note`, `claim` and
@@ -106,7 +106,8 @@ const VAT L42-42
 ```
 
 **find_symbol** `name`, optional `target` - where a name is defined: exact
-matches first, then names starting with it in any case.
+matches first, then names starting with it in any case. Several names
+at once, as for `read_symbol`.
 
 ```
 libs/orders/src/lib/order.ts:1  interface  Order
@@ -121,6 +122,17 @@ lines of each. One call where an agent made two, `find_symbol` and then a
 read of the range. To edit the code the agent still reads the file: its
 editor wants the file read first. Without the exact name, it lists the
 names that start with it.
+
+Several names in one call: `name` holds them separated by spaces or commas
+(`"Cart.total OrdersService save"`; a list of strings is taken too), and
+`codeglance read Cart.total OrdersService save` on the command line. Each
+answers as it would alone, one after another with a blank line between;
+a name with no definition takes one line (`no definition of `save``, or
+how many names start with it), and so does one whose lookup failed, while
+the others still answer. At most 8 names a call and 600 lines together:
+the names past either are named at the end, to ask in another call. One
+name answers exactly as before. An agent that wants three definitions
+makes one call, where it used to grep for all three in one pattern.
 
 ```
 apps/shop/src/cart.ts:40-44  method  orderAll  (in Cart)

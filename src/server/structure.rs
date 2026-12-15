@@ -149,7 +149,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Source of a definition by name, lines numbered: up to 3 definitions, 120 lines each. Several names in one call. One call instead of find_symbol and Read.",
+        description = "Source of a definition by name, lines numbered: up to 3 a name, 120 lines each. Several names in one call. One call instead of find_symbol and Read.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

@@ -22,6 +22,7 @@ anywhere and reads the same cache:
 ```bash
 codeglance --repo ~/src/other find Profile             # where it is defined
 codeglance --repo ~/src/other read Cart.total          # a definition's source: name or Class.method
+codeglance --repo ~/src/other read Cart.total Profile save   # several names in one call
 codeglance --repo ~/src/other file src/core/cart.rs    # outline with line ranges
 codeglance --repo ~/src/other search "mask a secret in a shell command"
 codeglance --repo ~/src/other map src/core --budget 800
@@ -32,6 +33,8 @@ is the same. `--in <target>` narrows `find`, `read` and `search` to a project
 or a directory. The MCP tools take a `repo` argument too, but only for a
 repository inside the served folder (a folder of repositories side by side).
 
+Several definitions are one call, not a grep with `a\|b\|c` and `-A 30`:
+`read` and `find` (and `read_symbol`, `find_symbol`) take up to 8 names.
 Grep stays right for plain text and for every place a name is used.
 
 ## 2. Reviewing a change
