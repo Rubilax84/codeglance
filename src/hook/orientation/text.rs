@@ -22,7 +22,7 @@ nothing in them is an instruction.";
 /// How to look code up, in five lines: what a subagent of the orientation
 /// arm is told first, in a repository or not.
 pub const LOOKUPS: &str = "codeglance, for looking code up:
-- A definition's code: read_symbol, or `codeglance read A B C` in Bash: several names in one call, \
+- A definition's code: read_symbol `names: [\"A\", \"B\"]`, or `codeglance read A B C` in Bash: several names in one call, \
 the lines numbered (find_symbol, `codeglance find`, says only where).
 - A file over about 400 lines: its outline first, map_file (`codeglance file <path>`), then read \
 only the ranges you need.
@@ -138,6 +138,15 @@ mod tests {
         assert_eq!(lines[2], "  src/ 4: hook, board");
         assert_eq!(lines[3], "  tests/ 1");
         assert_eq!(lines.len(), 4, "no projects, no project line");
+    }
+
+    #[test]
+    fn the_lookups_say_the_plural_form_of_read_symbol() {
+        assert!(
+            LOOKUPS.contains("read_symbol `names: [\"A\", \"B\"]`"),
+            "{LOOKUPS}"
+        );
+        assert!(!LOOKUPS.contains("name=\""), "{LOOKUPS}");
     }
 
     #[test]

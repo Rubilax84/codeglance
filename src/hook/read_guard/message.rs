@@ -41,8 +41,8 @@ pub fn refusal(
         "{what}. Outline {} first: `map_file path=\"{first}\"`{} from the codeglance MCP server, \
          or `codeglance file {command}` in Bash. Then read only the lines you need, from the \
          outline's ranges: Read with offset and limit, or `sed -n <first>,<last>p {command}`; or \
-         one definition by its name: `read_symbol name=\"<name>\"`, or `codeglance read <name>` \
-         in Bash{}.",
+         definitions by name, several at once: `read_symbol names=[\"<name>\"]`, or \
+         `codeglance read <name> <name>` in Bash{}.",
         match together {
             false => "it",
             true => "them",

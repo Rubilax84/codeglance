@@ -52,7 +52,7 @@ pub enum Command {
     /// Definitions no other file names and their own file only declares:
     /// by name, approximate (of the whole repository without a target).
     Dead { target: Option<String> },
-    /// Where a symbol is defined; several names at once.
+    /// Where symbols are defined: `find A B C`, several names in one call.
     #[command(after_help = EXIT_CODES)]
     Find {
         #[arg(required = true, value_name = "NAME")]
@@ -61,7 +61,7 @@ pub enum Command {
         #[arg(long = "in", value_name = "TARGET")]
         target: Option<String>,
     },
-    /// The source of a definition: its name, or Class.method; several at once.
+    /// The source of definitions: `read A Cart.add`, several names in one call.
     #[command(after_help = EXIT_CODES)]
     Read {
         #[arg(required = true, value_name = "NAME")]
@@ -74,7 +74,7 @@ pub enum Command {
     /// that name it. By name, so a common name gathers other types' calls.
     #[command(after_help = EXIT_CODES)]
     Uses {
-        /// A name, or Class.method; several at once.
+        /// Names or Class.method: `uses A B`, several in one call.
         #[arg(required = true, value_name = "NAME")]
         names: Vec<String>,
         /// How many levels of callers to follow (1: direct uses only).
