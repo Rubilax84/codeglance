@@ -3,8 +3,8 @@ mod support;
 use codeglance::chunk::{Chunk, Span};
 use codeglance::lexical::{FileTerms, query_terms};
 use codeglance::search::{
-    Indexed, SHORT_CHUNK_LINES, SHORT_DEMOTION, Signals, TEST_DEMOTION, WEIGHTS, Weights, demotion,
-    fuse, hits, is_test,
+    COSINE_ALONE, Indexed, SHORT_CHUNK_LINES, SHORT_DEMOTION, Signals, TEST_DEMOTION, WEIGHTS,
+    Weights, demotion, fuse, hits, is_test,
 };
 use codeglance::vectors::{FileVectors, MemoryVectors};
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use support::{FAKE_DIMS, FakeEmbedder, TempRepo, bag_of_words};
 const EVEN: Weights = Weights {
     chunk_words: 1.0,
     file_words: 1.0,
+    demotion: 1.0,
 };
 
 fn order(scores: &[f32]) -> Vec<usize> {
@@ -300,4 +301,16 @@ fn the_words_of_a_file_lift_its_chunks_and_tests_sink() {
             .starts_with("src/lockout.spec.ts"),
         "{answer}"
     );
+}
+
+#[test]
+fn the_cosine_alone_ignores_words_and_demotions() {
+    let signals = Signals {
+        dense: &[0.41, 0.4, 0.3],
+        chunk_words: &[0.0, 5.0, 5.0],
+        file_words: &[0.0, 5.0, 5.0],
+        demotion: &[TEST_DEMOTION, 0.0, 0.0],
+    };
+    assert_eq!(order(&fuse(&signals, COSINE_ALONE)), [0, 1, 2]);
+    assert_eq!(order(&fuse(&signals, WEIGHTS)), [1, 2, 0]);
 }

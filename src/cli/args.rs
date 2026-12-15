@@ -2,6 +2,7 @@
 //! commands, as clap reads them.
 
 use clap::{ArgGroup, Args, Parser, Subcommand};
+use codeglance::eval::question::Splits;
 use codeglance::git_hook::AS_ENV;
 use codeglance::{grammar, review};
 use std::ffi::OsString;
@@ -259,6 +260,29 @@ pub enum Command {
     Hook {
         #[command(subcommand)]
         git: Option<GitHook>,
+    },
+    /// For whoever works on search: the evaluation set (eval/ of
+    /// codeglance's repository) asked of its corpora, cloned by hand at
+    /// their pinned commits; first place, in the ten and MRR per corpus,
+    /// language and split, for the whole formula and the cosine alone.
+    #[command(hide = true)]
+    Eval {
+        /// The folder the corpora are cloned in, one folder each by name.
+        #[arg(long, value_name = "DIR")]
+        corpora: PathBuf,
+        /// The folder of corpora.toml and questions.jsonl.
+        #[arg(long, value_name = "DIR", default_value = "eval")]
+        set: PathBuf,
+        /// Which questions to ask.
+        #[arg(long, value_enum, default_value_t = Splits::All)]
+        split: Splits,
+        /// Where the corpora's outlines and vectors are kept: a folder of
+        /// their own, so an evaluation never fills the user's cache.
+        #[arg(long, value_name = "DIR")]
+        cache: PathBuf,
+        /// The rows and every question's places as one JSON object.
+        #[arg(long)]
+        json: bool,
     },
     /// Moved to envai: forwards to `envai recall`, for the habits and
     /// instructions of the 0.3 releases that had it.

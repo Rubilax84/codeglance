@@ -13,7 +13,8 @@
 //! `chunk` cuts files along their outlines, `embed` turns chunks into
 //! vectors, `vectors` keeps them by blob id (through `store`, like the
 //! outlines), `index` makes or finds a file's vectors, `lexical` counts the words of
-//! every chunk, and `search` ranks chunks by both; `similar` lists the
+//! every chunk, and `search` ranks chunks by both (`eval` measures how well, on a
+//! pinned set of questions); `similar` lists the
 //! code closest to what a change adds, for a reviewer to catch a second
 //! implementation, and `review` where each definition a change touched is
 //! used and tested. `transcript` reads a Claude Code session's history,
@@ -36,6 +37,7 @@ pub mod diff;
 pub mod doctor;
 pub mod download;
 pub mod embed;
+pub mod eval;
 pub mod find;
 pub mod fit;
 pub mod git_hook;

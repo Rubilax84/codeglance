@@ -20,6 +20,13 @@ fn main() {
         Command::Skill => cli::skill::print(),
         Command::Recall { args } => cli::recall::forward(args),
         Command::Grammar { action } => grammar::run(action),
+        Command::Eval {
+            corpora,
+            set,
+            split,
+            cache,
+            json,
+        } => cli::eval::print(&cli, corpora, set, *split, cache, *json),
         Command::Stats {
             sessions,
             config_dir,

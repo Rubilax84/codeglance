@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A repeatable evaluation of `search_code`** (#3). `eval/` holds 120
+  plain-language questions about four public repositories pinned by commit
+  (codeglance and ripgrep in Rust, httpx in Python, zod in TypeScript),
+  half of them held out, and `eval/README.md` how to clone them. The hidden
+  `codeglance eval --corpora <dir> --cache <dir> [--split tune|held|all]
+  [--json]` refuses a corpus off its commit or changed, indexes each into
+  a cache folder of its own, puts every question to the search
+  `search_code` runs under the whole formula and under the cosine alone
+  (`COSINE_ALONE`, a weight for the demotions added to `Weights`), and
+  reports first place, in the ten and MRR per corpus, language and split.
+  First result, 2026-12-15: the formula 40% first and 78% in the ten, the
+  cosine alone 46% and 81%; the table is in `eval/README.md`.
 - **`WHY:`, `NOTE:` and `SAFETY:` comments in the outline** (#9). `map_file`
   and `codeglance file` list them under the definition they stand in (at
   file level outside any), as `SAFETY L31: the buffer was checked above`:

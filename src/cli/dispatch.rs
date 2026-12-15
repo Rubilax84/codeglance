@@ -94,6 +94,7 @@ pub fn run(cli: Cli) -> Result<()> {
         | Command::AgyAllow { .. }
         | Command::Skill
         | Command::Grammar { .. }
+        | Command::Eval { .. }
         | Command::Stats { .. }
         | Command::Recall { .. } => {
             unreachable!("main runs these before looking for a repository")
