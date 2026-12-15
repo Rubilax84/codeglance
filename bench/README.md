@@ -181,6 +181,14 @@ repository kind and task type; on and off are paired within a model.
   move to pnpm.
 - **Skills are off in both arms** (no setting source), so a skill that
   names codeglance is not measured.
+- **A stripped file's name stays in git's index** (skip-worktree hides it
+  from status and the diff, not from `git ls-files`): the agent can see
+  that a CLAUDE.md existed, never what it said.
+- **A run that leaves a background task running** (a test suite started
+  with run_in_background) wakes when the task ends and reports again,
+  and `claude -p` stays up until the timeout. Cost is a running total.
+  Turns, time and tokens are summed over the reports, and a run killed
+  at the timeout is marked `timeout` in the report.
 - **ripgrep's old integration tests look for `rg` beside the test binary**,
   which cargo 1.100 no longer puts there (its build-dir layout): the search
   set's test commands build first and link `target/debug/rg` into place.

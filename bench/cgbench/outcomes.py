@@ -114,18 +114,28 @@ def measure(transcript: Transcript, cwd: str, line_count: LineCount, relevant: t
 
 
 def costs(transcript: Transcript) -> dict:
-    """What the run cost, as `claude -p` reported it in its result event."""
+    """What the run cost, as `claude -p` reported it in its result events.
+
+    A run reports once per answer: a background task that finishes later
+    wakes it and it reports again. The cost is already a running total;
+    turns, time and tokens are per report and are summed.
+    """
     result = transcript.result
-    usage = result.get("usage") or {}
     return {
         "total_cost_usd": result.get("total_cost_usd"),
-        "num_turns": result.get("num_turns"),
-        "duration_ms": result.get("duration_ms"),
-        "input_tokens": usage.get("input_tokens"),
-        "cache_creation_input_tokens": usage.get("cache_creation_input_tokens"),
-        "cache_read_input_tokens": usage.get("cache_read_input_tokens"),
-        "output_tokens": usage.get("output_tokens"),
+        "num_turns": _total(transcript.results, "num_turns"),
+        "duration_ms": _total(transcript.results, "duration_ms"),
+        **{key: _total([r.get("usage") or {} for r in transcript.results], key) for key in USAGE_KEYS},
         "stop": result.get("subtype"),
         "is_error": result.get("is_error"),
+        "reports": len(transcript.results),
     }
+
+
+USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+
+
+def _total(events: list[dict], key: str) -> int | None:
+    values = [event[key] for event in events if event.get(key) is not None]
+    return sum(values) if values else None
 

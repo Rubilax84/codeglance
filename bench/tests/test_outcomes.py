@@ -102,9 +102,21 @@ class Costs(unittest.TestCase):
     def test_from_result(self):
         result = {"total_cost_usd": 1.5, "num_turns": 4, "duration_ms": 900, "subtype": "success",
                   "is_error": False, "usage": {"input_tokens": 3, "output_tokens": 9}}
-        found = outcomes.costs(Transcript(result=result))
+        found = outcomes.costs(Transcript(results=[result]))
         self.assertEqual((found["total_cost_usd"], found["output_tokens"], found["stop"]), (1.5, 9, "success"))
         self.assertIsNone(found["cache_read_input_tokens"])
+        self.assertEqual(found["reports"], 1)
+
+    def test_a_run_woken_again_reports_again(self):
+        """A background task's end wakes the run: the cost is a running
+        total, the turns, time and tokens of each report add up."""
+        first = {"total_cost_usd": 0.05, "num_turns": 57, "duration_ms": 300, "subtype": "success",
+                 "usage": {"output_tokens": 30, "cache_read_input_tokens": 7}}
+        second = {"total_cost_usd": 0.14, "num_turns": 4, "duration_ms": 16, "subtype": "success",
+                  "usage": {"output_tokens": 15}}
+        found = outcomes.costs(Transcript(results=[first, second]))
+        self.assertEqual((found["total_cost_usd"], found["num_turns"], found["duration_ms"], found["output_tokens"],
+                          found["cache_read_input_tokens"], found["reports"]), (0.14, 61, 316, 45, 7, 2))
 
     def test_no_result(self):
         self.assertIsNone(outcomes.costs(Transcript())["total_cost_usd"])

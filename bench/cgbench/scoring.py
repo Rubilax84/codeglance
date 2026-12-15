@@ -44,7 +44,7 @@ def score(run_dir: Path, task: Task, repo: Repo, test_path: list[str], run_tests
         "isolation_problems": isolation.problems(record, meta["arm"]),
     }
     if not task.edits:
-        out["answer"] = navscore.score(str(record.result.get("result") or ""), task.key)
+        out["answer"] = navscore.score(record.answer, task.key)
     else:
         _edits(out, run_dir, copy, task, repo, test_path, run_tests, root)
     (run_dir / "score.json").write_text(json.dumps(out, indent=2))

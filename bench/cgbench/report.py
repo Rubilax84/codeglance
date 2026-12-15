@@ -59,12 +59,18 @@ def _verdict(score: dict):
     return tests
 
 
+def _seconds(score: dict) -> str:
+    """The run's wall time, marked when it was killed at the timeout."""
+    seconds = round(score.get("seconds") or 0)
+    return f"{seconds} timeout" if score.get("timed_out") else str(seconds)
+
+
 def row(score: dict) -> str:
     o, c, d = score["outcomes"], score["cost"], score.get("diff", {})
     spirals = "/".join(str(v) for v in o["spirals"].values())
     cells = [
         score["task"], score.get("model"), score["arm"], c["total_cost_usd"], c["num_turns"],
-        round((c["duration_ms"] or 0) / 1000), c["output_tokens"],
+        _seconds(score), c["output_tokens"],
         o["read_tokens_before_first_edit"], o["turns_before_first_edit"], o.get("read_tokens_total"),
         o.get("turns_to_first_relevant"), o["rereads"],
         o["codeglance_calls"], o["refused_reads"], spirals, _verdict(score), d.get("line_f1"), d.get("files_jaccard"),

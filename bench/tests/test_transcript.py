@@ -72,6 +72,15 @@ class Parse(unittest.TestCase):
 
     def test_result(self):
         self.assertEqual(self.t.result["total_cost_usd"], 0.5)
+        self.assertEqual(transcript.Transcript().result, {})
+
+    def test_every_report_is_kept_and_the_answer_joins_them(self):
+        woken = transcript.parse([
+            json.dumps({"type": "result", "result": "first", "total_cost_usd": 0.1}),
+            json.dumps({"type": "result", "result": "second", "total_cost_usd": 0.2}),
+        ])
+        self.assertEqual((len(woken.results), woken.result["total_cost_usd"], woken.answer),
+                         (2, 0.2, "first\nsecond"))
 
     def test_load(self):
         with tempfile.TemporaryDirectory() as folder:

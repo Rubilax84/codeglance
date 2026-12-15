@@ -26,8 +26,18 @@ class Transcript:
     calls: list[Call] = field(default_factory=list)
     turns: int = 0
     hooks: list[dict] = field(default_factory=list)
-    result: dict = field(default_factory=dict)
+    results: list[dict] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)
+
+    @property
+    def result(self) -> dict:
+        """The last result event: a run whose background task finished after
+        the answer goes on and reports again, so there can be several."""
+        return self.results[-1] if self.results else {}
+
+    @property
+    def answer(self) -> str:
+        return "\n".join(str(result.get("result") or "") for result in self.results)
 
     @property
     def main_calls(self) -> list[Call]:
@@ -63,7 +73,7 @@ def parse(lines: Iterable[str]) -> Transcript:
         elif kind == "user":
             _user(out, event, by_id)
         elif kind == "result":
-            out.result = event
+            out.results.append(event)
     out.turns = len(main_messages)
     return out
 

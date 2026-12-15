@@ -83,7 +83,7 @@ class Stats(unittest.TestCase):
 def score(task, arm, read_tokens=100, cost=0.5, tests=True, kind="small", type="bug", f1=0.5, cg=0,
           discriminate=True, model="sonnet"):
     return {
-        "task": task, "arm": arm, "model": model, "kind": kind, "type": type, "tests_discriminate": discriminate,
+        "task": task, "arm": arm, "model": model, "seconds": 61.2, "timed_out": False, "kind": kind, "type": type, "tests_discriminate": discriminate,
         "outcomes": {"read_tokens_before_first_edit": read_tokens, "turns_before_first_edit": 3, "rereads": 0,
                      "read_tokens_total": None if read_tokens is None else read_tokens * 3,
                      "turns_to_first_relevant": 2,
@@ -122,9 +122,12 @@ class Report(unittest.TestCase):
         self.assertIn("| True* |", report.row(score("a", "on", discriminate=False)))
         no_tests = score("a", "on")
         del no_tests["tests"]
-        no_tests["cost"]["duration_ms"] = None
+        no_tests["seconds"] = None
         cells = [cell.strip() for cell in report.row(no_tests).split("|")[1:-1]]
         self.assertEqual((cells[5], cells[15]), ("0", "-"))
+        killed = score("a", "on")
+        killed.update(seconds=1800.0, timed_out=True)
+        self.assertIn("| 1800 timeout |", report.row(killed))
         no_tests["tests_discriminate"] = False
         self.assertEqual([cell.strip() for cell in report.row(no_tests).split("|")[1:-1]][15], "-")
 
