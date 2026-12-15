@@ -35,6 +35,10 @@ repository inside the served folder (a folder of repositories side by side).
 
 Several definitions are one call, not a grep with `a\|b\|c` and `-A 30`:
 `read` and `find` (and `read_symbol`, `find_symbol`) take up to 8 names.
+Before changing a definition, `codeglance uses <name> [--depth 3]` (the
+`find_uses` tool) lists who uses it and which tests name it, by name, not by
+type. `find`, `read` and `uses` exit 0 for an answer, 3 for a name with
+several definitions, 4 for none (the worst of several names).
 Grep stays right for plain text and for every place a name is used.
 
 ## 2. Reviewing a change

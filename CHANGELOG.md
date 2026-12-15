@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **`codeglance uses <name>` and the `find_uses` tool** (#9). Who uses a
+  definition, asked of any name: its definitions, where each is used, the
+  tests that name it and, with `--depth N` (1 to 3, default 1; `depth` in
+  the tool), its callers up to N levels and the tests reached through them.
+  It is the pass `review` makes of each definition a change adds, taken
+  out so both call it, not a second one. Found by name, so the answer says
+  a common name (`new`, `run`) gathers other types' calls too. Several
+  names in one call as `read` takes them; a name with several definitions
+  lists up to 5 with their own uses, the rest named; `Class.method` takes
+  one. `find_uses` takes `repo` like the lookups and is deferred, read-only
+  and named in the server's instructions.
+- **Exit codes for scripts: `find`, `read` and `uses`** (#9). 0 when every
+  name has one definition (a type's `impl` blocks count as one), 3 when a
+  name has several (all are still printed), 4 when a name has none (the
+  names that start with it are still listed). With several names the worst
+  of them is the status, 3 before 4 before 0; a name past the 8 a call
+  takes, or past the 600 lines, or whose lookup failed, counts as 4. 1
+  stays an error and 2 a usage error. Before, `find` and `read` exited 0
+  with "no definition of `X`" on stdout; a script that relied on that
+  should read 4. The MCP tools are unchanged: their text is the same.
 - **An orientation experiment at a subagent's start** (#6). Each subagent
   is drawn into an arm by a hash of its id: 70 in a hundred
   (`orientation`) start with five lines on how to look code up (several

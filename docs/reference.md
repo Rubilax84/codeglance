@@ -273,12 +273,33 @@ so every path goes through one guard:
   repository of the user's.
 - It talks only over stdio.
 
+## Exit codes of `find`, `read` and `uses`
+
+For a script: the status says what the lookup came to, the text on stdout
+is printed whole in every case.
+
+| status | meaning |
+| --- | --- |
+| 0 | every name has one definition: the answer is on stdout. A type and its `impl` blocks are one definition |
+| 3 | a name has several definitions (ambiguous): all are listed, up to the usual caps; `Class.method`, or `--in <target>`, takes one |
+| 4 | a name has no definition: stdout says so and lists the names that start with it |
+| 1 | an error (not a repository, a path that is no target, a bad ref) |
+| 2 | a usage error (no name, `--depth` outside 1 to 3) |
+
+With several names the worst of them is the status: 3 if any is
+ambiguous, else 4 if any has none, else 0. A name that was not looked up
+(past the 8 a call takes or the 600 lines, said on stdout) or whose lookup
+failed counts as having none. `find` matches the name in any case and
+counts only a definition of exactly that name: `find cart` where only
+`CartItem` exists is 4, with `CartItem` listed. The MCP tools print the same
+text and carry no status.
+
 ## Limits
 
 - An answer is at most 400 lines, then `… N more (narrow the path)`;
   `find_symbol` lists at most 50 definitions, `read_symbol` shows 3 of 120
   lines each; asked several names at once, both take at most 8 and stop
-  past 600 lines together, at a name's end, naming the rest; `review` 100 definitions and 5 files of uses for each.
+  past 600 lines together, at a name's end, naming the rest; `review` 100 definitions and 5 files of uses for each; `uses` follows 5 definitions of a name, lists the rest, and shows 5 files and 5 lines of each file for uses and 8 callers and tests reached.
 - Every answer, over MCP and on the command line, has each line cut at
   400 characters (`… N more`) and the whole cut at 64 KiB on a line's end
   (`… N more lines past 65536 bytes`), so a minified file or a generated

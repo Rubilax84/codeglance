@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn no_listed_input_schema_carries_the_schema_key_an_array_type_or_a_format() {
         let tools = every_tool().list_all();
-        assert_eq!(tools.len(), 12, "every tool is listed");
+        assert_eq!(tools.len(), 13, "every tool is listed");
         for tool in tools {
             let mut found = Vec::new();
             leftovers(
@@ -180,7 +180,7 @@ mod tests {
     /// required ones alone, then every one, with the optional ones plain.
     #[test]
     fn every_tool_still_takes_a_call_written_from_its_slim_schema() {
-        use super::super::{board::*, dead::*, review::*, structure::*};
+        use super::super::{board::*, dead::*, review::*, structure::*, uses::*};
         fn takes<T: serde::de::DeserializeOwned>(args: Value) {
             serde_json::from_value::<T>(args.clone()).unwrap_or_else(|e| panic!("{args}: {e}"));
         }
@@ -196,6 +196,8 @@ mod tests {
         takes::<SearchCodeArgs>(json!({"query": "q", "target": "app", "repo": "/r"}));
         takes::<ReviewDiffArgs>(json!({"ref": "origin/main"}));
         takes::<ReviewDiffArgs>(json!({"ref": "origin/main", "depth": 2}));
+        takes::<FindUsesArgs>(json!({"name": "f"}));
+        takes::<FindUsesArgs>(json!({"name": ["f", "A.g"], "depth": 3, "repo": "/r"}));
         takes::<DeadCodeArgs>(json!({"target": "app", "repo": "/r"}));
         takes::<NoteArgs>(json!({"text": "t"}));
         takes::<ClaimArgs>(json!({"files": ["a"]}));

@@ -18,19 +18,72 @@ pub const MOST_NAMES: usize = 8;
 /// One answer of a name is at most three definitions of 120 lines.
 pub const MOST_LINES: usize = 600;
 
+/// What a name came to, for a script: the exit status of `find`, `read`
+/// and `uses`. Declared worst last, so the worst of several is the largest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Status {
+    /// Exactly one definition answered.
+    Answered,
+    /// No definition of that name.
+    Missing,
+    /// More than one definition has the name: all are listed, none chosen.
+    Ambiguous,
+}
+
+/// The exit status of an answer.
+pub const EXIT_ANSWERED: i32 = 0;
+/// The exit status when a name has several definitions.
+pub const EXIT_AMBIGUOUS: i32 = 3;
+/// The exit status when a name has none.
+pub const EXIT_MISSING: i32 = 4;
+
+impl Status {
+    pub fn exit_code(self) -> i32 {
+        match self {
+            Status::Answered => EXIT_ANSWERED,
+            Status::Ambiguous => EXIT_AMBIGUOUS,
+            Status::Missing => EXIT_MISSING,
+        }
+    }
+
+    /// The status of a definition count: none, one or several.
+    pub fn of_count(definitions: usize) -> Status {
+        match definitions {
+            0 => Status::Missing,
+            1 => Status::Answered,
+            _ => Status::Ambiguous,
+        }
+    }
+}
+
+/// What a lookup of one or several names says, and its status: the worst of
+/// the names', an ambiguous one before a missing one, so 0 means every name
+/// was answered by one definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answered {
+    pub text: String,
+    pub status: Status,
+}
+
 /// One name's answer: its whole text, and the line said instead among
 /// several when nothing of that name was found (with the line naming the
 /// files not read, when there are any: the definition may be in one).
 pub struct Answer {
     pub text: String,
     pub missing: Option<String>,
+    pub status: Status,
 }
 
 impl Answer {
     pub fn found(text: String) -> Answer {
+        Answer::with(text, Status::Answered)
+    }
+
+    pub fn with(text: String, status: Status) -> Answer {
         Answer {
             text,
             missing: None,
+            status,
         }
     }
 }
@@ -48,30 +101,36 @@ pub fn names(asked: &str) -> Vec<&str> {
 
 /// The answer to every name in `asked`, `one` answering each: one name's
 /// own answer, or several joined by a blank line.
-pub fn answer(asked: &str, mut one: impl FnMut(&str) -> Result<Answer>) -> Result<String> {
+pub fn answer(asked: &str, mut one: impl FnMut(&str) -> Result<Answer>) -> Result<Answered> {
     let names = names(asked);
     match names.as_slice() {
         [] => bail!("give a name to look for"),
-        [name] => Ok(one(name)?.text),
+        [name] => {
+            let Answer { text, status, .. } = one(name)?;
+            Ok(Answered { text, status })
+        }
         _ => Ok(joined(&names, one)),
     }
 }
 
-fn joined(names: &[&str], mut one: impl FnMut(&str) -> Result<Answer>) -> String {
+fn joined(names: &[&str], mut one: impl FnMut(&str) -> Result<Answer>) -> Answered {
     let (looked, past_count) = names.split_at(names.len().min(MOST_NAMES));
     let mut blocks: Vec<String> = Vec::new();
     let mut lines = 0;
     let mut left: &[&str] = &[];
+    let mut status = Status::Answered;
     for (at, name) in looked.iter().enumerate() {
-        let block = match one(name) {
+        let (block, named) = match one(name) {
             Ok(Answer {
                 missing: Some(line),
+                status,
                 ..
-            }) => line,
-            Ok(Answer { text, .. }) => text,
-            Err(error) => format!("`{}`: {error}", echoed(name)),
+            }) => (line, status),
+            Ok(Answer { text, status, .. }) => (text, status),
+            Err(error) => (format!("`{}`: {error}", echoed(name)), Status::Missing),
         };
         let taken = block.lines().count();
+        status = status.max(named);
         if !blocks.is_empty() && lines + taken > MOST_LINES {
             left = &looked[at..];
             break;
@@ -80,6 +139,8 @@ fn joined(names: &[&str], mut one: impl FnMut(&str) -> Result<Answer>) -> String
         blocks.push(block);
     }
     if !left.is_empty() {
+        // Names whose answers were left out were not answered either.
+        status = status.max(Status::Missing);
         blocks.push(format!(
             "… not shown, past {MOST_LINES} lines: {}: ask for them in another call",
             listed(left)
@@ -90,8 +151,13 @@ fn joined(names: &[&str], mut one: impl FnMut(&str) -> Result<Answer>) -> String
             "… not looked up, at most {MOST_NAMES} names a call: {}",
             listed(past_count)
         ));
+        // A name not looked up is not answered.
+        status = status.max(Status::Missing);
     }
-    blocks.join("\n\n")
+    Answered {
+        text: blocks.join("\n\n"),
+        status,
+    }
 }
 
 /// `` `A`, `B` ``.
@@ -129,10 +195,11 @@ mod tests {
             Ok(Answer {
                 text: "no definition named exactly `X`; these start with it:\nXy".into(),
                 missing: Some("short".into()),
+                status: Status::Missing,
             })
         };
         assert_eq!(
-            answer("X", missing).unwrap(),
+            answer("X", missing).unwrap().text,
             "no definition named exactly `X`; these start with it:\nXy"
         );
         assert!(answer("X", |_| Err(anyhow!("bad target"))).is_err());
@@ -144,11 +211,13 @@ mod tests {
             "Gone" => Ok(Answer {
                 text: "long\ntext".into(),
                 missing: Some("no definition of `Gone`".into()),
+                status: Status::Missing,
             }),
             "Broken" => Err(anyhow!("unreadable")),
             name => found(name),
         })
-        .unwrap();
+        .unwrap()
+        .text;
         assert_eq!(
             text,
             "def A\n\nno definition of `Gone`\n\ndef B\n\n`Broken`: unreadable"
@@ -163,7 +232,8 @@ mod tests {
             looked += 1;
             found(name)
         })
-        .unwrap();
+        .unwrap()
+        .text;
         assert_eq!(looked, MOST_NAMES);
         assert!(
             text.ends_with(&format!(
@@ -180,7 +250,8 @@ mod tests {
             "D" => found(name),
             _ => Ok(Answer::found(format!("{name}\n{half}"))),
         })
-        .unwrap();
+        .unwrap()
+        .text;
         assert!(
             text.starts_with("A\n") && text.contains("\n\nB\n"),
             "{text}"
@@ -200,11 +271,94 @@ mod tests {
             "A" => Ok(Answer::found(long.clone())),
             name => found(name),
         })
-        .unwrap();
+        .unwrap()
+        .text;
         assert!(text.starts_with(&long), "the first answer whole");
         assert!(
             text.ends_with("`B`: ask for them in another call"),
             "{text}"
         );
+    }
+
+    fn said(status: Status) -> Result<Answer> {
+        Ok(Answer::with("text".into(), status))
+    }
+
+    fn status_of(asked: &str, per_name: &[(&str, Status)]) -> Status {
+        answer(asked, |name| {
+            let (_, status) = per_name.iter().find(|(n, _)| *n == name).unwrap();
+            said(*status)
+        })
+        .unwrap()
+        .status
+    }
+
+    #[test]
+    fn the_exit_codes_are_0_for_an_answer_3_for_an_ambiguous_name_4_for_none() {
+        assert_eq!(Status::Answered.exit_code(), 0);
+        assert_eq!(Status::Ambiguous.exit_code(), 3);
+        assert_eq!(Status::Missing.exit_code(), 4);
+        assert_eq!(Status::of_count(0), Status::Missing);
+        assert_eq!(Status::of_count(1), Status::Answered);
+        assert_eq!(Status::of_count(2), Status::Ambiguous);
+    }
+
+    #[test]
+    fn one_name_is_its_own_status() {
+        for status in [Status::Answered, Status::Missing, Status::Ambiguous] {
+            assert_eq!(status_of("A", &[("A", status)]), status);
+        }
+    }
+
+    #[test]
+    fn several_names_come_to_the_worst_status_ambiguous_before_missing() {
+        use Status::*;
+        let of = |a, b, c| status_of("A B C", &[("A", a), ("B", b), ("C", c)]);
+        assert_eq!(of(Answered, Answered, Answered), Answered);
+        assert_eq!(of(Answered, Missing, Answered), Missing);
+        assert_eq!(of(Missing, Missing, Missing), Missing);
+        assert_eq!(of(Answered, Ambiguous, Answered), Ambiguous);
+        assert_eq!(of(Missing, Ambiguous, Answered), Ambiguous);
+    }
+
+    #[test]
+    fn a_failed_lookup_or_a_name_not_looked_up_is_not_an_answer() {
+        let failed = answer("A B", |name| match name {
+            "B" => Err(anyhow!("unreadable")),
+            _ => said(Status::Answered),
+        })
+        .unwrap();
+        assert_eq!(failed.status, Status::Missing);
+        let asked: Vec<String> = (0..MOST_NAMES + 1).map(|n| format!("n{n}")).collect();
+        let past = answer(&asked.join(" "), |_| said(Status::Answered)).unwrap();
+        assert_eq!(
+            past.status,
+            Status::Missing,
+            "the ninth name was not looked up"
+        );
+    }
+
+    #[test]
+    fn answered_names_left_out_past_the_most_lines_are_not_an_answer() {
+        let half = "x\n".repeat(MOST_LINES / 2 - 2);
+        let left = answer("A B C", |name| Ok(Answer::found(format!("{name}\n{half}")))).unwrap();
+        assert!(left.text.contains("not shown"), "{}", left.text);
+        assert_eq!(left.status, Status::Missing);
+    }
+
+    #[test]
+    fn a_name_left_out_past_the_most_lines_is_not_an_answer_but_keeps_its_ambiguity() {
+        let half = "x\n".repeat(MOST_LINES / 2 - 2);
+        let left = answer("A B C", |name| {
+            let status = if name == "C" {
+                Status::Ambiguous
+            } else {
+                Status::Answered
+            };
+            Ok(Answer::with(format!("{name}\n{half}"), status))
+        })
+        .unwrap();
+        assert!(left.text.contains("not shown"), "{}", left.text);
+        assert_eq!(left.status, Status::Ambiguous);
     }
 }

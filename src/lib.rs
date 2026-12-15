@@ -46,6 +46,7 @@ pub mod hook;
 pub mod index;
 pub mod jsonc;
 pub mod lexical;
+pub mod lookup;
 pub mod named;
 pub mod neighbours;
 pub mod nesting;

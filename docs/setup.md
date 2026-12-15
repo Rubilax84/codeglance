@@ -85,7 +85,7 @@ tools meant to come before a Read or a grep (`map_file`, `find_symbol`,
 {"anthropic/alwaysLoad": true}` and come in the prompt from the first turn,
 with no configuration. Other clients ignore the key. The rest are left
 deferred, called once a task or less: the board's tools, `list_projects`,
-`review_diff` and `dead_code`. The server's instructions name them, so a
+`review_diff`, `find_uses` and `dead_code`. The server's instructions name them, so a
 tool search finds them when they are needed.
 
 The server's instructions end with a cheat sheet, one line a tool: what

@@ -7,6 +7,7 @@
 use super::{Server, reply};
 use crate::repo::ONE_REPOSITORY;
 use crate::review::CHAIN_DEPTH;
+use crate::roots::Chosen;
 use anyhow::anyhow;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
@@ -34,8 +35,12 @@ impl Server {
         )
     )]
     async fn review_diff(&self, Parameters(args): Parameters<ReviewDiffArgs>) -> CallToolResult {
-        let Some(review) = self.review.clone() else {
-            return reply(Err(anyhow!(ONE_REPOSITORY)));
+        let review = match self.roots.choose(None) {
+            Ok(Chosen {
+                review: Some(review),
+                ..
+            }) => review,
+            _ => return reply(Err(anyhow!(ONE_REPOSITORY))),
         };
         let depth = args.depth.unwrap_or(CHAIN_DEPTH);
         let answer =

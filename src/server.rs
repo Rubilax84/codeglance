@@ -9,6 +9,7 @@ mod dead;
 mod review;
 mod schema;
 mod structure;
+mod uses;
 
 use crate::board::{Board, Callers, Seat, Seats};
 use crate::embed::Embedder;
@@ -38,8 +39,8 @@ const INSTRUCTIONS: &str = "Prefer these tools to Read and grep in Bash: they an
 for a fraction of the tokens. Before reading a source file over about 400 lines, call map_file, \
 then Read only the range you need. Find a definition with find_symbol, not grep; see its code \
 with read_symbol, several names in one call (Read the lines before editing them). See what a directory holds with \
-map_project; list_projects names a monorepo's projects. Use grep in Bash for text and every use \
-of a name. Most tools take `repo`, to ask about another repository in this folder.";
+map_project; list_projects names a monorepo's projects. find_uses lists who uses a \
+definition and the tests naming it; use grep in Bash for text. Most tools take `repo`, to ask about another repository in this folder.";
 const SEARCH_INSTRUCTIONS: &str = " Not knowing the name, ask search_code what the code does \
 before guessing names with grep.";
 /// One line a tool, with what it takes: for a client whose tools load
@@ -53,7 +54,7 @@ const SEARCH_TOOL: &str = "search_code";
 /// behind tool search: an agent skips the search step, so a deferred tool is a tool never called.
 pub const ALWAYS_LOAD_META: &str = "anthropic/alwaysLoad";
 /// The tools meant to be called before Read and grep, listed up front. The
-/// rest (the board's, list_projects, review_diff, dead_code) are called
+/// rest (the board's, list_projects, review_diff, find_uses, dead_code) are called
 /// once a task or less: deferred, they cost a tool search when used
 /// instead of their schemas in every request, and the instructions name
 /// them so that search finds them.
@@ -74,17 +75,15 @@ pub struct Server {
     /// The seats at the repository's board of the session and of its
     /// subagents; none without a home.
     seats: Option<Arc<Seats>>,
-    /// The review of the repository served; none for a folder of them, or
-    /// outside every repository.
-    review: Option<Arc<Review>>,
     tool_router: ToolRouter<Self>,
 }
 
 impl Server {
     /// Without `search` the search_code tool is not listed at all, nor
     /// the board's tools without `seats`. review_diff and dead_code are
-    /// always listed; review_diff refuses without `review`.
+    /// always listed; review_diff and find_uses refuse without a review.
     pub fn new(roots: Roots, seats: Option<Seats>, review: Option<Review>) -> Self {
+        let roots = roots.reviewing(review);
         let mut tool_router = Self::structure_router();
         let searches = roots.searches();
         if !searches {
@@ -99,13 +98,13 @@ impl Server {
             }
         }
         tool_router.merge(Self::review_router());
+        tool_router.merge(Self::uses_router());
         tool_router.merge(Self::dead_router());
         schema::slim_router(&mut tool_router);
         Server {
             roots: Arc::new(roots),
             searches,
             seats: seats.map(Arc::new),
-            review: review.map(Arc::new),
             tool_router,
         }
     }

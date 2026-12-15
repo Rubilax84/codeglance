@@ -19,7 +19,7 @@ const NOTE: &str = "Uses are names in code, not in comments or strings: \"used\"
 or one importing it, \"by name\" with no import of it, maybe another symbol or an injected use. \
 Second implementations: codeglance similar --diff";
 /// Said once under a map that follows callers.
-const CHAIN_NOTE: &str = "Callers and the tests reached through them are followed by name, \
+pub(super) const CHAIN_NOTE: &str = "Callers and the tests reached through them are followed by name, \
 not by types or imports: approximate, a name too common is not followed";
 /// Of the callers above the direct ones, and of the tests reached, at most
 /// this many are listed.
@@ -36,6 +36,25 @@ pub fn review(rows: &[Row], reaches: &[Reach], shapes: &[Shape], reference: &str
     if rows.is_empty() {
         return format!("no definition in code (tests left out) changed since {reference}");
     }
+    let (mut lines, chained) = definitions(rows, reaches);
+    if rows.len() > ROWS_MAX {
+        lines.push(format!(
+            "… {} more definitions: review the change in parts",
+            rows.len() - ROWS_MAX
+        ));
+    }
+    lines.extend(grown(shapes));
+    if chained {
+        lines.push(format!("{CHAIN_NOTE}."));
+    }
+    lines.push(format!("{NOTE} {reference}"));
+    lines.join("\n")
+}
+
+/// Each of the first `ROWS_MAX` of `rows` under its file, the file once for
+/// the rows in a row: the definition, where it is used and tested, and
+/// what its callers reach; and whether any of them followed callers.
+pub(super) fn definitions(rows: &[Row], reaches: &[Reach]) -> (Vec<String>, bool) {
     let mut lines = Vec::new();
     let mut file = None;
     let mut chained = false;
@@ -62,18 +81,7 @@ pub fn review(rows: &[Row], reaches: &[Reach], shapes: &[Shape], reference: &str
             chained = true;
         }
     }
-    if rows.len() > ROWS_MAX {
-        lines.push(format!(
-            "… {} more definitions: review the change in parts",
-            rows.len() - ROWS_MAX
-        ));
-    }
-    lines.extend(grown(shapes));
-    if chained {
-        lines.push(format!("{CHAIN_NOTE}."));
-    }
-    lines.push(format!("{NOTE} {reference}"));
-    lines.join("\n")
+    (lines, chained)
 }
 
 /// `callers  2 up: Seat.look, run; 3 up: main` and `tests reached  3,

@@ -21,6 +21,7 @@ mod imports;
 mod limits;
 pub mod pull_request;
 mod render;
+mod symbol;
 mod uses;
 
 pub use chain::{CHAIN_DEPTH, CHAIN_DEPTH_MAX, CHAIN_HITS_MAX, CHAIN_NAMES_MAX, Reach, Reached};
@@ -28,6 +29,7 @@ pub use evidence::{Renamed, Uses};
 pub use grown::{Part, Shape};
 pub use limits::{Breach, MANY_DEPS, MANY_FIELDS, MANY_METHODS};
 pub use render::{FILES_SHOWN, LINES_SHOWN, ROWS_MAX};
+pub use symbol::{DEFINITIONS_MAX, USES_DEPTH};
 pub use uses::Place;
 
 use crate::cache::FileCache;
@@ -152,22 +154,14 @@ impl Review {
         }
         let changed = changed::definitions(&repo, &self.outlines, &hunks)?;
         let grown = grown::grown(&changed);
-        let defaults = default_exports(&repo, &changed);
-        let names: BTreeSet<&str> = changed
-            .iter()
-            .map(|d| d.name.as_str())
-            .chain(grown.iter().map(|(name, _)| name.as_str()))
-            .chain(defaults.iter().flatten().copied())
-            .collect();
-        let found = uses::find(&repo, &self.outlines, &self.regions, &names)?;
-        let imports = Imports::standard(&repo, &self.regions);
-        let rows = changed
-            .iter()
-            .zip(&defaults)
-            .map(|(definition, default_of)| row(definition, &found, &imports, *default_of))
-            .collect();
+        let (rows, found) = rows_of(
+            &repo,
+            &self.outlines,
+            &self.regions,
+            &changed,
+            grown.iter().map(|(name, _)| name.as_str()).collect(),
+        )?;
         let shapes = grown::shapes(&repo, &self.outlines, &grown, &found)?;
-        drop(imports);
         Ok(Measured {
             repo,
             rows,
@@ -175,6 +169,32 @@ impl Review {
             unsearched,
         })
     }
+}
+
+/// A row per definition of `definitions`, and where every name they go by
+/// (`also` besides) stands in the code: one pass over the repository.
+fn rows_of(
+    repo: &Repo,
+    outlines: &Outlines,
+    regions: &CodeRegions,
+    definitions: &[Definition],
+    also: Vec<&str>,
+) -> Result<(Vec<Row>, Found)> {
+    let defaults = default_exports(repo, definitions);
+    let names: BTreeSet<&str> = definitions
+        .iter()
+        .map(|d| d.name.as_str())
+        .chain(also)
+        .chain(defaults.iter().flatten().copied())
+        .collect();
+    let found = uses::find(repo, outlines, regions, &names)?;
+    let imports = Imports::standard(repo, regions);
+    let rows = definitions
+        .iter()
+        .zip(&defaults)
+        .map(|(definition, default_of)| row(definition, &found, &imports, *default_of))
+        .collect();
+    Ok((rows, found))
 }
 
 /// For each of `changed`, the word its module is imported by when it is
