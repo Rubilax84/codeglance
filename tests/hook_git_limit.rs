@@ -46,7 +46,8 @@ fn subagent_start(cwd: &Path) -> serde_json::Value {
         "session_id": "s1",
         "transcript_path": "/p/s1.jsonl",
         "cwd": cwd,
-        "agent_id": "a1",
+        // Drawn into the orientation arm, the one that lists the repository.
+        "agent_id": "a2",
         "agent_type": "Explore",
     })
 }
@@ -62,7 +63,10 @@ fn a_subagent_start_in_a_hanging_repository_gives_up_at_the_hook_limit() {
     let repo = hanging_repo();
     let (out, took) = timed(subagent_start(repo.root()));
     assert!(took < BOUND, "took {took:?}");
-    assert_eq!(out, "", "nothing listed when git did not answer");
+    assert!(
+        !out.is_empty() && !out.contains("holds"),
+        "nothing listed when git did not answer: {out}"
+    );
 }
 
 #[test]

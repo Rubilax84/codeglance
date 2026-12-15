@@ -3,7 +3,7 @@
 
 use crate::board::Board;
 use crate::repo::Root;
-use crate::sessions::{session_dir, session_name};
+use crate::sessions::{session_dir, session_name, subagent_name};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ impl Memory {
     pub(super) fn of(sessions: &Path, event: &Value) -> Option<Memory> {
         let mut name = session_of(event)?;
         if let Some(agent) = event[AGENT_ID].as_str() {
-            name = format!("{name}-agent-{agent}");
+            name = subagent_name(&name, agent);
         }
         Some(Memory {
             dir: session_dir::of(sessions, &name),

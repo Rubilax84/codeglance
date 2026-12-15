@@ -1,7 +1,7 @@
 //! `SubagentStart`: a subagent starts knowing the shape of the repository
-//! it works in - its top directories, its projects - and which codeglance
-//! tool answers which question, in at most `MAX_LINES` lines added to its
-//! context. A subagent starts with only its prompt; without this its first
+//! it works in - its top directories, its projects - after the lines on
+//! how to look code up (`LOOKUPS`, joined by `subagent_start`), in at most
+//! `MAX_LINES` lines added to its context. A subagent starts with only its prompt; without this its first
 //! calls are `ls`, `find` and greps that map the repository again.
 //!
 //! The repository is listed once and the words kept in a private file of
@@ -14,9 +14,7 @@
 
 mod text;
 
-pub use text::MAX_LINES;
-#[cfg(test)]
-use text::TOOLS_LINE;
+pub use text::{LOOKUPS, MAX_LINES};
 
 use crate::nx;
 use crate::repo::Root;

@@ -60,7 +60,8 @@ fn event(name: &str, cwd: &Path) -> Value {
         "session_id": "s1",
         "transcript_path": "/p/s1.jsonl",
         "cwd": cwd,
-        "agent_id": "a1",
+        // Drawn into the orientation arm: its subagent start lists the repository.
+        "agent_id": "a2",
         "agent_type": "Explore",
         "prompt": "hello",
         "tool_name": "Read",

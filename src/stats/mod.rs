@@ -9,6 +9,7 @@
 //! to CLAUDE.md can be judged by the sessions after it. Only the counts
 //! are printed, never what a session said.
 
+mod arms;
 mod call;
 mod cost;
 mod development;
@@ -21,6 +22,7 @@ mod render;
 mod timestamp;
 mod window;
 
+pub use arms::{ArmTotals, Arms};
 pub use call::{Call, classify, read_file};
 pub use cost::Cost;
 pub use episodes::{Episode, EpisodeSummary, Episodes};
@@ -123,38 +125,47 @@ pub struct Session {
     pub counted_from: Option<String>,
     pub subagents: usize,
     pub counts: Counts,
+    /// Its subagents' counts by the orientation arm each was drawn into.
+    pub arms: Arms,
 }
 
-/// The counts of `paths` in `window`, newest first as given, and all of them.
-pub fn report(paths: &[PathBuf], window: Window) -> String {
-    render::report(&sessions(paths, window))
+/// The counts of `paths` in `window`, newest first as given, and all of
+/// them; with `kept`, the sessions' folders, their subagents by arm too.
+pub fn report(paths: &[PathBuf], window: Window, kept: Option<&Path>) -> String {
+    render::report(&sessions(paths, window, kept))
 }
 
 /// The counts of `paths` in `window` all together, as one JSON object.
-pub fn report_json(paths: &[PathBuf], window: Window) -> String {
-    json::report(&sessions(paths, window))
+pub fn report_json(paths: &[PathBuf], window: Window, kept: Option<&Path>) -> String {
+    json::report(&sessions(paths, window, kept))
 }
 
-fn sessions(paths: &[PathBuf], window: Window) -> Vec<Session> {
+fn sessions(paths: &[PathBuf], window: Window, kept: Option<&Path>) -> Vec<Session> {
     paths
         .iter()
-        .filter_map(|path| session(path, window))
+        .filter_map(|path| session(path, window, kept))
         .collect()
 }
 
-/// The entries of a session and its subagents written in `window`. A file
-/// that is no transcript is no session, nor is one with nothing in the
-/// window.
-pub fn session(path: &Path, window: Window) -> Option<Session> {
+/// The entries of a session and its subagents written in `window`, the
+/// subagents by arm when `kept` holds the sessions' folders. A file that
+/// is no transcript is no session, nor is one with nothing in the window.
+pub fn session(path: &Path, window: Window, kept: Option<&Path>) -> Option<Session> {
     let path = transcript::allowed(path).ok()?;
     let mut counts = Counts::default();
     let mut date = String::new();
     let main = count(&path, false, window, &mut counts, &mut date);
     let mut subagents = 0;
+    let mut arms = Arms::default();
     for subagent in subagent_transcripts(&path, window) {
-        if count(&subagent, true, window, &mut counts, &mut date).counts_transcript() {
+        let mut own = Counts::default();
+        if count(&subagent, true, window, &mut own, &mut date).counts_transcript() {
             subagents += 1;
+            if let Some(arm) = kept.and_then(|kept| Arms::arm_of(kept, &path, &subagent)) {
+                arms.add(arm, &own);
+            }
         }
+        counts.merge(&own);
     }
     if !main.counts_transcript() && subagents == 0 {
         return None;
@@ -165,6 +176,7 @@ pub fn session(path: &Path, window: Window) -> Option<Session> {
         counted_from: main.counted_from(),
         subagents,
         counts,
+        arms,
     })
 }
 

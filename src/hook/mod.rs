@@ -10,8 +10,9 @@
 //! its context crosses a threshold. `board_news` brings the board to a session
 //! without its asking, `board_caller` tells the server which subagent
 //! makes a board call, and `board_session` which session it serves.
-//! `orientation` tells a subagent that starts the shape of the repository
-//! and which tool answers which question. `edit_claim` claims a file on
+//! `subagent_start` draws a subagent that starts into the orientation
+//! experiment's arms: `orientation` tells it how to look code up and the
+//! shape of the repository, or nothing is said. `edit_claim` claims a file on
 //! the board before a session first edits it, and releases its claims at
 //! `SessionEnd`.
 
@@ -35,6 +36,8 @@ mod own_claims;
 mod read_guard;
 mod roster;
 mod same_file;
+mod setting;
+mod subagent_start;
 mod verdict;
 
 pub use board_caller::BoardCaller;
@@ -52,6 +55,7 @@ pub use read_guard::{
 };
 pub use roster::Roster;
 pub use same_file::SameFile;
+pub use subagent_start::SubagentStart;
 pub use verdict::Verdict;
 
 use crate::board::{self, Board};
@@ -119,11 +123,12 @@ pub fn answer(event: &Value) -> Option<Value> {
             joined(SESSION_START, [roster, board])
         }
         SUBAGENT_START => {
+            if !setting::switched_on(std::env::var_os(subagent_start::SETTING_ENV).as_deref()) {
+                return None;
+            }
             let orientation = Orientation::new(home()?.join(ORIENTATION_DIR));
-            joined(
-                SUBAGENT_START,
-                [orientation.context(event, SystemTime::now())],
-            )
+            let start = SubagentStart::new(orientation, sessions_dir());
+            joined(SUBAGENT_START, [start.context(event, SystemTime::now())])
         }
         name @ (USER_PROMPT_SUBMIT | POST_TOOL_USE) => {
             if name == USER_PROMPT_SUBMIT {
@@ -194,7 +199,7 @@ fn board_news(sessions: &std::path::Path) -> Option<BoardNews> {
 /// The claims of the files a session edits, unless the setting turns
 /// them off; without a home none.
 fn edit_claim() -> Option<EditClaim> {
-    if !edit_claim::switched_on(std::env::var_os(edit_claim::SETTING_ENV).as_deref()) {
+    if !setting::switched_on(std::env::var_os(edit_claim::SETTING_ENV).as_deref()) {
         return None;
     }
     let (sessions, boards) = board_places(&sessions_dir().unwrap_or_default())?;

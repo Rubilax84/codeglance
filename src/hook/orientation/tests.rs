@@ -38,8 +38,10 @@ fn a_subagent_starting_in_a_repository_hears_its_shape_and_the_tools() {
         .unwrap();
     assert!(words.contains("holds 2 files"), "{words}");
     assert!(words.contains("  src/ 2: hook"), "{words}");
-    assert!(words.ends_with(TOOLS_LINE));
-    assert!(words.lines().count() <= MAX_LINES);
+    assert!(
+        !words.contains("codeglance read"),
+        "the lookups are joined by the start"
+    );
 }
 
 #[test]
