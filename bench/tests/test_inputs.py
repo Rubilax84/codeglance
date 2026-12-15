@@ -268,9 +268,16 @@ class TestScore(unittest.TestCase):
                 "print(child.pid, flush=True); time.sleep(30)")
         found = self.run_it(code, timeout=1.5)
         grandchild = int(found["tail"].split()[0])
-        time.sleep(0.2)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(grandchild, 0)
+        # killed at once, but an orphan is reaped by init a moment later:
+        # under load a fixed short pause saw it still listed (a flake)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(grandchild, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        self.fail(f"the grandchild {grandchild} outlived the timeout")
 
     def test_tail(self):
         self.assertEqual(len(self.run_it("print('x' * 5000)")["tail"]), testscore.TAIL_CHARS)
