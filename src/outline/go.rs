@@ -23,7 +23,11 @@ impl Outliner for Go {
         let walker = Walker {
             source: source.as_bytes(),
         };
-        Ok(Parsed::of(&tree, walker.declarations(tree.root_node())))
+        Ok(Parsed::of(
+            &tree,
+            source,
+            walker.declarations(tree.root_node()),
+        ))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_go::LANGUAGE))

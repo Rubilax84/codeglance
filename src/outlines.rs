@@ -3,7 +3,9 @@
 
 use crate::cache::OutlineCache;
 use crate::hash::{blob_sha1, verified};
-use crate::outline::{BINARY, LARGE, Outline, Outliners, TEXT, UNREADABLE, shown_symbols};
+use crate::outline::{
+    BINARY, LARGE, Outline, Outliners, TEXT, UNREADABLE, shown_notes, shown_symbols,
+};
 pub use crate::repo::MAX_PARSE_BYTES;
 use crate::repo::{Blob, Repo, read_unless_large};
 use anyhow::{Result, bail};
@@ -138,6 +140,7 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
         lines,
         symbols: Vec::new(),
         parse_errors: false,
+        notes: Vec::new(),
     };
     if is_binary(bytes) {
         return Outline {
@@ -156,6 +159,7 @@ pub(crate) fn parse(outliners: &Outliners, path: &str, bytes: &[u8]) -> Outline 
     Outline {
         symbols: shown_symbols(parsed.symbols),
         parse_errors: parsed.errors,
+        notes: shown_notes(parsed.notes),
         ..only_lines(outliner.language())
     }
 }
@@ -177,6 +181,7 @@ fn unread(parsed_as: &str) -> Outline {
         lines: 0,
         symbols: Vec::new(),
         parse_errors: false,
+        notes: Vec::new(),
     }
 }
 

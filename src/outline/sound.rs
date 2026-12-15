@@ -11,9 +11,10 @@ impl Outline {
     /// Whether every symbol starts on a line of the file, ends on or after
     /// it and no later than the file does, names the line of its name
     /// inside that, holds children that are as sound, and has a name and a
-    /// decorator that show as they are.
+    /// decorator that show as they are; every note is as sound too.
     pub fn is_sound(&self) -> bool {
         self.symbols.iter().all(|symbol| sound(symbol, self.lines))
+            && self.notes.iter().all(|note| note.is_sound(self.lines))
     }
 }
 
@@ -69,6 +70,7 @@ mod tests {
             lines,
             symbols,
             parse_errors: false,
+            notes: Vec::new(),
         }
     }
 

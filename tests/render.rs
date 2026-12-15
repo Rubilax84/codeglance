@@ -30,6 +30,7 @@ fn a_huge_outline_floods_the_context_or_hides_that_it_was_cut() {
         lines: MAX_LINES + 25,
         symbols,
         parse_errors: false,
+        notes: Vec::new(),
     };
     let text = render::file_outline(&outline);
     let lines: Vec<&str> = text.lines().collect();
@@ -200,6 +201,7 @@ fn every_path_and_name_an_answer_prints_is_shown() {
         lines: 1,
         symbols: vec![symbol],
         parse_errors: false,
+        notes: Vec::new(),
     };
     let report = Report {
         findings: vec![Finding {
@@ -268,6 +270,7 @@ fn a_constructor_is_named_once_and_a_member_named_like_its_kind_keeps_its_name()
         lines: 5,
         symbols: vec![class],
         parse_errors: false,
+        notes: Vec::new(),
     };
     let text = render::file_outline(&outline);
     assert!(text.contains("  export constructor L2-2\n"), "{text}");

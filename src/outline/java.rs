@@ -51,7 +51,7 @@ impl Outliner for Java {
         let symbols = named_children(tree.root_node())
             .filter_map(|node| walker.type_declaration(node, false, Depth::top()))
             .collect();
-        Ok(Parsed::of(&tree, symbols))
+        Ok(Parsed::of(&tree, source, symbols))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_java::LANGUAGE))

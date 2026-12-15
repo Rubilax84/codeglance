@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`WHY:`, `NOTE:` and `SAFETY:` comments in the outline** (#9). `map_file`
+  and `codeglance file` list them under the definition they stand in (at
+  file level outside any), as `SAFETY L31: the buffer was checked above`:
+  the line and the first line of the text, cut at 100 characters, so the
+  decision is seen before the edit. Read from the comment nodes of the
+  tree already parsed, in every language outlined and in the script blocks
+  of Vue, Svelte and Astro; only a capital marker and a colon at the start
+  of a comment's text count, never one in a string or in the middle of a
+  comment. Outlines are read again once (`OUTLINER_VERSION` is raised to
+  8; the cache format is the same, an entry without notes still reads).
 - **`codeglance uses <name>` and the `find_uses` tool** (#9). Who uses a
   definition, asked of any name: its definitions, where each is used, the
   tests that name it and, with `--depth N` (1 to 3, default 1; `depth` in

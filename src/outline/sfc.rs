@@ -55,6 +55,9 @@ impl Sfc {
             .symbols
             .iter_mut()
             .for_each(|s| shift(s, block.first_row));
+        parsed.notes = (parsed.notes.into_iter())
+            .map(|note| note.shifted(block.first_row))
+            .collect();
         Ok(parsed)
     }
 }
@@ -71,6 +74,7 @@ impl Outliner for Sfc {
         for block in blocks(source, self.frontmatter) {
             let parsed = self.read_block(&block)?;
             all.symbols.extend(parsed.symbols);
+            all.notes.extend(parsed.notes);
             all.errors |= parsed.errors;
         }
         Ok(all)

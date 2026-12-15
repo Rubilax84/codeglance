@@ -30,7 +30,7 @@ impl Outliner for Rust {
             source: source.as_bytes(),
         };
         let symbols = walker.items(tree.root_node(), Within::Module, Depth::top());
-        Ok(Parsed::of(&tree, symbols))
+        Ok(Parsed::of(&tree, source, symbols))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_rust::LANGUAGE))

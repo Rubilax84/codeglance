@@ -48,7 +48,7 @@ impl Outliner for Python {
             ERROR => walker.recovered(root),
             _ => walker.block(root, Within::Module, Depth::top()),
         };
-        Ok(Parsed::of(&tree, symbols))
+        Ok(Parsed::of(&tree, source, symbols))
     }
     fn grammar(&self) -> Option<Language> {
         Some(Language::new(tree_sitter_python::LANGUAGE))
