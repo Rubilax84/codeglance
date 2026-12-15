@@ -1,0 +1,88 @@
+# The six repositories of the replay bench (#14), each pinned at the commit
+# it was cloned at. Every task's parent and commit is in the pin's history.
+#
+# kind: large (well parsed, >30k LOC, files over 500 lines), small (<10k
+# LOC, short files), awkward (polyglot, or weak typing / codegen / macros).
+# setup: run once in the pinned clone by `bench.py setup`; {deps} is that
+# repository's folder under <repos>/.deps. task_setup: run by the same
+# command in a copy of each task's parent, for dependencies its own lock
+# file names (cargo's cache is shared, so the runs find them offline). links: put into every task copy
+# (and hidden from git), so a test runs without the network.
+# test: the default test command, run in the copy; a task may name its own.
+# test_paths: a regex over paths; the reference commit's files matching it
+# are copied over the agent's result before the tests run.
+
+[[repo]]
+name = "ripgrep"
+url = "https://github.com/BurntSushi/ripgrep"
+pin = "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f"
+kind = "large"
+lang = "rust"
+setup = [["cargo", "fetch"]]
+task_setup = [["cargo", "fetch"]]
+test = ["cargo", "test", "--offline", "-q"]
+# Most of ripgrep's tests are inline (#[cfg(test)]): only tests/ can be
+# overlaid, an inline test of the reference stays the agent's to write.
+test_paths = '^tests/'
+
+[[repo]]
+name = "hono"
+url = "https://github.com/honojs/hono"
+pin = "aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6"
+kind = "large"
+lang = "typescript"
+setup = [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
+links = { node_modules = "{clone}/node_modules" }
+test = ["node_modules/.bin/vitest", "--run", "--project", "main"]
+test_paths = '\.test\.tsx?$'
+
+[[repo]]
+name = "tenacity"
+url = "https://github.com/jd/tenacity"
+pin = "72a0d432ffbd14ef7f5d8d41798a3c296db53cfd"
+kind = "small"
+lang = "python"
+setup = [
+  ["python3.13", "-m", "venv", "{deps}/venv"],
+  ["{deps}/venv/bin/pip", "install", "-q", "pytest", "tornado>=6.0", "typeguard"],
+]
+links = { ".venv" = "{deps}/venv" }
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]
+test_paths = '^tests/'
+
+[[repo]]
+name = "uuid"
+url = "https://github.com/uuidjs/uuid"
+pin = "4337511b5539394296d45d1ce3e07daa51ce968a"
+kind = "small"
+lang = "typescript"
+setup = [["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]]
+links = { node_modules = "{clone}/node_modules" }
+test = ["sh", "-c", "npm run build >/dev/null && node --test dist-node/test/*.js"]
+test_paths = '^src/test/'
+
+[[repo]]
+name = "datasette"
+url = "https://github.com/simonw/datasette"
+pin = "73b866cccf332334e3720e6b3aff92c6c59d7c30"
+kind = "awkward"
+lang = "python+js+sql+html"
+setup = [
+  ["python3.13", "-m", "venv", "{deps}/venv"],
+  ["{deps}/venv/bin/pip", "install", "-q", ".[test]"],
+  ["{deps}/venv/bin/pip", "uninstall", "-q", "-y", "datasette"],
+]
+links = { ".venv" = "{deps}/venv" }
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--ignore=tests/browser"]
+test_paths = '^tests/'
+
+[[repo]]
+name = "express"
+url = "https://github.com/expressjs/express"
+pin = "43fca52d28a422c8be48fd489cbd4f2d6152bab6"
+kind = "awkward"
+lang = "javascript"
+setup = [["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock"]]
+links = { node_modules = "{clone}/node_modules" }
+test = ["node_modules/.bin/mocha", "--require", "test/support/env", "--check-leaks", "test/", "test/acceptance/"]
+test_paths = '^test/'

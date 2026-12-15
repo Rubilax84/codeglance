@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A paired replay bench, `bench/`** (#14). The same coding task runs
+  headless (`claude -p`) with codeglance on and off: 30 tasks replayed
+  from commits of six public repositories (two large, two small, two
+  awkward), each in a fresh copy at the commit's parent with no ref or
+  object of the answer, in Claude Code's sandbox, neither arm loading the
+  user's settings, hooks or CLAUDE.md. It measures what reading tools
+  brought in before the first edit, the turns to it, re-reads, the tests
+  with the reference's test files over the result, closeness to the
+  reference diff and passive "spiral" counts, and reports medians with a
+  bootstrap interval. Not part of the crate; only a 4-run trial has run.
 - **`names`, an array, in `read_symbol`, `find_symbol` and `find_uses`** (#13).
   The schema now shows `names: ["parseConfig", "Cart.add"]` (array of
   strings, at most 8 a call, echoed as before), so a model reading it makes
