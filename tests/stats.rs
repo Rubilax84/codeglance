@@ -540,6 +540,11 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
         "without --json, the text report: {}",
         String::from_utf8_lossy(&text.stdout)
     );
+    assert!(
+        String::from_utf8_lossy(&text.stdout)
+            .contains("\n  none  subagents 1  codeglance 0% of 1 lookups"),
+        "the arms in the text too"
+    );
 }
 
 /// Without `--days` the window is a week, by when a transcript was last
