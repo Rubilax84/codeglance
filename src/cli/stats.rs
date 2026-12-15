@@ -4,13 +4,14 @@
 use super::args::Cli;
 use anyhow::{Context, Result};
 use codeglance::sessions;
+use codeglance::stats::Window;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 const SECONDS_A_DAY: u64 = 24 * 60 * 60;
 
-/// The latest `sessions` of the project, or with `config_dir` every
-/// session written there in the latest `days`; as text, or as JSON.
+/// The latest `sessions` of the project, whole, or with `config_dir` what
+/// every session there wrote in the latest `days`; as text, or as JSON.
 pub fn print(
     cli: &Cli,
     sessions: usize,
@@ -18,22 +19,37 @@ pub fn print(
     days: u64,
     json: bool,
 ) -> Result<()> {
-    let paths = match config_dir {
+    let (paths, window) = match config_dir {
         Some(config) => {
-            let window = Duration::from_secs(days.saturating_mul(SECONDS_A_DAY));
-            let since = SystemTime::now()
-                .checked_sub(window)
-                .unwrap_or(SystemTime::UNIX_EPOCH);
-            sessions::project::transcripts_since(config, since)?
+            let since = window_start(days);
+            (
+                sessions::project::transcripts_since(config, since)?,
+                Window::Since(epoch_seconds(since)),
+            )
         }
-        None => latest_sessions(cli, sessions)?,
+        None => (latest_sessions(cli, sessions)?, Window::Whole),
     };
     let report = match json {
-        true => codeglance::stats::report_json(&paths),
-        false => codeglance::stats::report(&paths),
+        true => codeglance::stats::report_json(&paths, window),
+        false => codeglance::stats::report(&paths, window),
     };
     println!("{report}");
     Ok(())
+}
+
+/// `days` before now, or 1970 for a window past it.
+fn window_start(days: u64) -> SystemTime {
+    let window = Duration::from_secs(days.saturating_mul(SECONDS_A_DAY));
+    SystemTime::now()
+        .checked_sub(window)
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+fn epoch_seconds(at: SystemTime) -> i64 {
+    let seconds = at
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    i64::try_from(seconds.as_secs()).unwrap_or(i64::MAX)
 }
 
 /// The latest transcripts of the project `--repo` names, or the current

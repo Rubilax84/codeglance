@@ -26,8 +26,12 @@ pub fn report(sessions: &[Session]) -> String {
             "" => "no calls  ",
             date => date,
         };
+        let from = match &session.counted_from {
+            Some(from) => format!(" (counted from {from})"),
+            None => String::new(),
+        };
         lines.push(format!(
-            "  {name}  {date}  {}{}",
+            "  {name}  {date}{from}  {}{}",
             line(&session.counts),
             cost_part(&session.counts.cost, true)
         ));
@@ -240,6 +244,7 @@ mod tests {
         let session = Session {
             name: "5e551on".to_owned(),
             date: "2026-12-01".to_owned(),
+            counted_from: None,
             subagents: 0,
             counts: Counts {
                 grep: 1,
@@ -265,6 +270,7 @@ mod tests {
         let session = Session {
             name: "5e551on".to_owned(),
             date: "2026-12-01".to_owned(),
+            counted_from: None,
             subagents: 0,
             counts: Counts {
                 breakdown,

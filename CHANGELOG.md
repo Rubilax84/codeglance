@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **`stats --days N` counts only what was written in the window** (#10).
+  A transcript is still picked by when its file was last written, but its
+  entries are now counted by their own time: calls, answers, cost and
+  rebuilds. A session started days before and resumed inside the window no
+  longer brings its whole history; its line says where counting began,
+  `493adb0c  2026-12-15 (counted from 12-12)`, and the JSON carries the same
+  as `counted_from` per session. A session or subagent that wrote nothing in
+  the window is left out, and a subagent last written before it is not
+  opened. `--sessions N` counts whole sessions, as before.
+
 ## 0.9.1 - 2026-12-13
 
 - `codeglance agy-allow --board` adds the board's tools (`board`, `claim`,
