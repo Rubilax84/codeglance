@@ -1,43 +1,29 @@
 //! The counts as text: one line a session, then all of them together, and
 //! how much each kind of call answered with.
 
-use super::{Arms, Cost, Counts, Session};
+use super::{Cost, Counts, Session, Totals};
 
 const PERCENT: usize = 100;
 const KB: u64 = 1024;
 const MB: u64 = KB * KB;
 const TOP_REST: usize = 10;
+/// The width of the agent's name in a session's line: the longest name's.
+const AGENT_WIDTH: usize = 6;
 
 pub fn report(sessions: &[Session]) -> String {
     if sessions.is_empty() {
         return "no session to count".to_owned();
     }
-    let subagents: usize = sessions.iter().map(|s| s.subagents).sum();
-    let mut lines = vec![format!(
-        "{} and {}, newest first:",
-        counted(sessions.len(), "session"),
-        counted(subagents, "subagent")
-    )];
-    let mut all = Counts::default();
-    let mut arms = Arms::default();
-    for session in sessions {
-        all.merge(&session.counts);
-        arms.merge(&session.arms);
-        let name = crate::sessions::short_name(&session.name);
-        let date = match session.date.as_str() {
-            "" => "no calls  ",
-            date => date,
-        };
-        let from = match &session.counted_from {
-            Some(from) => format!(" (counted from {from})"),
-            None => String::new(),
-        };
-        lines.push(format!(
-            "  {name}  {date}{from}  {}{}",
-            line(&session.counts),
-            cost_part(&session.counts.cost, true)
-        ));
-    }
+    let totals = Totals::of(sessions);
+    let mut lines = vec![header(sessions.len(), totals.subagents)];
+    lines.extend(sessions.iter().map(session_line));
+    lines.extend(agent_lines(sessions));
+    let Totals {
+        counts: all,
+        arms,
+        subagents,
+        ..
+    } = totals;
     lines.push(format!(
         "all: {}{}",
         line(&all),
@@ -80,12 +66,18 @@ pub fn report(sessions: &[Session]) -> String {
         }
     }
     if all.breakdown.main.transcripts > 0 || all.breakdown.subagent.transcripts > 0 {
+        let subagent = match subagents {
+            Some(_) => format!(
+                ", subagent {} ({})",
+                counted(all.breakdown.subagent.turns, "turn"),
+                counted(all.breakdown.subagent.transcripts, "transcript"),
+            ),
+            None => String::new(),
+        };
         lines.push(format!(
-            "turns: main {} ({}), subagent {} ({})",
+            "turns: main {} ({}){subagent}",
             counted(all.breakdown.main.turns, "turn"),
             counted(all.breakdown.main.transcripts, "transcript"),
-            counted(all.breakdown.subagent.turns, "turn"),
-            counted(all.breakdown.subagent.transcripts, "transcript"),
         ));
     }
     let summaries = all.episodes.summaries();
@@ -119,6 +111,54 @@ pub fn report(sessions: &[Session]) -> String {
 }
 
 /// `codeglance 12  grep 3 (bash 1)  lsp 0  read 4 whole, 9 by range`.
+/// The first line: how many sessions, and their subagents when the agent records them.
+fn header(sessions: usize, subagents: Option<usize>) -> String {
+    format!(
+        "{}{}, newest first:",
+        counted(sessions, "session"),
+        subagents
+            .map(|subagents| format!(" and {}", counted(subagents, "subagent")))
+            .unwrap_or_default()
+    )
+}
+
+fn session_line(session: &Session) -> String {
+    let name = crate::sessions::short_name(&session.name);
+    let date = match session.date.as_str() {
+        "" => "no calls  ",
+        date => date,
+    };
+    let from = match &session.counted_from {
+        Some(from) => format!(" (counted from {from})"),
+        None => String::new(),
+    };
+    format!(
+        "  {name}  {:<AGENT_WIDTH$}  {date}{from}  {}{}",
+        session.agent.name(),
+        line(&session.counts),
+        cost_part(&session.counts.cost, true)
+    )
+}
+
+/// One line per agent, only when the sessions come from more than one.
+fn agent_lines(sessions: &[Session]) -> Vec<String> {
+    let by_agent = Totals::by_agent(sessions);
+    if by_agent.len() < 2 {
+        return Vec::new();
+    }
+    by_agent
+        .iter()
+        .map(|(agent, own)| {
+            format!(
+                "{}: {}{}",
+                agent.name(),
+                line(&own.counts),
+                cost_part(&own.counts.cost, false)
+            )
+        })
+        .collect()
+}
+
 fn line(counts: &Counts) -> String {
     format!(
         "codeglance {}  grep {} (bash {})  lsp {}  read {} whole, {} by range",
@@ -134,10 +174,20 @@ fn line(counts: &Counts) -> String {
 /// `  cost 1.2M (in 10, write 5m 20.0k, 1h 3, read 4.0M, out 12.0k)  rebuilds 108
 /// (expired 90, compacted 10, changed 8: #14, #40)`: input-token equivalents,
 /// nothing when no response carried usage. The response numbers are of one
-/// transcript, so a total leaves them out.
+/// transcript, so a total leaves them out. Without writes recorded, only
+/// `  cost 1.2M (in 10, read 4.0M, out 12.0k)`.
 fn cost_part(cost: &Cost, with_numbers: bool) -> String {
     if cost.responses == 0 {
         return String::new();
+    }
+    if cost.writes_unknown() {
+        return format!(
+            "  cost {} (in {}, read {}, out {})",
+            tokens(cost.weighted()),
+            tokens(cost.input),
+            tokens(cost.read),
+            tokens(cost.output)
+        );
     }
     format!(
         "  cost {} (in {}, write 5m {}, 1h {}, read {}, out {})  rebuilds {}{}",
@@ -249,9 +299,10 @@ mod tests {
         let session = Session {
             name: "5e551on".to_owned(),
             date: "2026-12-01".to_owned(),
+            agent: super::super::Agent::Claude,
             counted_from: None,
-            subagents: 0,
-            arms: Arms::default(),
+            subagents: Some(0),
+            arms: super::super::Arms::default(),
             counts: Counts {
                 grep: 1,
                 ..Counts::default()
@@ -276,9 +327,10 @@ mod tests {
         let session = Session {
             name: "5e551on".to_owned(),
             date: "2026-12-01".to_owned(),
+            agent: super::super::Agent::Claude,
             counted_from: None,
-            subagents: 0,
-            arms: Arms::default(),
+            subagents: Some(0),
+            arms: super::super::Arms::default(),
             counts: Counts {
                 breakdown,
                 ..Counts::default()

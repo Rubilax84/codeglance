@@ -44,6 +44,9 @@ pub struct Cost {
     /// The 1-based numbers of the first changed rebuilds in the main
     /// transcript: the ones worth investigating.
     pub changed_at: Vec<usize>,
+    /// Whether the responses told their cache writes apart, and so the
+    /// rebuilds: Claude's do, Codex's record only what was read.
+    pub writes_recorded: bool,
 }
 
 impl Cost {
@@ -55,6 +58,12 @@ impl Cost {
             + self.read as f64 * READ_WEIGHT
             + self.output as f64 * OUTPUT_WEIGHT;
         total.round() as u64
+    }
+
+    /// Whether responses carried usage but no cache writes: then the
+    /// writes and the rebuilds are not known, rather than none.
+    pub fn writes_unknown(&self) -> bool {
+        self.responses > 0 && !self.writes_recorded
     }
 
     pub fn rebuilds(&self) -> usize {
@@ -71,6 +80,7 @@ impl Cost {
         self.expired = self.expired.saturating_add(other.expired);
         self.compacted = self.compacted.saturating_add(other.compacted);
         self.changed = self.changed.saturating_add(other.changed);
+        self.writes_recorded |= other.writes_recorded;
         let room = LISTED_REBUILDS.saturating_sub(self.changed_at.len());
         self.changed_at
             .extend(other.changed_at.iter().take(room).copied());
@@ -161,6 +171,7 @@ impl Tracker {
         cost.read = cost.read.saturating_add(read);
         cost.output = cost.output.saturating_add(field("output_tokens"));
         cost.responses += 1;
+        cost.writes_recorded = true;
         self.responses += 1;
         let at = event["timestamp"]
             .as_str()

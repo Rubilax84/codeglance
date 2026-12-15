@@ -22,8 +22,8 @@ for the map at all, before and after a change to their instructions.
 
 ```
 2 sessions and 3 subagents, newest first:
-  9f1c27ab  2026-12-03  codeglance 77  grep 393 (bash 393)  lsp 0  read 8 whole, 35 by range
-  5d0e84c3  2026-12-02  codeglance 0  grep 458 (bash 458)  lsp 0  read 54 whole, 6 by range
+  9f1c27ab  claude  2026-12-03  codeglance 77  grep 393 (bash 393)  lsp 0  read 8 whole, 35 by range
+  5d0e84c3  claude  2026-12-02  codeglance 0  grep 458 (bash 458)  lsp 0  read 54 whole, 6 by range
 all: codeglance 77  grep 851 (bash 851)  lsp 0  read 62 whole, 41 by range
 codeglance: cli find 6, cli read 1, find_symbol 40, map_file 30
 answers: codeglance 212.4 KB  grep 3.1 MB (bash 3.1 MB)  lsp 0 B  read 640.2 KB whole, 188.0 KB by range  everything else 4.6 MB
@@ -79,7 +79,7 @@ what they wrote in the latest `--days N` (7 by default), subagents
 included. Only the entries whose own time falls in the window are
 counted: calls, answers, cost and rebuilds. A session resumed inside the
 window brings what it did there, not its history, and its line says when
-its counting began, `493adb0c  2026-12-15 (counted from 12-12)`; one that
+its counting began, `493adb0c  claude  2026-12-15 (counted from 12-12)`; one that
 wrote nothing in the window is left out. `--sessions` counts whole
 sessions. `--json` prints all the sessions together
 as one object, for a program to read, with or without `--config-dir`:
@@ -97,6 +97,73 @@ counted from its start. Only the transcripts written in the window are
 opened, a subagent's too; the rest cost a stat each. An opened one is read
 whole, the entries before the window only to follow the cache's clock and
 the calls their answers belong to.
+
+### Codex sessions
+
+Codex's sessions of the project are counted beside Claude Code's: the
+rollouts (`sessions/<year>/<month>/<day>/rollout-*.jsonl`) of the Codex
+directory `CODEX_HOME` names, else `~/.codex`, whose first line says the
+session ran in the project's folder (that folder exactly, not one above
+or below it), the latest `--sessions N` of them. A line under the
+profile names the directory, `codex: ~/.codex` (`(from CODEX_HOME)` when
+the variable moved it); none when there is no such directory. Each
+session's line says its agent, and with both agents in the list a line
+for each comes before `all`:
+
+```
+profile: ~/.claude-work (from envai)
+codex: ~/.codex
+3 sessions and 2 subagents, newest first:
+  9f1c27ab  claude  2026-12-03  codeglance 77  grep 393 (bash 393)  lsp 0  read 8 whole, 35 by range
+  7c4e19d2  codex   2026-12-02  codeglance 2  grep 1 (bash 1)  lsp 0  read 1 whole, 0 by range  cost 69.2k (in 39.9k, read 182.1k, out 2.2k)
+  5d0e84c3  claude  2026-11-30  codeglance 0  grep 458 (bash 458)  lsp 0  read 54 whole, 6 by range
+claude: codeglance 77  grep 851 (bash 851)  lsp 0  read 62 whole, 41 by range
+codex: codeglance 2  grep 1 (bash 1)  lsp 0  read 1 whole, 0 by range  cost 69.2k (in 39.9k, read 182.1k, out 2.2k)
+all: ...
+```
+
+A project with no Claude Code session is no error while Codex has one.
+Codex runs its searches and reads through its shell tool, so a command is
+counted as a `Bash` one is: `rg` searching source is a grep, `cat a.rs`
+a whole read, `sed -n 1,40p` a ranged one, `codeglance find` a codeglance
+call; an MCP tool is counted by its server and tool, so codeglance's own
+are codeglance calls. Both ways Codex writes a call are read: a function
+call with its output, and, when the model writes a script that calls the
+tools itself ("code mode"), each call the script made, completed with its
+answer; the script's own call and output are left out, as its answer
+repeats theirs. A record Codex adds in a newer version is skipped.
+
+What a rollout does not record is left out rather than shown as zero:
+Codex keeps no subagents apart, so the first line has none and `turns`
+no subagent part; it records the input tokens read from the cache but no
+cache write, so its cost shows input, read and output (the same weights,
+which are Anthropic's) and no writes or rebuilds. A turn is a response
+that reported its tokens. In `--json`, every session under
+`cache.sessions` carries `agent` (`claude`, `codex`), `by_agent` holds the
+same totals for each agent present, and what was not recorded is `null`:
+`subagents`, `turns.subagent`, the cache writes and the rebuilds.
+
+`--config-dir` takes a Codex directory too, told by the `sessions/`
+folder in it (a folder named `.claude*` is always Claude Code's), and the
+first line says so: `codex: ~/.codex (from --config-dir)`. Alone it
+counts every project's rollouts of the latest `--days N`; with
+`--sessions N`, the project's latest. Either kind given, only that one is
+read.
+
+Only the day folders that may hold an entry of the window are listed
+(a day folder is named by the local date its session began, so a day's
+margin either way), and of each rollout in them its entries are counted
+by their own time, as a transcript's. A session resumed days later into
+an older day folder is therefore not seen by `--days`. To find the
+project's sessions, only a rollout's first line is read, newest first,
+until `--sessions N` are found; a rollout is read line by line, never
+whole, and a line that holds none of the records counted is not parsed.
+No link is followed, to a day folder or to a rollout. A folder or a path
+a rollout names is compared, never opened, so a `codeglance recall` Codex
+ran is left out as development only when handed a `--transcript`. Of a
+rollout only counts and its session id are printed; an id, or a tool or
+server name, that is not a plain name (letters, digits, `_-.`, at most 64)
+is printed as the file's name or `other`.
 
 ## When it seems not to work: doctor
 

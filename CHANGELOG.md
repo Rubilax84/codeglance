@@ -32,6 +32,22 @@
   stays an error and 2 a usage error. Before, `find` and `read` exited 0
   with "no definition of `X`" on stdout; a script that relied on that
   should read 4. The MCP tools are unchanged: their text is the same.
+
+- **`stats` counts Codex sessions too** (#8). Beside Claude Code's, the
+  project's Codex sessions are counted: the rollouts of `CODEX_HOME`, else
+  `~/.codex`, whose session ran in the project's folder, named on a
+  `codex:` line under the profile. A shell command is counted as a Bash
+  one is (a grep, a read whole or by range, a codeglance command), an MCP
+  tool by its server and tool; calls made from a code-mode script count
+  as the calls they are, the script itself not. Each session's line names
+  its agent (`claude`, `codex`), a line per agent comes before `all` when
+  both are present, and `--json` carries `agent` per session and
+  `by_agent`. What Codex does not record (subagents, cache writes,
+  rebuilds) is left out of the text and `null` in the JSON, not zero.
+  `--config-dir` takes a Codex directory (one holding `sessions/`) and
+  says so; only the day folders of the `--days` window are opened, and of
+  a project's rollouts only the first line until enough are found.
+
 - **An orientation experiment at a subagent's start** (#6). Each subagent
   is drawn into an arm by a hash of its id: 70 in a hundred
   (`orientation`) start with five lines on how to look code up (several
