@@ -15,7 +15,9 @@
   from the large repositories: symptom prompts linted against the
   reference, navigation questions scored by a key, the turns and read
   tokens to the first relevant file), a private set read from outside the
-  repository, and Sonnet and Haiku arms with a budget each.
+  repository, and Sonnet and Haiku arms with a budget each. The first
+  full run (v1, 60 runs, Sonnet) found no effect on those small tasks:
+  `bench/results/2026-12-15.md`.
 - **`names`, an array, in `read_symbol`, `find_symbol` and `find_uses`** (#13).
   The schema now shows `names: ["parseConfig", "Cart.add"]` (array of
   strings, at most 8 a call, echoed as before), so a model reading it makes
