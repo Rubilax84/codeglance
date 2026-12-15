@@ -18,11 +18,12 @@ pub fn print(
     cli: &Cli,
     corpora: &Path,
     set: &Path,
+    questions: &Path,
     splits: Splits,
     cache: &Path,
     json: bool,
 ) -> Result<()> {
-    let set = Set::load(set)?.only(splits);
+    let set = Set::load(set, questions)?.only(splits);
     ensure!(!set.questions.is_empty(), "no questions in that split");
     let embedder = embedder(&cli.model, &cli.tokenizer).context(SETUP)?;
     std::fs::create_dir_all(cache).with_context(|| format!("making {}", cache.display()))?;

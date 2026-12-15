@@ -23,10 +23,11 @@ fn main() {
         Command::Eval {
             corpora,
             set,
+            questions,
             split,
             cache,
             json,
-        } => cli::eval::print(&cli, corpora, set, *split, cache, *json),
+        } => cli::eval::print(&cli, corpora, set, questions, *split, cache, *json),
         Command::Stats {
             sessions,
             config_dir,

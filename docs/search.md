@@ -46,20 +46,24 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   scope), BM25 of the chunk, and BM25 of its whole file (each over the
   question's words: identifiers split at case, `_`, `-` and digits,
   common English words dropped, plurals folded). The score shown is
-  `cosine z + chunk BM25 / best + 2 x file BM25 / best`, less 1 for tests,
+  `cosine z + 0.5 x chunk BM25 / best + file BM25 / best`, less 1 for tests,
   specs, stories, fixtures and mocks (`*.spec.*`, `*_test.go`,
   `test_*.py`, `*_test.py`, `*Test.java`, `*Tests.cs`, a `tests/` folder
-  and the like), so they come after the code they exercise, and less 2 for a chunk of three lines or fewer (a constant, a
+  and the like), so they come after the code they exercise, and less 1 for a chunk of three lines or fewer (a constant, a
   type, a one-line constructor: mostly names, close to many questions and
   the answer to few). On 36 plain-language questions about one TypeScript
-  monorepo this put the right symbol first 53% of the time (cosine alone:
-  19%) and in the ten 89% (47%); on 40 more, written apart and never tuned
-  on, 42% and 78%. That repository and those questions are not public; the
-  repeatable measure is the [evaluation set](../eval/README.md), 120
-  questions about four public repositories in Rust, Python and TypeScript,
-  pinned by commit (`codeglance eval`). On it (2026-12-15) the formula put
-  the answer first 40% of the time and in the ten 78%, the cosine alone
-  46% and 81%.
+  monorepo the formula of 0.9.1 (chunk 1, file 2, short chunks less 2) put
+  the right symbol first 53% of the time (cosine alone: 19%) and in the
+  ten 89% (47%); on 40 more, written apart and never tuned on, 42% and
+  78%. That repository and those questions are not public; the repeatable
+  measure is the [evaluation set](../eval/README.md), 120 questions about
+  four public repositories in Rust, Python and TypeScript, pinned by commit
+  (`codeglance eval`). On it the formula of 0.9.1 put the answer first 40%
+  of the time and in the ten 78%, the cosine alone 46% and 81%; tuned on
+  its `tune` half (#12), the formula above does 44% and 81%, and on the
+  `held` half, never tuned on, 47% and 85% against the cosine's 45% and
+  83%. On 30 questions that name the code (`multipart stream`) it puts the
+  answer first 63% of the time and in the ten 93% (0.9.1: 67% and 83%).
 - **The CLI:** `codeglance index [target]` embeds whatever is not embedded
   yet (progress on stderr, then files, chunks and seconds);
   `codeglance search <query> [--target <target>]` prints what the tool

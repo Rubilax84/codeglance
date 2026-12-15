@@ -22,6 +22,9 @@ use std::path::Path;
 /// The files of a set, in its folder.
 pub const CORPORA_FILE: &str = "corpora.toml";
 pub const QUESTIONS_FILE: &str = "questions.jsonl";
+/// Questions that name the code they ask for, which `QUESTIONS_FILE`
+/// avoids by design: where the words of the files count most.
+pub const IDENTIFIER_QUESTIONS_FILE: &str = "identifier_questions.jsonl";
 
 /// The corpora and the questions about them.
 #[derive(Debug, Clone)]
@@ -31,15 +34,16 @@ pub struct Set {
 }
 
 impl Set {
-    /// The set in `dir`: its `corpora.toml` and `questions.jsonl`.
-    pub fn load(dir: &Path) -> Result<Set> {
-        let read = |name: &str| {
+    /// The set in `dir`: its `corpora.toml` and the questions of
+    /// `questions` (`QUESTIONS_FILE`, or another file of the folder).
+    pub fn load(dir: &Path, questions: &Path) -> Result<Set> {
+        let read = |name: &Path| {
             let path = dir.join(name);
             std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
         };
         Set::new(
-            corpora::parse(&read(CORPORA_FILE)?)?,
-            question::parse(&read(QUESTIONS_FILE)?)?,
+            corpora::parse(&read(Path::new(CORPORA_FILE))?)?,
+            question::parse(&read(questions)?)?,
         )
     }
 

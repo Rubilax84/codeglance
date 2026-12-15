@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **`search_code` ranks closer to the meaning** (#12). The file's words
+  count half as much (`WEIGHTS`: chunk 0.5, file 1, was 1 and 2), and a
+  chunk of three lines or fewer loses 1 instead of 2. At the old weights
+  every chunk of the file that shares the most words with a question
+  gained two standard deviations of the cosine and filled the top ten over
+  the answer, and the constants and types a question asked for sank
+  below longer code. Tuned on the `tune` half of the evaluation set only:
+  on the `held` half the answer comes first for 47% of the questions (was
+  42%; the cosine alone 45%) and in the ten for 85% (82%; 83%), MRR 0.59
+  (0.53; 0.56), at or above the cosine in every language for first place
+  and MRR. `eval/identifier_questions.jsonl` adds 30 questions that name
+  the code, asked with `codeglance eval --questions
+  identifier_questions.jsonl`: 63% first and 93% in the ten (was 67% and
+  83%). eval/README.md has the analysis and both tables.
+
 - **`stats` names why the prompt's prefix changed** (#11). Each `changed`
   rebuild gets a cause from what Claude Code wrote before it:
   `model_switch`, `prompt_rebuilt` (a new prompt snapshot), `tools_loaded`

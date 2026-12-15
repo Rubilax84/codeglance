@@ -110,6 +110,59 @@ fn a_demoted_chunk_ranks_below_code_it_ties_with_but_not_below_far_worse_code() 
     assert!(tie[1] > tie[0], "{tie:?}");
 }
 
+/// The cosines of ten chunks: the answer's first, then `next`, the rest 0.1.
+fn ten(answer: f32, next: &[f32]) -> Vec<f32> {
+    let mut dense = vec![answer];
+    dense.extend_from_slice(next);
+    dense.resize(10, 0.1);
+    dense
+}
+
+#[test]
+fn the_file_that_shares_the_most_words_does_not_bury_an_answer_far_ahead_in_meaning() {
+    // The answer (0) sits in a file that shares none of the question's
+    // words, 2.25 standard deviations of the cosine ahead of two chunks (1,
+    // 2) of the file that shares the most; at the file's old weight of 2
+    // every chunk of that file gained 2.5 to 3 and both passed it (#12).
+    let dense = ten(0.9, &[0.35, 0.35]);
+    let mut chunk_words = vec![0.0; 10];
+    chunk_words[1..3].fill(2.0);
+    let mut file_words = vec![1.0; 10];
+    file_words[0] = 0.0;
+    file_words[1..3].fill(4.0);
+    let fused = fuse(
+        &Signals {
+            dense: &dense,
+            chunk_words: &chunk_words,
+            file_words: &file_words,
+            demotion: &[0.0; 10],
+        },
+        WEIGHTS,
+    );
+    assert_eq!(order(&fused)[0], 0, "{fused:?}");
+}
+
+#[test]
+fn a_short_chunk_well_ahead_in_meaning_stays_first() {
+    // A constant or a type a question asks for, 1.56 standard deviations
+    // of the cosine ahead of the next chunk: a demotion of 2 sank it, one
+    // of 1 leaves it first (#12); a tie still goes to the longer chunk
+    // (a_demoted_chunk_ranks_below_code_it_ties_with_but_not_below_far_worse_code).
+    let dense = ten(0.9, &[0.5]);
+    let mut demotions = vec![0.0; 10];
+    demotions[0] = SHORT_DEMOTION;
+    let fused = fuse(
+        &Signals {
+            dense: &dense,
+            chunk_words: &[0.0; 10],
+            file_words: &[0.0; 10],
+            demotion: &demotions,
+        },
+        WEIGHTS,
+    );
+    assert_eq!(order(&fused)[0], 0, "{fused:?}");
+}
+
 #[test]
 fn a_test_or_a_chunk_of_a_few_lines_loses_before_any_question() {
     let lines = |count: usize| Span {

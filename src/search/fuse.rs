@@ -25,13 +25,20 @@ pub struct Weights {
     pub demotion: f32,
 }
 
-/// Measured on plain-language questions about a TypeScript monorepo: the
-/// file's words count most (a question names what a file is about more
-/// often than what one function does), and any weights from 1 to 4 do
-/// about as well, so these are round numbers rather than a fit.
+/// The file's words count most (a question names what a file is about
+/// more often than what one function does), but every chunk of the file
+/// that matches the words best gains the whole weight: at 2 that file's
+/// chunks, related or not, filled the top ten over an answer the cosine
+/// put first by up to two standard deviations, often in a file of many small
+/// helpers that shares none of the question's words. Halved, with the
+/// chunk's words in the same 1:2 ratio, the words still decide among
+/// chunks of about the same meaning. Chosen on the `tune` half of the
+/// evaluation set (eval/README.md, #12): MRR 0.50 to 0.55 there, 0.53 to
+/// 0.59 on `held` (the cosine alone 0.56), and 0.72 to 0.74 on questions
+/// that name the code.
 pub const WEIGHTS: Weights = Weights {
-    chunk_words: 1.0,
-    file_words: 2.0,
+    chunk_words: 0.5,
+    file_words: 1.0,
     demotion: 1.0,
 };
 
