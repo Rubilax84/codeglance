@@ -2,10 +2,10 @@
 //! `Root::find`, the code `serve` itself starts with, and its projects
 //! counted by `nx::discover`, what list_projects lists.
 
-use super::shown_path::shown_path;
 use super::{Check, Probe};
 use crate::nx;
 use crate::repo::Root;
+use crate::shown_path::shown_path;
 use std::path::{Path, PathBuf};
 
 const NAME: &str = "repository";

@@ -40,8 +40,24 @@ of its parts, so `grep -rn X src && cat a.ts` adds the `cat` to grep too.
 command, path or text from a transcript. A gigabyte of transcripts
 takes about a second.
 
-`--config-dir <DIR>` counts every project's sessions in one Claude Code
-configuration directory instead (the one `CLAUDE_CONFIG_DIR` names),
+The sessions are read from the profile (Claude Code configuration folder)
+the agent in the folder gets, and the first line names it: `--config-dir`
+when given, else `CLAUDE_CONFIG_DIR`, else the profile envai starts in the
+folder (`envai status --json`, waited for a second at most), else
+`~/.claude`. Any but the last says why:
+
+```
+profile: ~/.claude-work (from envai)
+```
+
+With `--json` that line goes to stderr, so stdout stays one object. When
+the profile has no session of the folder and another `~/.claude*` folder
+has some, the error ends with a line naming it and the options that read
+it: `--config-dir ~/.claude-work --sessions 10`.
+
+`--config-dir <DIR>` with `--sessions N` counts the project's latest
+sessions in that profile. Alone, it counts every project's sessions in one
+Claude Code configuration directory instead (the one `CLAUDE_CONFIG_DIR` names),
 what they wrote in the latest `--days N` (7 by default), subagents
 included. Only the entries whose own time falls in the window are
 counted: calls, answers, cost and rebuilds. A session resumed inside the
@@ -151,6 +167,11 @@ so every path goes through one guard:
   `.git/config` reads nothing: such an entry is set aside unread. In a folder of repositories only the directories right under
   it with a `.git` of their own are read; hidden ones, symlinks and loose
   files in the folder are not.
+- `stats` runs `envai status --json` in the project's folder, when no
+  `--config-dir` or `CLAUDE_CONFIG_DIR` names the profile: by argument
+  list, never through a shell, killed after a second. Its answer is used
+  only as the path of an existing absolute folder; envai missing, failing,
+  slow or saying anything else leaves `~/.claude`.
 - `git` is run with argument lists, never through a shell, and runs
   nothing the repository's own config names: no file system monitor,
   filter, external diff, text conversion, signature program, pager or

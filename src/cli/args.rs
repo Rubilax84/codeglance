@@ -3,7 +3,7 @@
 
 use clap::{ArgGroup, Args, Parser, Subcommand};
 use codeglance::git_hook::AS_ENV;
-use codeglance::{grammar, review, sessions};
+use codeglance::{grammar, review};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -118,23 +118,27 @@ pub enum Command {
     },
     /// How the latest sessions of the project in the current directory (and
     /// their subagents) looked things up: codeglance, grep, a language
-    /// server, files read whole or by range; with --config-dir, what the
-    /// sessions of that configuration wrote in the latest days. Also the prompt-cache cost
+    /// server, files read whole or by range; with --config-dir alone, what
+    /// the sessions of every project of that configuration wrote in the
+    /// latest days. The profile read is the one the agent here gets
+    /// (--config-dir, CLAUDE_CONFIG_DIR, envai's, else ~/.claude), named on
+    /// the first line. Also the prompt-cache cost
     /// of each session, in input-token equivalents (not dollars: input x1,
     /// 5m cache write x1.25, 1h write x2, read x0.1, output x5), and the
     /// responses that rebuilt the cache. Only counts are printed.
     Stats {
-        /// How many of the project's latest sessions to count.
+        /// How many of the project's latest sessions to count (default 10);
+        /// with --config-dir, of the project's sessions in that profile.
         #[arg(
             long,
             value_name = "COUNT",
-            default_value_t = sessions::LATEST_SESSIONS,
-            conflicts_with = "config_dir",
+            conflicts_with = "days",
             value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
         )]
-        sessions: usize,
-        /// Count every project's sessions in this Claude Code configuration
-        /// directory (what CLAUDE_CONFIG_DIR names) instead.
+        sessions: Option<usize>,
+        /// Read this Claude Code configuration directory (what
+        /// CLAUDE_CONFIG_DIR names); without --sessions, every project's
+        /// sessions in it.
         #[arg(long, value_name = "DIR")]
         config_dir: Option<PathBuf>,
         /// With --config-dir: what was written in this many latest days,

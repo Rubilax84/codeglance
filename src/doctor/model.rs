@@ -3,9 +3,9 @@
 //! with (`--model`, `--tokenizer`, `$CODEGLANCE_MODEL`, then the defaults).
 //! Only whether the files are there: nothing is loaded.
 
-use super::shown_path::shown_path;
 use super::{Check, Probe};
 use crate::embed::{MODEL_ENV, ModelLocation};
+use crate::shown_path::shown_path;
 use std::ffi::OsString;
 use std::path::PathBuf;
 

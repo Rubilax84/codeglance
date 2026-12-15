@@ -126,6 +126,8 @@ codeglance stats --config-dir ~/.claude --days 3   # every project of one config
 subagents. Work handed to a session of its own (another worktree, another
 folder) is another project to it and shows as no subagents at all: run
 `codeglance stats` from that folder, or `--config-dir` over the last day.
+Its first line names the profile it read (the agent's own here: envai's or
+`CLAUDE_CONFIG_DIR`); check it before trusting the numbers.
 
 Accepting means all three, each time: `similar`, `review`, `stats`. One run
 for the list of grown types is not a review.
