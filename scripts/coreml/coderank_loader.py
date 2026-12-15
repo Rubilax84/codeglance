@@ -31,8 +31,7 @@ def load(model_dir: Path):
     result = model.load_state_dict(load_file(str(model_dir / "model.safetensors")), strict=False)
     if result.missing_keys or result.unexpected_keys:
         raise SystemExit(f"weights did not load: {result}")
-    model.eval()
-    return model, AutoTokenizer.from_pretrained(str(model_dir))
+    return ClsEmbedder(model).eval(), AutoTokenizer.from_pretrained(str(model_dir))
 
 
 class ClsEmbedder(torch.nn.Module):

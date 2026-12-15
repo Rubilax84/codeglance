@@ -2,10 +2,9 @@
 //! model of the command line, the caches in a folder of their own.
 
 use super::args::Cli;
-use super::model::embedder;
+use super::model::required;
 use anyhow::{Context, Result, ensure};
 use codeglance::cache_dir::CacheDir;
-use codeglance::embed::SETUP;
 use codeglance::eval::question::Splits;
 use codeglance::eval::{self, Set, report};
 use codeglance::repo::Root;
@@ -25,7 +24,7 @@ pub fn print(
 ) -> Result<()> {
     let set = Set::load(set, questions)?.only(splits);
     ensure!(!set.questions.is_empty(), "no questions in that split");
-    let embedder = embedder(&cli.model, &cli.tokenizer).context(SETUP)?;
+    let embedder = required(&cli.model, &cli.tokenizer)?;
     std::fs::create_dir_all(cache).with_context(|| format!("making {}", cache.display()))?;
     let cache = cache.canonicalize()?;
     let open = |root: &Root| {

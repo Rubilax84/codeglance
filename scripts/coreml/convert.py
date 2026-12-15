@@ -1,8 +1,11 @@
-"""Converts CodeRankEmbed to Core ML (FP16, CPU + Neural Engine) and checks it against PyTorch at every length.
+"""Converts a model to Core ML (FP16, CPU + Neural Engine) and checks it against PyTorch at every length.
+
+    convert.py [--model NAME] FOLDER OUT.mlpackage      (models.py lists the names; CodeRankEmbed by default)
 
 One fixed-shape model per sequence length, packed as the functions `tokens_<N>` of one
 multifunction .mlpackage that shares the weights. Enumerated shapes were tried first: the
 compute plan put every operation on the CPU (4x slower than CPU-only) and the outputs were NaN.
+Beside the package goes `OUT.json`, the id, dimensions and query prefix codeglance runs it with.
 """
 import sys
 import tempfile
@@ -12,16 +15,16 @@ import coremltools as ct
 import numpy as np
 import torch
 
-from coderank_loader import QUERY_PREFIX, ClsEmbedder, load
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # run with -I: the scripts, never the current folder
+from models import named  # noqa: E402
 
-MODEL_DIR = Path(sys.argv[1])
-OUT = Path(sys.argv[2])
+MODEL, (MODEL_DIR, OUT) = named(sys.argv[1:])
+MODEL_DIR, OUT = Path(MODEL_DIR), Path(OUT)
 SEQ_LENS = (128, 256, 512)
 FUNCTION = "tokens_{}"
 MIN_COSINE = 0.999
 
-model, tok = load(MODEL_DIR)
-embedder = ClsEmbedder(model).eval()
+embedder, tok = MODEL.load(MODEL_DIR)
 
 
 def convert(seq_len, out):
@@ -50,14 +53,15 @@ with tempfile.TemporaryDirectory() as work:
         descriptor.add_function(str(single), src_function_name="main", target_function_name=FUNCTION.format(seq_len))
     descriptor.default_function_name = FUNCTION.format(max(SEQ_LENS))
     ct.utils.save_multifunction(descriptor, str(OUT))
+OUT.with_suffix(".json").write_text(MODEL.description())
 
 samples = [
-    QUERY_PREFIX + "compute the total price of an order with shipping",
+    MODEL.query_prefix + "compute the total price of an order with shipping",
     "function orderTotal(items, shipping) { return items.reduce((s, i) => s + i.price * i.qty, 0) + shipping; }",
     "export class OrdersState { @Action(LoadOrders) load(ctx) { return this.api.list().pipe(tap((rows) => ctx.patchState({ rows }))); } }",
     "fn main() { println!(\"hi\"); }",
     # Real code past 512 tokens, so every length is filled to its last position.
-    (MODEL_DIR / "modeling_hf_nomic_bert.py").read_text()[:8000],
+    Path(torch.nn.modules.module.__file__).read_text()[:8000],
 ]
 # One token repeated is an FP16 stress, not code: its cosine is printed, not gated (0.995 at 256).
 stress = ["a " * 400]

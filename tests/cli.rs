@@ -21,6 +21,31 @@ fn without_a_model_index_and_search_say_how_to_set_one_up() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_model_with_a_broken_description_is_not_used_and_says_why() {
+    let repo = TempRepo::new();
+    repo.write("a.ts", "export function a() {}\n").commit();
+    let models = tempfile::tempdir().unwrap();
+    let package = models.path().join("m.mlpackage");
+    std::fs::create_dir(&package).unwrap();
+    std::fs::write(models.path().join("tokenizer.json"), "{}").unwrap();
+    std::fs::write(models.path().join("m.json"), "{\"id\": \"m\"}").unwrap();
+    for args in [&["search", "anything"][..], &["index"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+            .args(args)
+            .env(MODEL_ENV, &package)
+            .current_dir(repo.root())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(stderr.contains("is not a model description"), "{stderr}");
+        // The model is there: telling them to download one would mislead.
+        assert!(!stderr.contains("codeglance model"), "{stderr}");
+    }
+}
+
 fn stdout(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }

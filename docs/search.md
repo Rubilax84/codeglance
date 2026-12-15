@@ -31,7 +31,14 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   yourself instead, follow that README. Either way it lands in
   `~/.cache/codeglance/`, where codeglance looks by default; elsewhere,
   pass `--model <path to .mlpackage>` (or set `CODEGLANCE_MODEL`), with
-  `tokenizer.json` beside it or `--tokenizer <file>`. Without a model the
+  `tokenizer.json` beside it or `--tokenizer <file>`. Another model
+  converted by those scripts (`--model <name>`) comes with `<name>.json`
+  beside its package: the id its vectors are cached under, their length
+  and the words put before a question; a package without one is
+  CodeRankEmbed, one that cannot be read is refused. Qwen3-Embedding-0.6B
+  and papr-embed-code-1-0.6b were measured that way (#17): better in
+  Python, worse in Rust and TypeScript and over all, at four times the
+  size ([the evaluation set](../eval/README.md)). Without a model the
   server does not list `search_code` at all; on other systems it builds
   and runs without it.
 - **What is embedded:** every TypeScript, JavaScript, Rust, Python, Go, Java, Vue, Svelte and Astro file git knows, cut

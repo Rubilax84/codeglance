@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Another embedding model can be tried without a rebuild** (#17).
+  `scripts/coreml` converts Qwen3-Embedding-0.6B and
+  papr-embed-code-1-0.6b besides CodeRankEmbed (`--model <name>`, a
+  loader per model, the pins in `models.py`) and writes `<name>.json`
+  beside the package: the id its vectors are cached under, their length
+  and the words put before a question. codeglance reads it, so `--model`
+  runs such a package; a package without one is CodeRankEmbed, as the one
+  `codeglance model` installs, and one that cannot be read is refused,
+  never taken for CodeRankEmbed. Measured on the evaluation set, neither
+  replaces CodeRankEmbed: far better in Python (75% first against
+  50-55%), worse in Rust and TypeScript, worse over all on both arms, at
+  four times the size and three times the indexing time
+  (eval/README.md). The default model does not change.
 - **A class is found by what its body says** (#16). `search_code` embeds
   a class as all its lines (cut at 4 KB like any chunk) beside one chunk
   per method, instead of its header alone: `class Proxy:` or `export

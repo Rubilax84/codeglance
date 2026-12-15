@@ -9,7 +9,7 @@ const ORDER_TOTAL: &str = "function orderTotal(items, shipping) {\n  return item
 const PARSE_COLOR: &str = "function parseColor(hex) {\n  return { r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16) };\n}";
 
 fn real() -> Option<Box<dyn Embedder>> {
-    let found = ModelLocation::find(None, None).and_then(embed::open);
+    let found = ModelLocation::find(None, None).and_then(|location| embed::open(location).unwrap());
     if found.is_none() {
         eprintln!("skipped: no Core ML model here ({})", embed::SETUP);
     }
@@ -69,7 +69,11 @@ fn a_package_core_ml_cannot_compile_is_an_error_not_a_crash() {
         model: package,
         tokenizer: real.tokenizer,
     };
-    let error = embed::open(location).unwrap().embed_query("x").unwrap_err();
+    let error = embed::open(location)
+        .unwrap()
+        .unwrap()
+        .embed_query("x")
+        .unwrap_err();
     assert!(format!("{error:#}").contains("Core ML"), "{error:#}");
 }
 

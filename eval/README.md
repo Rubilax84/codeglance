@@ -275,3 +275,107 @@ And on `identifier_questions.jsonl`:
   same code again took 126 s, the variants tried on the way 147-166 s): a
   long class is one input of 512 tokens instead of 128, and classes are
   few beside functions and methods.
+
+### Other models: Qwen3-Embedding-0.6B and papr-embed-code-1-0.6b (#17)
+
+Measured 2026-12-15 on an Apple M5, the ranking of #12 and the chunks of
+#16, each model in a cache of its own, from empty, back to back: the
+three converted the same way (`scripts/coreml`, `--model`), FP16, the
+same 128, 256 and 512 tokens on the Neural Engine. Both Qwen3 models
+are 0.6B parameters and 1024 dimensions, Apache 2.0; papr's is
+Qwen3-Embedding-0.6B fine-tuned for code search (its CoIR score, 77.2
+against Qwen3's ~74.7 and CodeRankEmbed's 60.1, is self-reported, and
+it trained on CoIR's train splits). A question gets the instruction both
+were evaluated with on CoIR's question-to-code tasks (`Instruct: Given a
+question about coding, retrieval code or passage that can solve user's
+question\nQuery:`); code is embedded bare. Another benchmark was running
+on the machine the whole time, so the times are slower than above (the
+CodeRankEmbed run here took 154 s to embed what took 126-132 s before),
+but all three ran under it.
+
+First / in ten / MRR, the whole formula:
+
+| language | split | CodeRankEmbed | Qwen3-Embedding-0.6B | papr-embed-code-1-0.6b |
+|---|---|---|---|---|
+| python | tune | 55% / 80% / 0.68 | 75% / 95% / 0.81 | 80% / 95% / 0.84 |
+| rust | tune | 40% / 80% / 0.55 | 20% / 90% / 0.40 | 35% / 80% / 0.47 |
+| typescript | tune | 45% / 75% / 0.53 | 30% / 65% / 0.40 | 25% / 65% / 0.39 |
+| **all** | tune | 47% / 78% / 0.59 | 42% / 83% / 0.54 | 47% / 80% / 0.57 |
+| python | held | 50% / 100% / 0.65 | 75% / 100% / 0.82 | 70% / 100% / 0.80 |
+| rust | held | 35% / 80% / 0.51 | 15% / 65% / 0.31 | 10% / 75% / 0.29 |
+| typescript | held | 60% / 85% / 0.68 | 40% / 80% / 0.55 | 45% / 85% / 0.61 |
+| **all** | held | 48% / 88% / 0.61 | 43% / 82% / 0.56 | 42% / 87% / 0.57 |
+
+The cosine alone:
+
+| language | split | CodeRankEmbed | Qwen3-Embedding-0.6B | papr-embed-code-1-0.6b |
+|---|---|---|---|---|
+| python | tune | 60% / 90% / 0.70 | 65% / 100% / 0.76 | 65% / 95% / 0.76 |
+| rust | tune | 45% / 80% / 0.57 | 25% / 85% / 0.41 | 40% / 80% / 0.50 |
+| typescript | tune | 50% / 65% / 0.54 | 20% / 50% / 0.33 | 25% / 65% / 0.36 |
+| **all** | tune | 52% / 78% / 0.60 | 37% / 78% / 0.50 | 43% / 80% / 0.54 |
+| python | held | 50% / 85% / 0.63 | 65% / 95% / 0.76 | 60% / 95% / 0.71 |
+| rust | held | 35% / 75% / 0.47 | 15% / 60% / 0.29 | 15% / 70% / 0.28 |
+| typescript | held | 55% / 95% / 0.66 | 30% / 85% / 0.47 | 35% / 90% / 0.54 |
+| **all** | held | 47% / 85% / 0.59 | 37% / 80% / 0.51 | 37% / 85% / 0.51 |
+
+`identifier_questions.jsonl`, formula, then cosine:
+
+| language | n | CodeRankEmbed | Qwen3 | papr | cosine CodeRankEmbed | cosine Qwen3 | cosine papr |
+|---|--:|---|---|---|---|---|---|
+| python | 10 | 70% / 100% / 0.85 | 80% / 100% / 0.88 | 50% / 100% / 0.72 | 60% / 100% / 0.78 | 70% / 100% / 0.78 | 60% / 100% / 0.71 |
+| rust | 10 | 70% / 100% / 0.83 | 60% / 100% / 0.77 | 80% / 100% / 0.88 | 60% / 90% / 0.75 | 50% / 90% / 0.61 | 60% / 100% / 0.70 |
+| typescript | 10 | 30% / 80% / 0.45 | 20% / 70% / 0.34 | 20% / 80% / 0.36 | 40% / 90% / 0.56 | 20% / 90% / 0.39 | 30% / 100% / 0.51 |
+| **all** | 30 | 57% / 93% / 0.71 | 53% / 90% / 0.66 | 50% / 93% / 0.66 | 53% / 93% / 0.70 | 47% / 93% / 0.60 | 50% / 100% / 0.64 |
+
+Cost (indexing from an empty cache, seconds: codeglance / ripgrep /
+httpx / zod; query: one `codeglance search` on httpx, the process
+included, median of 20; per chunk: the model alone on the Neural Engine,
+`placement.py`, 128 / 256 / 512 tokens):
+
+| | CodeRankEmbed | Qwen3-Embedding-0.6B | papr-embed-code-1-0.6b |
+|---|---|---|---|
+| index, s | 62 / 36 / 18 / 38 (154) | 181 / 129 / 39 / 145 (494) | 173 / 139 / 49 / 176 (536) |
+| vectors on disk, 4 corpora | 25.9 MB | 33.9 MB | 33.9 MB |
+| `codeglance search`, median | 0.18 s | 0.88 s | 0.85 s |
+| per chunk, ms | 4.3 / 7.9 / 19.4 | 19.1 / 36.5 / 96.2 | 29.3 / 36.1 / 95.7 |
+| model on disk (`.mlpackage`, and again as `.mlmodelc`) | 263 MB | 1.1 GB | 1.1 GB |
+| memory, eval from empty (max RSS / peak footprint) | 206 MB / 42 MB | 1.43 GB / 169 MB | 1.47 GB (warm-up) / 153 MB |
+
+(papr's run was stopped once in zod and resumed from its cache; its zod
+time is a second run from an empty zod cache.)
+
+What it says:
+
+- **Neither is worth the switch.** Over all 120 questions CodeRankEmbed
+  is first on both arms (formula 48% / 83% / 0.60 against 42% / 82% /
+  0.55 and 44% / 83% / 0.57; cosine 49% / 82% / 0.60 against 37% / 79% /
+  0.50 and 40% / 82% / 0.53), and on the identifier questions too, at a
+  quarter of the size, a third of the indexing time and a fifth of the
+  time per query.
+- **It is not the formula's fault.** The weights of #12 were tuned on
+  CodeRankEmbed's scores, but the Qwen3 models lose on the cosine alone
+  by more than on the formula: the words of the formula make up part of
+  their loss, not cause it.
+- **Python is where they win, and by much**: 75% first against 50-55%,
+  98% in the ten, on both splits and both arms. **Rust and TypeScript are
+  where they lose**: Rust 15-20% first against 35-40%, TypeScript 25-45%
+  against 45-60%; the answer is mostly still in the ten, ranked 2nd to
+  9th behind code of the same shape. Why was not looked into (that would
+  be tuning on `held`); public code-search training sets lean to Python,
+  which would fit.
+- **The instruction moves papr, but not past CodeRankEmbed.** Probed on
+  `tune` only, with papr's code vectors kept (the instruction goes on the
+  question alone): the instruction papr's Core ML card uses
+  (`Given a code search query about a repository, retrieve the source
+  code file that must be read or edited`) gave 52% / 85% / 0.60 (cosine
+  47% / 82% / 0.57), none at all 47% / 82% / 0.56. Measured once on
+  `held` with that instruction: 45% / 88% / 0.59 (cosine 43% / 87% /
+  0.56), and 57% / 93% / 0.69 on the identifier questions: level with
+  CodeRankEmbed at best, at four times the cost. The descriptions of the
+  converted models keep the CoIR instruction above, the one measured from
+  the start.
+- **For a fine-tune (#18), CodeRankEmbed stays the base**: it leads here,
+  and at 137M parameters a fine-tune is a quarter of the work and
+  memory. papr-embed-code-1-0.6b would be the base only if Python alone
+  mattered.
