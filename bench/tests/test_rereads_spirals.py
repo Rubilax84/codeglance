@@ -73,6 +73,9 @@ class Spirals(unittest.TestCase):
         self.assertEqual(spirals.count([Step("read")] * 10)["adrift"], 2)
         self.assertEqual(spirals.count([Step("read")] * 4 + [Step("read", follows=True)] + [Step("read")] * 4)["adrift"], 0)
         self.assertEqual(spirals.count([Step("read")] * 4 + [Step("check")] + [Step("read")] * 4)["adrift"], 0)
+        # an edit is progress: a burst of edits, or reads broken by one, is not drift
+        self.assertEqual(spirals.count([Step("edit")] * 7)["adrift"], 0)
+        self.assertEqual(spirals.count([Step("read")] * 4 + [Step("edit")] + [Step("read")] * 4)["adrift"], 0)
 
 
 if __name__ == "__main__":

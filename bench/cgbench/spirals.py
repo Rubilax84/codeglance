@@ -6,7 +6,9 @@ later change can ask whether spirals are expensive before intervening.
 - repeat: 2 of the last 5 steps were a near-identical search or a re-read;
 - dead_ends: 3 of the last 5 searches came back empty or refused;
 - adrift: 5 steps in a row without following an import (a step whose
-  target appeared in the previous result) or running a check.
+  target appeared in the previous result), running a check or editing:
+  an edit is the agent going on, and a burst of edits to several files
+  is not drift (the v1 run counted it so).
 
 Each counter fires, then starts again from nothing, so one long spiral
 counts once per window rather than once per step.
@@ -46,7 +48,7 @@ def count(steps: list[Step]) -> dict[str, int]:
             if sum(searches) >= DEAD_ENDS:
                 fired["dead_ends"] += 1
                 searches.clear()
-        adrift = 0 if step.follows or step.kind == "check" else adrift + 1
+        adrift = 0 if step.follows or step.kind in ("check", "edit") else adrift + 1
         if adrift >= ADRIFT:
             fired["adrift"] += 1
             adrift = 0
