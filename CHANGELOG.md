@@ -31,6 +31,22 @@
   loses one first place on `held` (55% to 50%) and two of ten on the
   identifier questions (90% to 70%). eval/README.md has both tables.
 
+- **A paired replay bench, `bench/`** (#14). The same coding task runs
+  headless (`claude -p`) with codeglance on and off: 30 tasks replayed
+  from commits of six public repositories (two large, two small, two
+  awkward), each in a fresh copy at the commit's parent with no ref or
+  object of the answer, in Claude Code's sandbox, neither arm loading the
+  user's settings, hooks or CLAUDE.md. It measures what reading tools
+  brought in before the first edit, the turns to it, re-reads, the tests
+  with the reference's test files over the result, closeness to the
+  reference diff and passive "spiral" counts, and reports medians with a
+  bootstrap interval. Not part of the crate. A v2 "search" set (24 tasks
+  from the large repositories: symptom prompts linted against the
+  reference, navigation questions scored by a key, the turns and read
+  tokens to the first relevant file), a private set read from outside the
+  repository, and Sonnet and Haiku arms with a budget each. The first
+  full run (v1, 60 runs, Sonnet) found no effect on those small tasks:
+  `bench/results/2026-12-15.md`.
 - **`names`, an array, in `read_symbol`, `find_symbol` and `find_uses`** (#13).
   The schema now shows `names: ["parseConfig", "Cart.add"]` (array of
   strings, at most 8 a call, echoed as before), so a model reading it makes

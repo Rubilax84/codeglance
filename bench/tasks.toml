@@ -1,0 +1,532 @@
+# The 30 tasks of the replay bench (#14): real commits of repos.toml, 5 a
+# repository. The agent starts at `parent` with every ref and object ahead
+# of it gone, and is given `prompt`: the commit message with issue numbers
+# and trailers taken out, rewritten where it named no problem.
+#
+# type: bug (a local fix, 1-2 files), contract (a signature or a field and
+# its callers), feature (by analogy with a neighbour), anti (configs,
+# templates, strings, tests, CI: where codeglance has nothing to offer).
+# size: S 5-30, M 30-100, L 100-250 changed lines of the reference, lock
+# files and changelogs left out (`lines`).
+# Quotas: 10 bug, 8 contract, 6 feature, 6 anti; 15 S, 10 M, 5 L; 10 per
+# repository kind. `bench.py tasks --check` holds them.
+
+# ---- ripgrep (large, Rust) ----
+
+[[task]]
+id = "rg-utf8-ignore"
+repo = "ripgrep"
+commit = "fdf7d95485ec69c599418b7e7154baa4518fed2c"
+parent = "a95835b2760dc7e17d4e375b2a30cd707c24e849"
+type = "bug"
+size = "S"
+lines = 29
+tests_discriminate = false
+test = ["cargo", "test", "--offline", "-q", "-p", "ignore"]
+prompt = """
+fix: continue reading ignore files after invalid UTF-8 lines
+
+When a .gitignore (or .ignore) file has a line that is not valid UTF-8, the
+error is reported, but every pattern after that line is silently dropped.
+Report the bad line and keep reading the rest of the file.
+"""
+
+[[task]]
+id = "rg-magic-decompress"
+repo = "ripgrep"
+commit = "76b7708a797f84a9c8c781854358dadd08ad536b"
+parent = "96fbf60f427d206681e013dbadb0cff962460b1d"
+type = "bug"
+size = "L"
+lines = 211
+prompt = """
+fix: detect compressed files by magic number, not just extension
+
+With -z/--search-zip, ripgrep only decompresses a file whose name ends in a
+known extension (.gz, .bz2, .xz, ...). A compressed file without such an
+extension is searched as binary. Detect the compression format from the
+file's leading magic bytes as well, so such files are decompressed too.
+"""
+
+[[task]]
+id = "rg-dyn-reader"
+repo = "ripgrep"
+commit = "96fbf60f427d206681e013dbadb0cff962460b1d"
+parent = "203b24c62906aa0db9418719b3b12e89694efd93"
+type = "contract"
+size = "S"
+lines = 20
+tests_discriminate = false
+test = ["cargo", "test", "--offline", "-q", "-p", "grep-searcher"]
+prompt = """
+Erase the reader type R behind `&mut dyn io::Read` in the searcher's
+`search_reader`, so its body is compiled once instead of once per reader
+type. This is fine because the `read` calls are buffered/amortized.
+"""
+
+[[task]]
+id = "rg-glob-not"
+repo = "ripgrep"
+commit = "a3ae2f42a5f6cdc45e850d7d8aa75b3d1c294fea"
+parent = "61f43ca6f29e64afc31792e94d855c6800db12dd"
+type = "feature"
+size = "L"
+lines = 145
+prompt = """
+feat: add new `-G/--glob-not` flag for negating `-g/--glob`
+
+This provides an alternative for users who are annoyed by needing to write
+`-g '!*.rs'` just to exclude files. Now one can write `-G '*.rs'` instead.
+"""
+
+[[task]]
+id = "rg-proto-type"
+repo = "ripgrep"
+commit = "93acfe2d47d46bc2f92a78f1e64098ad0a7b34b5"
+parent = "77d27e82fabfd80de83960a73c2357ac1a03827a"
+type = "anti"
+size = "S"
+lines = 12
+tests_discriminate = false
+test = ["cargo", "test", "--offline", "-q", "-p", "ignore"]
+prompt = """
+ignore/types: add `proto` for filtering to protobuf files
+
+`-t proto` should select *.proto files, as `-t protobuf` already does. Keep
+each alias list sorted, and add a test that checks that they are.
+"""
+
+# ---- hono (large, TypeScript) ----
+
+[[task]]
+id = "hono-escape-param"
+repo = "hono"
+commit = "528c479b63adac93f403633915be864ea9a80626"
+parent = "3df015d5a915268135baa95f744fa07c8a0ac2d7"
+type = "bug"
+size = "S"
+lines = 21
+test = ["node_modules/.bin/vitest", "--run", "src/client/utils.test.ts"]
+prompt = """
+fix(client): escape the parameter name in replaceUrlParam
+
+replaceUrlParam builds a regular expression from each parameter name as is,
+so a name with regex characters in it ('a.b', 'a+', 'a(') is not replaced,
+or matches the wrong segment ('a.b' also matches '/:axb').
+"""
+
+[[task]]
+id = "hono-query-undefined"
+repo = "hono"
+commit = "52944f0642fa0f210711159c549fcd2a96d306f3"
+parent = "2fa7732e1b1b4b81c43a643be2cf22f0947a8d9a"
+type = "contract"
+size = "M"
+lines = 33
+tests_discriminate = false
+test = ["node_modules/.bin/vitest", "--run", "src/request.test.ts", "src/hono.test.ts"]
+prompt = """
+feat(request)!: `query()` and `queries()` may return `undefined`
+
+`c.req.query()` and `c.req.queries()` without a key should be typed
+`Record<string, string | undefined>` and `Record<string, string[] |
+undefined>`, since a key may be absent. Update the callers that relied on
+the old types and note the change in docs/MIGRATION.md.
+"""
+
+[[task]]
+id = "hono-secure-overwrite"
+repo = "hono"
+commit = "0e24cf650659915629e8b3c401a4799dc89604b3"
+parent = "ab74a8dd94e35784a2a456a47f35e8bbd61f9ab9"
+type = "feature"
+size = "M"
+lines = 48
+test = ["node_modules/.bin/vitest", "--run", "src/middleware/secure-headers"]
+prompt = """
+feat(secure-headers): add an overwrite option
+
+secureHeaders() always replaces a header the handler already set (for
+example a stricter Content-Security-Policy on one route). Add an
+`overwrite` option; when it is false, a header the handler set is kept.
+"""
+
+[[task]]
+id = "hono-define-body"
+repo = "hono"
+commit = "9283c1559bad01fb71e68516029b264e0bcc6c8b"
+parent = "6f0a30f9fb3817a7008d1cdc0a540df589338e27"
+type = "feature"
+size = "L"
+lines = 109
+test = ["node_modules/.bin/vitest", "--run", "src/helper/factory"]
+prompt = """
+feat(factory): add the `body` target to `defineHandler()`
+
+Like the other targets of defineHandler(), `body` takes a schema and
+validates the request body with it, whether the body is JSON or a form,
+and hands the parsed value to the handler.
+"""
+
+[[task]]
+id = "hono-mount-esm"
+repo = "hono"
+commit = "302725c9d955e0edbc8f5c4354a67485ddfe20ae"
+parent = "40a3e05337319cc05e1c6f4d6c9795cd8aeaa9dc"
+type = "anti"
+size = "S"
+lines = 7
+tests_discriminate = false
+test = ["node_modules/.bin/vitest", "--run", "src/middleware/mount"]
+prompt = """
+fix(package.json): use the ESM-only layout for the mount export
+
+The `./middleware/mount` export (and its typesVersions entry) still points
+at the old types/ and cjs/ outputs; the mount middleware is built ESM-only,
+like the other new exports.
+"""
+
+# ---- tenacity (small, Python) ----
+
+[[task]]
+id = "ten-ordinal"
+repo = "tenacity"
+commit = "0bdf1d9e5f42b7179e7aae52cb70d26283a4c5ed"
+parent = "d4e868d6b8368c00b5a1fad54de36c2c8c3a0fb3"
+type = "bug"
+size = "S"
+lines = 20
+prompt = """
+Fix ordinal suffix generation for numbers ending in 11, 12, 13
+
+The `find_ordinal` utility assigns "st", "nd" and "rd" to numbers greater
+than 20 that end in 11, 12 or 13 (111 becomes "111st"). They should get
+"th" ("111th", "112th"). Add regression tests.
+"""
+
+[[task]]
+id = "ten-pickle"
+repo = "tenacity"
+commit = "cb320c4d80d8af7e8953dbf40224172a06b9b977"
+parent = "0a3ca8a208a9365f2cae45b83c7673e606d1b563"
+type = "bug"
+size = "L"
+lines = 117
+prompt = """
+fix: make Retrying and retry strategies picklable for multiprocessing
+
+A Retrying object, and the retry strategies, cannot be pickled with the
+standard pickle module, so they cannot be sent to another process.
+"""
+
+[[task]]
+id = "ten-logger-protocol"
+repo = "tenacity"
+commit = "d6e57dd1bd6eb1971bbe57169f98cd9c4f7aae6c"
+parent = "e8d5f3b91b4da34e799c9aeff29e3ee3631047c4"
+type = "contract"
+size = "S"
+lines = 29
+tests_discriminate = false
+prompt = """
+Typing: accept a non-standard logger in the helpers that log something
+
+before_log, after_log and before_sleep_log are typed to take a
+logging.Logger, so a logger that only has a `log` method (loguru,
+structlog) does not type-check. Accept anything with a compatible `log`.
+"""
+
+[[task]]
+id = "ten-wait-exception"
+repo = "tenacity"
+commit = "815c34fec2c8d64fe2bc8a6bdd79bfb41f1938c6"
+parent = "d6e57dd1bd6eb1971bbe57169f98cd9c4f7aae6c"
+type = "feature"
+size = "M"
+lines = 59
+prompt = """
+feat(wait): add `wait_exception` strategy
+
+Add `wait_exception`, which calls a user-defined predicate with the caught
+exception to determine the wait time. Raise `RuntimeError` if the outcome
+has no exception.
+"""
+
+[[task]]
+id = "ten-py315"
+repo = "tenacity"
+commit = "32ac68f0941319c0d2f4fb927f96e4ee29bb46c6"
+parent = "58c45dc02b33012be37ea634c81e01ae9ccd05a0"
+type = "anti"
+size = "S"
+lines = 6
+tests_discriminate = false
+prompt = """
+feat: support Python 3.15
+
+Declare Python 3.15 in the package classifiers and run the test suite on it
+in CI, next to 3.10-3.14. Add a release note.
+"""
+
+# ---- uuid (small, TypeScript) ----
+
+[[task]]
+id = "uuid-native-v4"
+repo = "uuid"
+commit = "afe62323c4408a824755a39d7b971a8ae06f7199"
+parent = "18f9493925c3e0302847cca646e250731eff1b17"
+type = "bug"
+size = "S"
+lines = 25
+tests_discriminate = false
+prompt = """
+fix: v4() never uses native.randomUUID
+
+Since the port to TypeScript, v4() called without options (or with `{}`)
+no longer uses the platform's native randomUUID. Restore that, and add a
+unit test that checks when native randomUUID is used and when it is not.
+"""
+
+[[task]]
+id = "uuid-nsecs-carry"
+repo = "uuid"
+commit = "6adcc1d81bfaeb653c49d9b7ca7b0579244ae60c"
+parent = "ea83515d6a4de13a8f9d253fe772752c9dd7bbbe"
+type = "bug"
+size = "M"
+lines = 72
+prompt = """
+fix(v1): carry nsecs overflow into the timestamp's high bits
+
+The v1/v6 timestamp is `msecs * 10000 + nsecs` in 100-nanosecond intervals.
+v1Bytes() splits it into a 32-bit time_low and a 28-bit time_mid/time_high
+half, but adds nsecs to the low half only and reduces it mod 2^32, so an
+nsecs that pushes it past 2^32 wraps without incrementing the high half; the
+high half is derived from msecs alone by a floating-point divide. The
+timestamp then lands 429.4967296 seconds in the past.
+"""
+
+[[task]]
+id = "uuid-surrogates"
+repo = "uuid"
+commit = "3b70ec29ef9067be33384a16dcd48dc77a0efdf4"
+parent = "1bc9b091d3255fcb8a33ee7bac2b08090679a740"
+type = "bug"
+size = "M"
+lines = 46
+prompt = """
+fix(v35): handle unpaired surrogates
+
+v3()/v5() with a string name containing an unpaired UTF-16 surrogate
+encode it differently from the platform's TextEncoder (which writes
+U+FFFD). Encode names the way TextEncoder does.
+"""
+
+[[task]]
+id = "uuid-strict-signatures"
+repo = "uuid"
+commit = "c2d3fed22cfd47c22c8f22f6154abb5060648ce5"
+parent = "913e958b1bf442ce00b3b244620698434f684025"
+type = "contract"
+size = "M"
+lines = 32
+tests_discriminate = false
+prompt = """
+fix: apply stricter typing to the v* signatures
+
+The overloads of v1, v4, v6 and v7 that return a Uint8Array should require
+the `buf` argument, and v3/v5 should drop their redundant overloads, so a
+call without a buffer is always typed as returning a string.
+"""
+
+[[task]]
+id = "uuid-node-types"
+repo = "uuid"
+commit = "27ffae5e867823b8c7db255975d65358fbdb1a7e"
+parent = "664cb3163531f49d3a5125f732d38724621bfcaa"
+type = "anti"
+size = "S"
+lines = 6
+tests_discriminate = false
+prompt = """
+fix: add a types condition to the node export for moduleResolution bundler
+
+With `moduleResolution: "bundler"` TypeScript does not find the types of
+the package's `node` export. Give that export its own types condition, and
+check the package with publint in CI.
+"""
+
+# ---- datasette (awkward: Python, JS, SQL, templates) ----
+
+[[task]]
+id = "ds-base-url-query"
+repo = "datasette"
+commit = "4f82643e6c133d48581da8d0ae6a133ab1898dce"
+parent = "95764369fbd254eb360a974472b0584686ffcae5"
+type = "bug"
+size = "S"
+lines = 14
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_internals_urls.py"]
+prompt = """
+Apply base_url once to database query URLs
+
+With base_url set (e.g. "/prefix/"), `datasette.urls.database_query()`
+returns a URL with the prefix applied twice.
+"""
+
+[[task]]
+id = "ds-relationship-limit"
+repo = "datasette"
+commit = "98463df6d74b881a65a38ee8c0fad1eb4cac1b86"
+parent = "60ee5f0107d64b4956816c075b4b7a4fe9332ae7"
+type = "contract"
+size = "S"
+lines = 21
+tests_discriminate = false
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_m2m_links.py"]
+prompt = """
+relationship_time_limit_ms is not capped at sql_time_limit_ms
+
+Each query for related rows should use the relationship_time_limit_ms
+setting as it is, so remove the Datasette.relationship_time_limit_ms()
+method and update its callers and docs.
+"""
+
+[[task]]
+id = "ds-label-list"
+repo = "datasette"
+commit = "f9fedefcaf4443e6e1f6f8d7c7941efdbc864bfc"
+parent = "078306f0a87920d6541d5abf8ac80039364e20b9"
+type = "contract"
+size = "M"
+lines = 84
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_label_templates.py"]
+prompt = """
+Drop the list shorthand for label templates and "columns" from the API
+
+label_column is now a column name or a label template, so
+["first_name", "last_name"] has to be written as "{first_name} {last_name}".
+A list in the configuration is ignored with a warning, and the set label
+column API rejects one with a 400.
+
+The label objects in the API response and the set_label_column_ui extra
+no longer include "columns", which nothing used and which can be worked out
+from the template.
+"""
+
+[[task]]
+id = "ds-delete-metadata"
+repo = "datasette"
+commit = "421d60ec14be8e06d03d996a5fbe3621733552eb"
+parent = "aa6e0bc541cf6027c4b104d30229c006c17b7801"
+type = "feature"
+size = "L"
+lines = 103
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_internals_datasette.py"]
+prompt = """
+Add helpers to delete plugin metadata
+
+Datasette has helpers to set instance, database, resource and column
+metadata, but none to delete it. Add matching delete helpers (one key, or
+every key when none is given) and document them.
+"""
+
+[[task]]
+id = "ds-chip-links"
+repo = "datasette"
+commit = "a0b6a3b95b4714d706259d6b258e5ff4a57b6ca1"
+parent = "219c20da30c4019831f8efa8e10021109463e160"
+type = "anti"
+size = "M"
+lines = 46
+# no test: the commit's own test files error at the commit (shared sqlite fixtures);
+# judged by its diff alone
+prompt = """
+Replace → links with chip links on homepage and database page
+
+The "Open database", "N queries" and "Schema" links are now neutral chips
+with a chevron icon, matching the database filter chips.
+"""
+
+# ---- express (awkward: weakly typed JavaScript) ----
+
+[[task]]
+id = "ex-etag-te"
+repo = "express"
+commit = "9a34acf03cb818ff3f8bc40e44176e277a25cbb9"
+parent = "3ce6d0eb86e9d93529ff3191c6bb5db8ce6e72c8"
+type = "bug"
+size = "S"
+lines = 25
+prompt = """
+fix(res.send): preserve ETag generation with Transfer-Encoding
+
+When the response has a Transfer-Encoding header, res.send() no longer
+generates an ETag.
+"""
+
+[[task]]
+id = "ex-no-back"
+repo = "express"
+commit = "bdd81f8670975ef30fd49e92513ef48d35029eaf"
+parent = "6c98f80b6ac95b90cff5da6857be4fe21d5e9c4e"
+type = "contract"
+size = "M"
+lines = 81
+tests_discriminate = false
+test = ["node_modules/.bin/mocha", "--exit", "--require", "test/support/env", "--check-leaks", "test/res.location.js", "test/res.redirect.js"]
+prompt = """
+Delete `back` as a magic string
+
+`res.redirect('back')` and `res.location('back')` should no longer be a
+supported magic string: callers explicitly use `req.get('Referrer') || '/'`.
+Update the examples and the tests.
+"""
+
+[[task]]
+id = "ex-render-null"
+repo = "express"
+commit = "c9ecf7b658388ccaa2b8470aabad92aabde458a2"
+parent = "a479419b16f5b97eb20f5dbae5848708ff30ce2d"
+type = "contract"
+size = "S"
+lines = 20
+test = ["node_modules/.bin/mocha", "--exit", "--require", "test/support/env", "--check-leaks", "test/app.render.js", "test/res.render.js"]
+prompt = """
+feat: allow passing null or undefined as the value for options in app.render
+
+app.render(view, null, callback) should work as if no options were given.
+"""
+
+[[task]]
+id = "ex-query-fresh"
+repo = "express"
+commit = "ae6dd37680e3a00618d6c8a3e522f0ee4eeba1a4"
+parent = "ba006766fb964571723138708eacaba0f55759cd"
+type = "feature"
+size = "M"
+lines = 42
+test = ["node_modules/.bin/mocha", "--exit", "--require", "test/support/env", "--check-leaks", "test/req.fresh.js", "test/req.stale.js"]
+prompt = """
+feat: allow conditional revalidation for QUERY requests
+
+req.fresh only validates freshness for GET and HEAD, so QUERY responses
+never return 304 despite a matching If-None-Match. QUERY is a safe,
+idempotent, cacheable method that supports conditional requests, so include
+it in the freshness check.
+"""
+
+[[task]]
+id = "ex-accept-params-test"
+repo = "express"
+commit = "5da5a11a498a3034623960861e542a3b39b00c94"
+parent = "3dc96995df98cd76d8d31f3b6825401f25899be0"
+type = "anti"
+size = "S"
+lines = 12
+tests_discriminate = false
+prompt = """
+Increase the test coverage of lib/utils.js: add a test that normalizeType
+handles a type with a malformed parameter (one without "="), which ends
+the parameter loop in acceptParams.
+"""
