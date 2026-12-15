@@ -36,8 +36,12 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   and runs without it.
 - **What is embedded:** every TypeScript, JavaScript, Rust, Python, Go, Java, Vue, Svelte and Astro file git knows, cut
   along its outline: one chunk per top-level function, type and const, a
-  class as its header plus one chunk per method (with the class line for
-  context), a file without declarations as one chunk. Each chunk starts at
+  class as one chunk of all its lines (cut at 4 KB like any chunk) plus one
+  chunk per method (with the class line for context), an `impl` block or a
+  module as its header plus one chunk per member, a file without
+  declarations as one chunk. A class used to be its header alone: for
+  `class Proxy:` that was one line with nothing a question describing the
+  type could match, and a chunk of three lines or fewer ranks lower (#16). Each chunk starts at
   the comment right above its declaration, the plain words a question
   most often shares. A chunk is read up to 4 KB; the model reads its first
   512 tokens.
@@ -103,7 +107,9 @@ change should call `resolvePaymentStanding` instead.
 
 - `--diff <ref>`: the chunks of code whose lines overlap
   what `git diff -U0 <ref>` added in the working tree, untracked files
-  whole; lines only deleted add nothing. `<path>...` instead: every chunk
+  whole; lines only deleted add nothing. A class's chunk holds its
+  methods' lines too, so it counts only for its own lines outside them (a
+  field, its header): a change to a method probes that method alone. `<path>...` instead: every chunk
   of those files or directories. An absolute path to a file outside every
   git repository is read as it is, to try a snippet.
 - Each chunk is embedded as code (cached vectors are used when its file is

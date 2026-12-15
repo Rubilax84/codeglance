@@ -156,7 +156,7 @@ fn cached_vectors_of_another_length_are_a_miss() {
     let search = repo.search(embedder.clone(), cache.clone(), PLENTY);
     let path = "libs/colors/src/parse.ts";
     let wrong = FileVectors::new(FAKE_DIMS + 1, Vec::new(), &[]).unwrap();
-    cache.put("fake.chunks2", &repo.blob_id(path), &wrong);
+    cache.put("fake.chunks3", &repo.blob_id(path), &wrong);
     search.search("parse", Some(path)).unwrap();
     assert_eq!(embedder.texts(), 1, "embedded again despite the entry");
 }
@@ -392,7 +392,7 @@ fn vectors_that_do_not_fit_the_chunks_are_an_error() {
 fn only_a_file_git_knows_is_looked_up() {
     let repo = shop();
     let index = index_with(FakeEmbedder::new("fake"));
-    assert_eq!(index.space(), "fake.chunks2");
+    assert_eq!(index.space(), "fake.chunks3");
     assert!(index.cached(&repo.scan(), "libs/none.ts").is_err());
     assert!(index.build(&repo.scan(), "../outside.ts").is_err());
 }

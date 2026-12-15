@@ -109,8 +109,9 @@ impl Similar {
             if let Origin::Repo = target.origin
                 && let Some(cached) = self.index.cached(repo, &target.path)?
             {
-                for (i, span) in cached.spans().iter().enumerate() {
-                    if target.touches(span.start_line, span.end_line) {
+                let spans = cached.spans();
+                for (i, span) in spans.iter().enumerate() {
+                    if target.touches_own(span, spans) {
                         let vector = cached.vector(i).context("a cached vector is missing")?;
                         let (path, span) = (target.path.clone(), span.clone());
                         probes.push(Probe { path, span, vector });
@@ -118,8 +119,10 @@ impl Similar {
                 }
                 continue;
             }
-            for chunk in self.chunks(repo, target)? {
-                if target.touches(chunk.span.start_line, chunk.span.end_line) {
+            let chunks = self.chunks(repo, target)?;
+            let spans: Vec<Span> = chunks.iter().map(|chunk| chunk.span.clone()).collect();
+            for (chunk, span) in chunks.into_iter().zip(&spans) {
+                if target.touches_own(span, &spans) {
                     pending.push((target.path.clone(), chunk));
                 }
             }

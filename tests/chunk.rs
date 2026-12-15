@@ -53,20 +53,21 @@ export class OrdersService {
 ";
 
 #[test]
-fn a_class_is_its_header_and_one_chunk_per_method_with_the_class_line() {
+fn a_class_is_all_its_lines_and_one_chunk_per_method_with_the_class_line() {
     let got = cut("src/orders.service.ts", SERVICE);
     let spans: Vec<&Span> = got.iter().map(|chunk| &chunk.span).collect();
     assert_eq!(
         spans,
         [
-            &span(1, 4, "class", "OrdersService"),
+            &span(1, 12, "class", "OrdersService"),
             &span(5, 7, "method", "OrdersService.load"),
             &span(9, 11, "method", "OrdersService.save"),
         ]
     );
     assert_eq!(
         got[0].text,
-        "@Injectable()\nexport class OrdersService {\n  private readonly api = inject(Api);\n"
+        SERVICE.trim_end(),
+        "its methods' words describe the class too, not its header alone"
     );
     assert_eq!(
         got[1].text, "export class OrdersService {\n  load() {\n    return this.api.list();\n  }",
@@ -210,13 +211,13 @@ export class Orders {
 ";
 
 #[test]
-fn a_method_takes_its_own_comment_and_the_header_stops_before_it() {
+fn a_method_takes_its_own_comment_and_the_class_its_own() {
     let got = cut("src/orders.ts", DOCUMENTED_CLASS);
     let spans: Vec<&Span> = got.iter().map(|chunk| &chunk.span).collect();
     assert_eq!(
         spans,
         [
-            &span(1, 4, "class", "Orders"),
+            &span(1, 10, "class", "Orders"),
             &span(5, 6, "method", "Orders.all"),
             &span(8, 9, "method", "Orders.add"),
         ]
@@ -252,4 +253,98 @@ fn a_comment_end_without_its_start_above_is_not_taken() {
         span(1, 2, "function", "c"),
         "down to the first line"
     );
+}
+
+#[test]
+fn a_class_without_methods_is_one_chunk_of_its_lines() {
+    let got = cut(
+        "src/errors.ts",
+        "export class Refused extends Error {\n  code = 1;\n}\n",
+    );
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].span, span(1, 3, "class", "Refused"));
+}
+
+const IMPL: &str = "/// A cart.
+pub struct Cart;
+
+/// What a cart does.
+impl Cart {
+    // Empties it.
+    pub fn clear(&mut self) {}
+
+    pub fn total(&self) -> u32 {
+        0
+    }
+}
+";
+
+#[test]
+fn an_impl_block_is_its_header_and_one_chunk_per_method() {
+    let got = cut("src/cart.rs", IMPL);
+    let spans: Vec<&Span> = got.iter().map(|chunk| &chunk.span).collect();
+    assert_eq!(
+        spans,
+        [
+            &span(1, 2, "struct", "Cart"),
+            &span(4, 5, "impl", "Cart"),
+            &span(6, 7, "method", "Cart.clear"),
+            &span(9, 11, "method", "Cart.total"),
+        ],
+        "the header stops before the first method's comment; the methods are not repeated in it"
+    );
+    assert_eq!(got[1].text, "/// What a cart does.\nimpl Cart {");
+    assert_eq!(
+        got[2].text,
+        "impl Cart {\n    // Empties it.\n    pub fn clear(&mut self) {}"
+    );
+}
+
+#[test]
+fn a_module_is_its_header_and_one_chunk_per_member() {
+    let source =
+        "export namespace Shop {\n  export function open() {}\n  export function close() {}\n}\n";
+    let got = cut("src/shop.ts", source);
+    let spans: Vec<&Span> = got.iter().map(|chunk| &chunk.span).collect();
+    assert_eq!(spans[0], &span(1, 1, "mod", "Shop"));
+    assert_eq!(spans.len(), 3, "{spans:?}");
+}
+
+const PROXY: &str = "class Proxy:
+    def __init__(self, url, auth=None, headers=None):
+        self.url = url
+
+    def __repr__(self):
+        return f\"Proxy({self.url!r})\"
+";
+
+#[test]
+fn a_python_class_whose_header_is_one_line_carries_its_methods() {
+    let got = cut("httpx/_config.py", PROXY);
+    assert_eq!(got[0].span, span(1, 6, "class", "Proxy"));
+    assert!(
+        got[0].text.contains("url, auth=None, headers=None"),
+        "{:?}",
+        got[0].text
+    );
+    assert_eq!(got[1].span, span(2, 3, "method", "Proxy.__init__"));
+}
+
+#[test]
+fn a_huge_class_is_cut_at_a_line_and_keeps_its_whole_range() {
+    let body = "  total = 1;\n".repeat(400);
+    let source = format!("export class Big {{\n{body}  run() {{}}\n}}\n");
+    let got = cut("big.ts", &source);
+    assert_eq!(got[0].span, span(1, 403, "class", "Big"));
+    assert!(got[0].text.len() <= MAX_CHUNK_BYTES);
+    assert!(got[0].text.ends_with("total = 1;"));
+}
+
+#[test]
+fn a_container_without_members_is_one_chunk_of_its_lines() {
+    let got = cut(
+        "src/cart.rs",
+        "struct Cart;\n\nimpl Marker for Cart {\n    // nothing to add\n}\n",
+    );
+    assert_eq!(got[1].span, span(3, 5, "impl", "Marker for Cart"));
 }
