@@ -32,6 +32,7 @@ def score(run_dir: Path, task: Task, repo: Repo, test_path: list[str], run_tests
         "kind": repo.kind,
         "type": task.type,
         "size": task.size,
+        "tests_discriminate": task.tests_discriminate,
         "timed_out": meta["timed_out"],
         "seconds": meta["seconds"],
         "index": meta.get("index"),

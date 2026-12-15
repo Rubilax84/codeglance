@@ -7,7 +7,7 @@ from pathlib import Path
 from . import environment, testscore, workspace
 from .config import Repo, Task, test_command
 
-TIMEOUT = 1800
+TIMEOUT = 600
 
 
 def check(task: Task, repo: Repo, dest: Path, path: list[str]) -> dict:

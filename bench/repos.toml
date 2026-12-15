@@ -5,8 +5,9 @@
 # LOC, short files), awkward (polyglot, or weak typing / codegen / macros).
 # setup: run once in the pinned clone by `bench.py setup`; {deps} is that
 # repository's folder under <repos>/.deps. task_setup: run by the same
-# command in a copy of each task's parent, for dependencies its own lock
-# file names (cargo's cache is shared, so the runs find them offline). links: put into every task copy
+# command in {task}, a lasting checkout of each task's parent under
+# {deps}/tasks/<id>, for the dependencies of that commit's own lock file:
+# a task years older than the pin does not build with the pin's. links: put into every task copy
 # (and hidden from git), so a test runs without the network.
 # test: the default test command, run in the copy; a task may name its own.
 # test_paths: a regex over paths; the reference commit's files matching it
@@ -31,8 +32,8 @@ url = "https://github.com/honojs/hono"
 pin = "aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6"
 kind = "large"
 lang = "typescript"
-setup = [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
-links = { node_modules = "{clone}/node_modules" }
+task_setup = [["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]]
+links = { node_modules = "{task}/node_modules" }
 test = ["node_modules/.bin/vitest", "--run", "--project", "main"]
 test_paths = '\.test\.tsx?$'
 
@@ -56,8 +57,8 @@ url = "https://github.com/uuidjs/uuid"
 pin = "4337511b5539394296d45d1ce3e07daa51ce968a"
 kind = "small"
 lang = "typescript"
-setup = [["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]]
-links = { node_modules = "{clone}/node_modules" }
+task_setup = [["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]]
+links = { node_modules = "{task}/node_modules" }
 test = ["sh", "-c", "npm run build >/dev/null && node --test dist-node/test/*.js"]
 test_paths = '^src/test/'
 
@@ -69,7 +70,9 @@ kind = "awkward"
 lang = "python+js+sql+html"
 setup = [
   ["python3.13", "-m", "venv", "{deps}/venv"],
-  ["{deps}/venv/bin/pip", "install", "-q", ".[test]"],
+  ["{deps}/venv/bin/pip", "install", "-q", "."],
+  # the test tools are a dependency group, which pip installs only from 25.1 on
+  ["{deps}/venv/bin/pip", "install", "-q", "--group", "dev"],
   ["{deps}/venv/bin/pip", "uninstall", "-q", "-y", "datasette"],
 ]
 links = { ".venv" = "{deps}/venv" }
@@ -82,7 +85,8 @@ url = "https://github.com/expressjs/express"
 pin = "43fca52d28a422c8be48fd489cbd4f2d6152bab6"
 kind = "awkward"
 lang = "javascript"
-setup = [["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock"]]
-links = { node_modules = "{clone}/node_modules" }
-test = ["node_modules/.bin/mocha", "--require", "test/support/env", "--check-leaks", "test/", "test/acceptance/"]
+task_setup = [["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock"]]
+links = { node_modules = "{task}/node_modules" }
+# --exit: a test left with an open socket (an unfixed parent) must not hold the run forever.
+test = ["node_modules/.bin/mocha", "--exit", "--require", "test/support/env", "--check-leaks", "test/", "test/acceptance/"]
 test_paths = '^test/'

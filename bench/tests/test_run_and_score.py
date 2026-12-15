@@ -44,6 +44,10 @@ class Score(Fixture):
         run, _ = self.run_dir("wrong\n")
         found = self.score(run, run_tests=False)
         self.assertNotIn("tests", found)
+        self.assertTrue(found["tests_discriminate"])
+        flagged = replace(self.task, tests_discriminate=False)
+        found = scoring.score(run, flagged, self.repo, [], run_tests=False, root=self.root)
+        self.assertFalse(found["tests_discriminate"])
         self.assertEqual(found["diff"]["line_f1"], 0.5)  # both remove "one", only the reference adds "two"
 
     def test_the_agent_diff_is_taken_once(self):

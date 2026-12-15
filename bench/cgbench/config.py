@@ -41,6 +41,9 @@ class Task:
     lines: int
     prompt: str
     test: tuple[str, ...] = ()
+    # False when `bench.py check` found the tests green at the parent too:
+    # passing them says nothing, and the task is judged by its diff alone.
+    tests_discriminate: bool = True
 
 
 def _repo(raw: dict) -> Repo:
@@ -78,6 +81,7 @@ def _task(raw: dict, repos: dict[str, Repo]) -> Task:
         lines=raw["lines"],
         prompt=raw["prompt"].strip(),
         test=tuple(raw.get("test", ())),
+        tests_discriminate=bool(raw.get("tests_discriminate", True)),
     )
 
 

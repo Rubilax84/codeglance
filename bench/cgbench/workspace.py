@@ -18,7 +18,7 @@ class LeakError(RuntimeError):
     """The copy can show the answer: a ref or an object ahead of the parent."""
 
 
-def prepare(task: Task, repo: Repo, dest: Path, root: Path = REPOS_ROOT) -> Path:
+def prepare(task: Task, repo: Repo, dest: Path, root: Path = REPOS_ROOT, link: bool = True) -> Path:
     """A fresh repository at `dest` holding only the parent's history.
 
     Only the objects reachable from the parent are fetched, so neither a ref
@@ -31,17 +31,18 @@ def prepare(task: Task, repo: Repo, dest: Path, root: Path = REPOS_ROOT) -> Path
     (dest / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
     git(dest, "config", "user.name", "bench")
     git(dest, "config", "user.email", BENCH_EMAIL)
-    _link_deps(repo, dest, root)
+    if link:
+        _link_deps(task, repo, dest, root)
     assert_no_leak(task, dest)
     return dest
 
 
-def _link_deps(repo: Repo, dest: Path, root: Path) -> None:
+def _link_deps(task: Task, repo: Repo, dest: Path, root: Path) -> None:
     exclude = dest / ".git" / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
     with exclude.open("a") as handle:
         for name, target in repo.links.items():
-            os.symlink(expand(target, repo, root), dest / name)
+            os.symlink(expand(target, repo, root, task), dest / name)
             handle.write(f"/{name}\n")
 
 
@@ -96,5 +97,7 @@ def overlay(task: Task, repo: Repo, dest: Path, paths: list[str], root: Path = R
 
 
 def apply(dest: Path, diff: str) -> None:
-    """Applies a diff (the reference) to the copy's working tree."""
+    """Applies a diff (the reference) to the copy's working tree; an empty one changes nothing."""
+    if not diff.strip():
+        return
     subprocess.run(["git", "apply", "--whitespace=nowarn", "-"], cwd=dest, input=diff.encode(), check=True)

@@ -5,6 +5,7 @@
   bench.py setup REPO...            clone at the pin and fetch the test deps
   bench.py leaks [TASK...]          prepare each task's copy and prove no answer is in it
   bench.py check TASK...           the tests red at the parent (reference tests over it), green at the commit
+  bench.py batch [TASK...] --run-id ID   all tasks, both arms in a seeded order per task, scored as they end
   bench.py run TASK ARM [options]   one headless run into <runs>/<run-id>/<task>-<arm>
   bench.py score RUN_DIR...         outcomes, diff closeness and tests of finished runs
   bench.py report RUNS_DIR          markdown table and paired comparison of scored runs
@@ -18,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from cgbench import config, environment, quotas, report, repos, runner, scoring, taskcheck, workspace
+from cgbench import batch, config, environment, quotas, report, repos, runner, scoring, taskcheck, workspace
 
 # Named for neither arm: the agent sees this path as its cwd.
 RUNS_ROOT = Path.home() / "work" / "replay-bench-runs"
@@ -49,12 +50,11 @@ def cmd_setup(args) -> int:
     for name in args.repos:
         repo = all_repos[name]
         repos.setup(repo)
-        if not repo.task_setup:
-            continue
-        with tempfile.TemporaryDirectory() as scratch:
-            for task in (task for task in tasks.values() if task.repo == name):
-                copy = workspace.prepare(task, repo, Path(scratch) / task.id)
-                repos.run_steps(repo.task_setup, repo, copy)
+        for task in (task for task in tasks.values() if task.repo == name and repo.task_setup):
+            folder = repos.task_dir(repo, task)
+            if not folder.exists():
+                workspace.prepare(task, repo, folder, link=False)
+            repos.run_steps(repo.task_setup, repo, folder, task=task)
     return 0
 
 
@@ -95,6 +95,29 @@ def cmd_run(args) -> int:
     return 0
 
 
+def cmd_batch(args) -> int:
+    all_repos, tasks = _load()
+    root = args.runs / args.run_id
+    root.mkdir(parents=True, exist_ok=True)
+    test_path = environment.search_path("off", root, args.binary)
+
+    def run_one(task_id: str, arm: str, out: Path) -> dict:
+        task = tasks[task_id]
+        return runner.run(runner.Plan(
+            task=task, repo=all_repos[task.repo], arm=arm, model=args.model, out=out, binary=args.binary,
+            max_turns=args.max_turns, budget_usd=args.budget, timeout=args.timeout,
+        ))
+
+    def score_one(out: Path) -> dict:
+        task = tasks[json.loads((out / "meta.json").read_text())["task"]]
+        return scoring.score(out, task, all_repos[task.repo], test_path)
+
+    plan = batch.order(args.tasks or list(tasks), args.seed)
+    (root / "order.json").write_text(json.dumps({"seed": args.seed, "order": plan}, indent=1))
+    batch.run_all(plan, root, run_one, score_one, log=lambda line: print(line, flush=True))
+    return 0
+
+
 def cmd_score(args) -> int:
     all_repos, tasks = _load()
     for run_dir in args.run_dirs:
@@ -132,12 +155,17 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run")
     run.add_argument("task")
     run.add_argument("arm", choices=("on", "off"))
-    run.add_argument("--model", default="sonnet")
-    run.add_argument("--run-id", required=True)
-    run.add_argument("--max-turns", type=int, default=60)
-    run.add_argument("--budget", type=float, default=5.0, help="USD cap per run (--max-budget-usd)")
-    run.add_argument("--timeout", type=float, default=1800, help="wall-clock seconds")
     run.set_defaults(func=cmd_run)
+    many = sub.add_parser("batch", help="every task (or those named) in both arms, scored as each ends")
+    many.add_argument("tasks", nargs="*")
+    many.add_argument("--seed", type=int, default=14, help="draws each task's order of the arms")
+    many.set_defaults(func=cmd_batch)
+    for each in (run, many):
+        each.add_argument("--model", default="sonnet")
+        each.add_argument("--run-id", required=True)
+        each.add_argument("--max-turns", type=int, default=60)
+        each.add_argument("--budget", type=float, default=5.0, help="USD cap per run (--max-budget-usd)")
+        each.add_argument("--timeout", type=float, default=1800, help="wall-clock seconds")
     score = sub.add_parser("score")
     score.add_argument("run_dirs", nargs="+", type=Path)
     score.add_argument("--no-tests", action="store_true")
@@ -145,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     rep = sub.add_parser("report")
     rep.add_argument("runs_dir", type=Path)
     rep.set_defaults(func=cmd_report)
-    for each in (run, score):
+    for each in (run, many, score):
         each.add_argument("--runs", type=Path, default=RUNS_ROOT)
         each.add_argument("--binary", type=Path, default=BINARY)
     args = parser.parse_args(argv)

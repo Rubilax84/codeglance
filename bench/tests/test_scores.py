@@ -80,13 +80,15 @@ class Stats(unittest.TestCase):
         self.assertGreaterEqual(found["ratio_high"], found["median_ratio"])
 
 
-def score(task, arm, read_tokens=100, cost=0.5, tests=True):
+def score(task, arm, read_tokens=100, cost=0.5, tests=True, kind="small", type="bug", f1=0.5, cg=0,
+          discriminate=True):
     return {
-        "task": task, "arm": arm,
+        "task": task, "arm": arm, "kind": kind, "type": type, "tests_discriminate": discriminate,
         "outcomes": {"read_tokens_before_first_edit": read_tokens, "turns_before_first_edit": 3, "rereads": 0,
-                     "codeglance_calls": 0, "refused_reads": 0, "spirals": {"repeat": 0, "dead_ends": 1, "adrift": 2}},
+                     "codeglance_calls": cg, "refused_reads": 1, "calls": {"read": 3, "edit": 1},
+                     "spirals": {"repeat": 0, "dead_ends": 1, "adrift": 2}},
         "cost": {"total_cost_usd": cost, "num_turns": 9, "duration_ms": 61_000, "output_tokens": 1234},
-        "diff": {"line_f1": 0.5, "files_jaccard": 1.0},
+        "diff": {"line_f1": f1, "files_jaccard": 1.0},
         "tests": {"passed": tests},
         "isolation_problems": [],
     }
@@ -109,18 +111,56 @@ class Report(unittest.TestCase):
         row = report.row(score("a", "on"))
         self.assertIn("| a | on | 0.500 | 9 | 61 | 1234 | 100 |", row)
         self.assertIn("| 0/1/2 | True |", row)
+        self.assertIn("| True* |", report.row(score("a", "on", discriminate=False)))
         no_tests = score("a", "on")
         del no_tests["tests"]
         no_tests["cost"]["duration_ms"] = None
         cells = [cell.strip() for cell in report.row(no_tests).split("|")[1:-1]]
         self.assertEqual((cells[4], cells[12]), ("0", "-"))
+        no_tests["tests_discriminate"] = False
+        self.assertEqual([cell.strip() for cell in report.row(no_tests).split("|")[1:-1]][12], "-")
+
+    def test_comparison(self):
+        scores = [score("a", "on", 10, f1=0.9), score("a", "off", 30, tests=False, f1=0.5),
+                  score("b", "on", 10, tests=False, discriminate=False), score("b", "off", 10, discriminate=False),
+                  score("c", "on")]
+        lines = report.comparison(scores)
+        self.assertIn("| read tokens before 1st edit | 2 | 10 | 20 |", "\n".join(lines))
+        self.assertIn("| tests passed (discriminating tasks) | 1 | 1 | 0 | - | - |", lines)
+        self.assertIn("| line F1 (median; on-off median +0.200) | 2 | 0.700 | 0.500 | - | - |", lines)
+        empty = report.comparison([score("a", "on")])
+        self.assertIn("| read tokens before 1st edit | 0 | - | - | - | - |", empty)
+        self.assertIn("| tests passed (discriminating tasks) | 0 | 0 | 0 | - | - |", empty)
+        self.assertFalse(any(line.startswith("| line F1") for line in empty))
+        for arm in ("on", "off"):
+            untested = score("a", arm)
+            del untested["tests"]
+            other = score("a", "off" if arm == "on" else "on")
+            self.assertIn("| tests passed (discriminating tasks) | 0 | 0 | 0 | - | - |",
+                          report.comparison([untested, other]))
+
+    def test_usage(self):
+        lines = report.usage([score("a", "on", cg=2), score("b", "on"), score("a", "off")])
+        self.assertEqual(lines[0], "On arm: 2 codeglance calls of 8 tool calls (25%); 1 of 2 runs used it at least once.")
+        self.assertIn("| on | 0 | 2 | 4 | 2 |", lines)
+        self.assertIn("| off | 0 | 1 | 2 | 1 |", lines)
+        none = score("a", "on")
+        none["outcomes"]["calls"] = {}
+        self.assertEqual(report.usage([none])[0], "On arm: no tool calls.")
 
     def test_render(self):
-        text = report.render([score("a", "on", 10), score("a", "off", 30)])
-        self.assertIn("| read tokens before 1st edit | 1 | 10 | 30 | 0.35 |", text)
-        self.assertIn("| re-reads | 1 |", text)
-        self.assertIn("| cost USD | 1 |", text)
-        self.assertIn("| read tokens before 1st edit | 0 | - |", report.render([score("a", "on")]))
+        scores = [score("a", "on", 10), score("a", "off", 30, cost=0.25), score("b", "on", kind="large", type="anti"),
+                  score("b", "off", kind="large", type="anti", cost=None)]
+        scores += [score(t, arm, type=t) for t in ("feat", "test", "refactor", "perf") for arm in ("on", "off")]
+        text = report.render(scores)
+        self.assertTrue(text.startswith("12 runs, $5.25 in total."))
+        types = [line for line in text.splitlines() if line.startswith("## On vs off, task type")]
+        self.assertEqual(types, sorted(types))
+        self.assertEqual(len(types), 6)
+        for heading in ("## On vs off, all tasks", "## On vs off, repo kind large", "## On vs off, repo kind small",
+                        "## On vs off, task type anti", "## On vs off, task type bug", "## Runs"):
+            self.assertIn(heading, text)
+        self.assertLess(text.index("repo kind large"), text.index("repo kind small"))
 
 
 if __name__ == "__main__":

@@ -70,7 +70,10 @@ class Config(unittest.TestCase):
 
     def test_the_real_set_loads(self):
         loaded = config.load_repos()
-        self.assertEqual(len(config.load_tasks(loaded)), 30)
+        tasks = config.load_tasks(loaded)
+        self.assertEqual(len(tasks), 30)
+        self.assertTrue(tasks["ten-ordinal"].tests_discriminate)
+        self.assertFalse(tasks["rg-utf8-ignore"].tests_discriminate)
 
 
 class Quotas(unittest.TestCase):
@@ -210,6 +213,24 @@ class Workspace(CloneFixture):
 
     def test_expand(self):
         self.assertEqual(repos.expand("{clone}:{deps}", self.repo, self.root), f"{self.root}/r:{self.root}/.deps/r")
+        self.assertEqual(repos.expand("{task}/x", self.repo, self.root), "{task}/x")
+        self.assertEqual(repos.expand("{task}/x", self.repo, self.root, self.task), f"{self.root}/.deps/r/tasks/t/x")
+
+    def test_links_to_the_task_checkout(self):
+        self.repo = repo(links={"node_modules": "{task}/node_modules"})
+        copy = self.prepare()
+        self.assertEqual(os.readlink(copy / "node_modules"), f"{self.root}/.deps/r/tasks/t/node_modules")
+
+    def test_prepare_without_links(self):
+        copy = workspace.prepare(self.task, self.repo, self.root / "bare", self.root, link=False)
+        self.assertFalse((copy / "venv").exists())
+        self.assertEqual((copy / ".git" / "info" / "exclude").read_text().count("/venv"), 0)
+
+    def test_apply_empty_changes_nothing(self):
+        copy = self.prepare()
+        workspace.apply(copy, "")
+        workspace.apply(copy, "\n")
+        self.assertEqual(workspace.changes(copy, self.task.parent), "")
 
 
 class TestScore(unittest.TestCase):

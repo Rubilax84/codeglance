@@ -21,6 +21,7 @@ parent = "a95835b2760dc7e17d4e375b2a30cd707c24e849"
 type = "bug"
 size = "S"
 lines = 29
+tests_discriminate = false
 test = ["cargo", "test", "--offline", "-q", "-p", "ignore"]
 prompt = """
 fix: continue reading ignore files after invalid UTF-8 lines
@@ -55,6 +56,7 @@ parent = "203b24c62906aa0db9418719b3b12e89694efd93"
 type = "contract"
 size = "S"
 lines = 20
+tests_discriminate = false
 test = ["cargo", "test", "--offline", "-q", "-p", "grep-searcher"]
 prompt = """
 Erase the reader type R behind `&mut dyn io::Read` in the searcher's
@@ -85,6 +87,7 @@ parent = "77d27e82fabfd80de83960a73c2357ac1a03827a"
 type = "anti"
 size = "S"
 lines = 12
+tests_discriminate = false
 test = ["cargo", "test", "--offline", "-q", "-p", "ignore"]
 prompt = """
 ignore/types: add `proto` for filtering to protobuf files
@@ -120,6 +123,7 @@ parent = "2fa7732e1b1b4b81c43a643be2cf22f0947a8d9a"
 type = "contract"
 size = "M"
 lines = 33
+tests_discriminate = false
 test = ["node_modules/.bin/vitest", "--run", "src/request.test.ts", "src/hono.test.ts"]
 prompt = """
 feat(request)!: `query()` and `queries()` may return `undefined`
@@ -172,6 +176,7 @@ parent = "40a3e05337319cc05e1c6f4d6c9795cd8aeaa9dc"
 type = "anti"
 size = "S"
 lines = 7
+tests_discriminate = false
 test = ["node_modules/.bin/vitest", "--run", "src/middleware/mount"]
 prompt = """
 fix(package.json): use the ESM-only layout for the mount export
@@ -222,6 +227,7 @@ parent = "e8d5f3b91b4da34e799c9aeff29e3ee3631047c4"
 type = "contract"
 size = "S"
 lines = 29
+tests_discriminate = false
 prompt = """
 Typing: accept a non-standard logger in the helpers that log something
 
@@ -254,6 +260,7 @@ parent = "58c45dc02b33012be37ea634c81e01ae9ccd05a0"
 type = "anti"
 size = "S"
 lines = 6
+tests_discriminate = false
 prompt = """
 feat: support Python 3.15
 
@@ -271,6 +278,7 @@ parent = "18f9493925c3e0302847cca646e250731eff1b17"
 type = "bug"
 size = "S"
 lines = 25
+tests_discriminate = false
 prompt = """
 fix: v4() never uses native.randomUUID
 
@@ -322,6 +330,7 @@ parent = "913e958b1bf442ce00b3b244620698434f684025"
 type = "contract"
 size = "M"
 lines = 32
+tests_discriminate = false
 prompt = """
 fix: apply stricter typing to the v* signatures
 
@@ -338,6 +347,7 @@ parent = "664cb3163531f49d3a5125f732d38724621bfcaa"
 type = "anti"
 size = "S"
 lines = 6
+tests_discriminate = false
 prompt = """
 fix: add a types condition to the node export for moduleResolution bundler
 
@@ -372,6 +382,8 @@ parent = "60ee5f0107d64b4956816c075b4b7a4fe9332ae7"
 type = "contract"
 size = "S"
 lines = 21
+tests_discriminate = false
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_m2m_links.py"]
 prompt = """
 relationship_time_limit_ms is not capped at sql_time_limit_ms
 
@@ -388,6 +400,7 @@ parent = "078306f0a87920d6541d5abf8ac80039364e20b9"
 type = "contract"
 size = "M"
 lines = 84
+test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_label_templates.py"]
 prompt = """
 Drop the list shorthand for label templates and "columns" from the API
 
@@ -426,7 +439,8 @@ parent = "219c20da30c4019831f8efa8e10021109463e160"
 type = "anti"
 size = "M"
 lines = 46
-test = [".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_html.py"]
+# no test: the commit's own test files error at the commit (shared sqlite fixtures);
+# judged by its diff alone
 prompt = """
 Replace → links with chip links on homepage and database page
 
@@ -459,6 +473,8 @@ parent = "6c98f80b6ac95b90cff5da6857be4fe21d5e9c4e"
 type = "contract"
 size = "M"
 lines = 81
+tests_discriminate = false
+test = ["node_modules/.bin/mocha", "--exit", "--require", "test/support/env", "--check-leaks", "test/res.location.js", "test/res.redirect.js"]
 prompt = """
 Delete `back` as a magic string
 
@@ -475,6 +491,7 @@ parent = "a479419b16f5b97eb20f5dbae5848708ff30ce2d"
 type = "contract"
 size = "S"
 lines = 20
+test = ["node_modules/.bin/mocha", "--exit", "--require", "test/support/env", "--check-leaks", "test/app.render.js", "test/res.render.js"]
 prompt = """
 feat: allow passing null or undefined as the value for options in app.render
 
@@ -489,6 +506,7 @@ parent = "ba006766fb964571723138708eacaba0f55759cd"
 type = "feature"
 size = "M"
 lines = 42
+test = ["node_modules/.bin/mocha", "--exit", "--require", "test/support/env", "--check-leaks", "test/req.fresh.js", "test/req.stale.js"]
 prompt = """
 feat: allow conditional revalidation for QUERY requests
 
@@ -506,6 +524,7 @@ parent = "3dc96995df98cd76d8d31f3b6825401f25899be0"
 type = "anti"
 size = "S"
 lines = 12
+tests_discriminate = false
 prompt = """
 Increase the test coverage of lib/utils.js: add a test that normalizeType
 handles a type with a malformed parameter (one without "="), which ends

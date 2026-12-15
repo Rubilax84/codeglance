@@ -36,6 +36,7 @@ python3 bench.py run ten-ordinal off --run-id trial --model sonnet
 python3 bench.py run ten-ordinal on  --run-id trial --model sonnet
 python3 bench.py score ~/work/replay-bench-runs/trial/ten-ordinal-*
 python3 bench.py report ~/work/replay-bench-runs/trial
+python3 bench.py batch --run-id full --model sonnet   # every task, both arms, one run at a time
 python3 -m unittest discover -s tests -t .        # the harness's own tests
 ```
 
@@ -45,7 +46,21 @@ runs to `~/work/replay-bench-runs/<run-id>/<task>-<arm>/`: `stream.jsonl`
 `settings.json` and `mcp.json` (what the arm got), `index.log`,
 `meta.json`, then `agent.diff` and `score.json` from `score`. The
 on arm's binary is `../target/release/codeglance` (`--binary`); build it
-with `cargo build --release` first. Run one task at a time: each is a
+with `cargo build --release` first.
+
+`batch` runs every task (or the ones named) in both arms, in an order
+shuffled per task (`--seed`, written to `order.json`), scores each run at
+once and deletes its copy. A run whose isolation check finds a problem is
+set aside (`<run>.rejected1`) and run once more; the second result stands.
+A batch stopped half way resumes: runs with a `score.json` are skipped.
+
+`setup` installs, for a repository with `task_setup`, each task's own
+dependencies in `.deps/<repo>/tasks/<task>` (a checkout of the parent at
+which its lockfile is installed), and the copy links them through
+`{task}`: the pinned clone's dependencies do not build a 2024 commit.
+Tasks whose tests also pass at the parent carry `tests_discriminate = false`
+in `tasks.toml`; the report marks them `*` and counts only the others in
+"tests passed". Run one task at a time: each is a
 whole agent session, and the tests of the large repositories build the
 project.
 
@@ -124,6 +139,8 @@ ratios, tasks resampled (seed 14, 10,000 resamples).
   path and only that path.
 - **Skills are off in both arms** (no setting source), so a skill that
   names codeglance is not measured.
-- Dependencies and tests were set up and checked only for the trial's
-  repositories (tenacity, ripgrep); `setup` and `check` for the other four
-  come before a full run.
+- **Express's mocha keeps the process alive** after the suite (open
+  handles), so its test command passes `--exit`.
+- **Focused test commands**: express and datasette run the files the
+  commit's tests touch, not the whole suite. ds-chip-links has none: its
+  own test files error at the commit, so it is judged by its diff alone.
