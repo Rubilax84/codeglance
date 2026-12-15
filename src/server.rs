@@ -6,6 +6,7 @@ mod allow;
 mod arguments;
 mod board;
 mod dead;
+mod names;
 mod review;
 mod schema;
 mod structure;
@@ -38,7 +39,7 @@ pub const SERVER_NAME: &str = "codeglance";
 const INSTRUCTIONS: &str = "Prefer these tools to Read and grep in Bash: they answer from a cache \
 for a fraction of the tokens. Before reading a source file over about 400 lines, call map_file, \
 then Read only the range you need. Find a definition with find_symbol, not grep; see its code \
-with read_symbol, several names in one call (Read the lines before editing them). See what a directory holds with \
+with read_symbol, `names: [..]` several in one call (Read the lines before editing them). See what a directory holds with \
 map_project; list_projects names a monorepo's projects. find_uses lists who uses a \
 definition and the tests naming it; use grep in Bash for text. Most tools take `repo`, to ask about another repository in this folder.";
 const SEARCH_INSTRUCTIONS: &str = " Not knowing the name, ask search_code what the code does \
@@ -47,7 +48,7 @@ before guessing names with grep.";
 /// lazily (Antigravity), where an agent its own instructions send to `rg`
 /// does not look the tools up before the first call.
 const CHEAT_SHEET: &str = " Callable by name before they load: map_file {path}, find_symbol \
-{name}, read_symbol {name, or Class.method; several space-separated}.";
+{names}, read_symbol {names, e.g. [\"parseConfig\", \"Cart.add\"]}.";
 const SEARCH_CHEAT_SHEET: &str = " search_code {query}.";
 const SEARCH_TOOL: &str = "search_code";
 /// The `_meta` key Claude Code reads to list a tool in the prompt itself instead of deferring it
@@ -245,14 +246,14 @@ mod tests {
         let with_search = instructions(true, false);
         for line in [
             "map_file {path}",
-            "find_symbol {name}",
-            "read_symbol {name, or Class.method; several space-separated}",
+            "find_symbol {names}",
+            "read_symbol {names, e.g. [\"parseConfig\", \"Cart.add\"]}",
             "search_code {query",
         ] {
             assert!(with_search.contains(line), "{line}: {with_search}");
         }
         let without = instructions(false, false);
-        assert!(without.contains("read_symbol {name"), "{without}");
+        assert!(without.contains("read_symbol {names"), "{without}");
         assert!(!without.contains("search_code"), "{without}");
         assert!(!without.contains(board::BOARD_INSTRUCTIONS.trim()));
         assert!(instructions(false, true).ends_with(board::BOARD_INSTRUCTIONS));

@@ -113,7 +113,7 @@ const VAT L42-42
 44 lines
 ```
 
-**find_symbol** `name`, optional `target` - where a name is defined: exact
+**find_symbol** `names` (or `name`), optional `target` - where a name is defined: exact
 matches first, then names starting with it in any case. Several names
 at once, as for `read_symbol`.
 
@@ -123,7 +123,7 @@ libs/orders/src/lib/order-line.ts:3  class  OrderLine
 apps/shop/src/cart.ts:40  method  orderAll  (in Cart)
 ```
 
-**read_symbol** `name`, optional `target` - the source of a definition by
+**read_symbol** `names` (or `name`), optional `target` - the source of a definition by
 its exact name, or `Class.method` for the method of one class: the lines
 numbered from its decorators, at most 3 definitions of the name and 120
 lines of each. One call where an agent made two, `find_symbol` and then a
@@ -131,8 +131,12 @@ read of the range. To edit the code the agent still reads the file: its
 editor wants the file read first. Without the exact name, it lists the
 names that start with it.
 
-Several names in one call: `name` holds them separated by spaces or commas
-(`"Cart.total OrdersService save"`; a list of strings is taken too), and
+Several names in one call: `names` is an array of strings,
+`["Cart.total", "OrdersService", "save"]`, in `find_symbol`, `read_symbol`
+and `find_uses` alike. The older `name` is still taken: a string that may hold
+several names separated by spaces or commas (a list of strings is taken too).
+Giving both is an error, and so is an empty `names`; neither is `required` in
+the schema, since a top-level `anyOf` is refused by some clients. On the command line,
 `codeglance read Cart.total OrdersService save` on the command line. Each
 answers as it would alone, one after another with a blank line between;
 a name with no definition takes one line (`no definition of `save``, or
@@ -162,7 +166,7 @@ each type it grows measured whole (see [Review map](search.md#review-map)). The 
 is checked as `--diff`'s is; in a folder of repositories it refuses, as the
 command does.
 
-**find_uses** `name`, optional `depth` - the text of `codeglance uses
+**find_uses** `names` (or `name`, as above), optional `depth` - the text of `codeglance uses
 <name> --depth <depth>`: the definitions named exactly so, where each is
 used, the tests that name it and, past depth 1 (to 3, default 1), the
 callers of its callers and the tests reached through them. It is the pass

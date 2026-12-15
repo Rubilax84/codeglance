@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`names`, an array, in `read_symbol`, `find_symbol` and `find_uses`** (#13).
+  The schema now shows `names: ["parseConfig", "Cart.add"]` (array of
+  strings, at most 8 a call, echoed as before), so a model reading it makes
+  one call instead of three or a grep for `A\|B\|C`. `name` is still taken,
+  a string (possibly space-joined) or a list; giving both is refused in a
+  line, and so is an empty `names`. Neither is `required` in the schema (a
+  top-level `anyOf` is refused by some clients). The server instructions,
+  the read guard's refusal, the subagent orientation, the CLI help and the
+  docs say the plural form.
+
 - **`stats` names why the prompt's prefix changed** (#11). Each `changed`
   rebuild gets a cause from what Claude Code wrote before it:
   `model_switch`, `prompt_rebuilt` (a new prompt snapshot), `tools_loaded`

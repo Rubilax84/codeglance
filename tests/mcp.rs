@@ -886,3 +886,46 @@ fn a_long_line_is_cut_in_the_reply_and_in_the_command_s_output() {
     assert_eq!(text, printed.trim_end());
     client.finish();
 }
+
+#[test]
+fn read_and_find_symbol_take_names_as_an_array_and_still_take_name() {
+    let repo = TempRepo::new();
+    repo.write(
+        "src/two.ts",
+        "export function alpha() {}\nexport function beta() {}\n",
+    )
+    .commit();
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let list = client.request(2, "tools/list", json!({}));
+    for tool in list["result"]["tools"].as_array().unwrap() {
+        if !["read_symbol", "find_symbol"].contains(&tool["name"].as_str().unwrap()) {
+            continue;
+        }
+        let names = &tool["inputSchema"]["properties"]["names"];
+        assert_eq!(names["type"], "array", "{tool}");
+        assert_eq!(names["items"]["type"], "string", "{tool}");
+        assert!(tool["inputSchema"].get("required").is_none(), "{tool}");
+    }
+    for (id, tool) in [(3, "read_symbol"), (4, "find_symbol")] {
+        let (failed, listed) = client.call(id, tool, json!({"names": ["alpha", "beta"]}));
+        assert!(!failed, "{listed}");
+        assert!(
+            listed.contains("alpha") && listed.contains("beta"),
+            "{listed}"
+        );
+        let (_, joined) = client.call(id + 10, tool, json!({"name": "alpha beta"}));
+        assert_eq!(joined, listed);
+        let (_, single) = client.call(id + 20, tool, json!({"name": "alpha"}));
+        assert!(
+            single.contains("alpha") && !single.contains("beta"),
+            "{single}"
+        );
+        let (failed, both) =
+            client.call(id + 30, tool, json!({"names": ["alpha"], "name": "beta"}));
+        assert!(failed && both.contains("not both"), "{both}");
+        let (failed, empty) = client.call(id + 40, tool, json!({"names": []}));
+        assert!(failed && empty.contains("`names` is empty"), "{empty}");
+    }
+    client.finish();
+}

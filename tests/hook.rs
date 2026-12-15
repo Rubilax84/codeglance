@@ -255,7 +255,7 @@ fn a_plain_cat_is_refused_like_a_read_and_anything_more_runs() {
     repo.write("src/long.ts", &source(LONG_FILE_LINES + 1));
     let reason = refused(&bash(repo.root(), "cat src/long.ts")).unwrap();
     assert!(
-        reason.contains("`codeglance read <name>` in Bash."),
+        reason.contains("`codeglance read <name> <name>` in Bash."),
         "nothing else to read again: {reason}"
     );
     assert!(refused(&bash(repo.root(), "cd src && cat long.ts")).is_some());
@@ -423,7 +423,7 @@ fn a_single_file_refusal_carries_its_outline_as_file_prints_it() {
         "{message}"
     );
     assert!(
-        message.ends_with("`codeglance read <name>` in Bash."),
+        message.ends_with("`codeglance read <name> <name>` in Bash."),
         "{message}"
     );
     assert_eq!(outline, expected_outline);
@@ -431,7 +431,7 @@ fn a_single_file_refusal_carries_its_outline_as_file_prints_it() {
     let bash_reason = refused(&bash(repo.root(), "cat src/cart.ts")).unwrap();
     let (bash_message, bash_outline) = bash_reason.split_once("\n\n").expect("outline in Bash too");
     assert!(
-        bash_message.ends_with("`codeglance read <name>` in Bash."),
+        bash_message.ends_with("`codeglance read <name> <name>` in Bash."),
         "{bash_message}"
     );
     assert_eq!(bash_outline, expected_outline);
@@ -503,8 +503,8 @@ fn a_file_whose_outline_cannot_be_built_keeps_the_refusal_without_an_outline() {
             "src/plain.txt is {} lines. Outline it first: `map_file path=\"src/plain.txt\"` from the \
              codeglance MCP server, or `codeglance file src/plain.txt` in Bash. Then read only \
              the lines you need, from the outline's ranges: Read with offset and limit, or \
-             `sed -n <first>,<last>p src/plain.txt`; or one definition by its name: \
-             `read_symbol name=\"<name>\"`, or `codeglance read <name>` in Bash.",
+             `sed -n <first>,<last>p src/plain.txt`; or definitions by name, several at once: \
+             `read_symbol names=[\"<name>\"]`, or `codeglance read <name> <name>` in Bash.",
             LONG_FILE_LINES + 1
         )
     );
@@ -609,8 +609,8 @@ fn files_read_whole_in_one_call_are_refused_past_their_lines_together() {
             "{} are {} lines together, read whole. Outline them first: `map_file path=\"src/f1.ts\"` and the same for each from the \
              codeglance MCP server, or `codeglance file src/f1.ts` in Bash. Then read only \
              the lines you need, from the outline's ranges: Read with offset and limit, or \
-             `sed -n <first>,<last>p src/f1.ts`; or one definition by its name: \
-             `read_symbol name=\"<name>\"`, or `codeglance read <name>` in Bash, and read \
+             `sed -n <first>,<last>p src/f1.ts`; or definitions by name, several at once: \
+             `read_symbol names=[\"<name>\"]`, or `codeglance read <name> <name>` in Bash, and read \
              the other files on their own.",
             named.join(", "),
             FILES * SHARE

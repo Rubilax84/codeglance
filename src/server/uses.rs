@@ -4,6 +4,7 @@
 //! not before every Read.
 
 use super::Server;
+use super::names::Lookup;
 use super::reply;
 use super::structure::Elsewhere;
 use crate::repo::ONE_REPOSITORY;
@@ -16,10 +17,8 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct FindUsesArgs {
-    /// Exact name, or `Class.method`; several space-separated.
-    #[serde(deserialize_with = "super::structure::one_or_several")]
-    #[schemars(with = "String")]
-    pub name: String,
+    #[serde(flatten)]
+    pub lookup: Lookup,
     /// Optional: levels of callers followed, 1 to 3 (default 1).
     pub depth: Option<usize>,
     #[serde(flatten)]
@@ -29,7 +28,7 @@ pub struct FindUsesArgs {
 #[tool_router(router = uses_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Who uses a definition: where it is used, its callers up to 3 levels and the tests that name it. Found by name, so a common name gathers other types' calls. Call before changing one.",
+        description = "Who uses definitions, `names` several at once: where each is used, its callers up to 3 levels and the tests that name it. Found by name, so a common name gathers other types' calls. Call before changing one.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -45,8 +44,12 @@ impl Server {
         let Some(review) = chosen.review.clone() else {
             return reply(Err(anyhow!(ONE_REPOSITORY)));
         };
+        let asked = match args.lookup.asked() {
+            Ok(asked) => asked,
+            Err(error) => return reply(Err(error)),
+        };
         let depth = args.depth.unwrap_or(USES_DEPTH);
-        let answer = tokio::task::spawn_blocking(move || review.uses_of(&args.name, depth)).await;
+        let answer = tokio::task::spawn_blocking(move || review.uses_of(&asked, depth)).await;
         reply(
             chosen.named(
                 answer

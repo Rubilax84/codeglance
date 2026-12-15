@@ -34,7 +34,8 @@ or a directory. The MCP tools take a `repo` argument too, but only for a
 repository inside the served folder (a folder of repositories side by side).
 
 Several definitions are one call, not a grep with `a\|b\|c` and `-A 30`:
-`read` and `find` (and `read_symbol`, `find_symbol`) take up to 8 names.
+`read` and `find` take up to 8 names (`codeglance read A B C`); so do the tools
+`read_symbol`, `find_symbol` and `find_uses`: `names: ["A", "B"]`.
 Before changing a definition, `codeglance uses <name> [--depth 3]` (the
 `find_uses` tool) lists who uses it and which tests name it, by name, not by
 type. `find`, `read` and `uses` exit 0 for an answer, 3 for a name with

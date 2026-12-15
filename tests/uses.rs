@@ -388,6 +388,12 @@ fn find_uses_answers_what_the_command_prints_and_takes_depth_and_several_names()
     );
     let (failed, said) = client.call(6, "find_uses", json!({"name": "  "}));
     assert!(failed && said.contains("give a name"), "{said}");
+    let (failed, listed) = client.call(7, "find_uses", json!({"names": ["core", "nothing"]}));
+    assert!(!failed && listed == several, "{listed}");
+    let (failed, both) = client.call(8, "find_uses", json!({"names": ["core"], "name": "core"}));
+    assert!(failed && both.contains("not both"), "{both}");
+    let (failed, empty) = client.call(9, "find_uses", json!({"names": []}));
+    assert!(failed && empty.contains("`names` is empty"), "{empty}");
     client.finish();
 }
 
@@ -406,10 +412,12 @@ fn find_uses_is_deferred_read_only_and_its_schema_is_small() {
         .unwrap()
         .clone();
     let schema = &tool["inputSchema"];
+    assert_eq!(schema["properties"]["names"]["type"], "array");
+    assert_eq!(schema["properties"]["names"]["items"]["type"], "string");
     assert_eq!(schema["properties"]["name"]["type"], "string");
     assert_eq!(schema["properties"]["depth"]["type"], "integer");
     assert!(schema["properties"]["repo"].is_object());
-    assert_eq!(schema["required"], json!(["name"]));
+    assert!(schema.get("required").is_none(), "{schema}");
     assert_eq!(tool["annotations"]["readOnlyHint"], true);
     let description = tool["description"].as_str().unwrap();
     assert!(
