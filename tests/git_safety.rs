@@ -657,20 +657,25 @@ fn a_crafted_index_never_names_a_file_outside_the_root() {
         |answer: &str| crafted.iter().any(|path| answer.contains(path)) || answer.contains(SECRET);
 
     let home = tempfile::tempdir().unwrap();
-    let cli = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_codeglance"))
             .args(args)
             .current_dir(repo.root())
             .env("HOME", home.path())
             .output()
-            .unwrap();
+            .unwrap()
+    };
+    let cli = |args: &[&str]| {
+        let out = run(args);
         assert!(out.status.success(), "{args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap()
     };
     let map = cli(&["map", "."]);
     assert!(map.contains("ok.ts") && !leaked(&map), "{map}");
-    for command in ["find", "read"] {
-        let answer = cli(&[command, "secret"]);
+    for command in ["find", "read", "uses"] {
+        let out = run(&[command, "secret"]);
+        assert_eq!(out.status.code(), Some(4), "{command}: nothing found");
+        let answer = String::from_utf8(out.stdout).unwrap();
         assert_eq!(answer.trim(), "no definition of `secret`", "{command}");
     }
 

@@ -17,6 +17,7 @@ use codeglance::repo::{ONE_REPOSITORY, Root};
 use codeglance::review::{Review, pull_request};
 use codeglance::search::{Search, progress::index_on_stderr};
 use codeglance::sessions;
+use codeglance::several::Answered;
 use codeglance::similar::{Changes, Similar};
 use codeglance::vectors::DiskVectors;
 use codeglance::{
@@ -108,11 +109,22 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Find {
             names,
             target: given,
-        } => Tools::standard(&root).find_symbol(&names.join(" "), target(given).as_deref())?,
+        } => {
+            let tools = Tools::standard(&root);
+            return exit_with(tools.find_answered(&names.join(" "), target(given).as_deref())?);
+        }
         Command::Read {
             names,
             target: given,
-        } => Tools::standard(&root).read_symbol(&names.join(" "), target(given).as_deref())?,
+        } => {
+            let tools = Tools::standard(&root);
+            return exit_with(tools.read_answered(&names.join(" "), target(given).as_deref())?);
+        }
+        Command::Uses { names, depth } => {
+            let repository = root.repository().context(ONE_REPOSITORY)?;
+            let review = Review::standard(repository.to_path_buf());
+            return exit_with(review.uses_of(&names.join(" "), depth)?);
+        }
         Command::Index { target: given } => {
             index_on_stderr(&search().context(SETUP)?, target(given).as_deref())?
         }
@@ -155,6 +167,18 @@ pub fn run(cli: Cli) -> Result<()> {
         }
     };
     println!("{}", fit(&answer));
+    Ok(())
+}
+
+/// The answer on stdout, then the exit status its names came to (`several`):
+/// 0 an answer, 3 an ambiguous name, 4 nothing found; 1 stays an error.
+fn exit_with(answered: Answered) -> Result<()> {
+    println!("{}", fit(&answered.text));
+    let code = answered.status.exit_code();
+    if code != 0 {
+        std::io::stdout().flush()?;
+        std::process::exit(code);
+    }
     Ok(())
 }
 

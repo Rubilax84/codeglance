@@ -77,7 +77,9 @@ pub struct SearchCodeArgs {
 
 /// `name` as the schema says, a string, or the list a model may send
 /// instead: its names joined by a space, as `several` splits them.
-fn one_or_several<'de, D: serde::Deserializer<'de>>(given: D) -> Result<String, D::Error> {
+pub(super) fn one_or_several<'de, D: serde::Deserializer<'de>>(
+    given: D,
+) -> Result<String, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Names {

@@ -9,6 +9,7 @@
 
 use crate::embed::Embedder;
 use crate::repo::Root;
+use crate::review::Review;
 use crate::search::Search;
 use crate::shown::echoed;
 use crate::tools::Tools;
@@ -28,6 +29,8 @@ server serves none";
 pub struct Chosen {
     pub tools: Arc<Tools>,
     pub search: Option<Arc<Search>>,
+    /// The review of the repository; none for a folder of them.
+    pub review: Option<Arc<Review>>,
     elsewhere: Option<PathBuf>,
 }
 
@@ -108,11 +111,19 @@ impl Roots {
             served: Chosen {
                 tools: Arc::new(tools),
                 search: search.map(Arc::new),
+                review: None,
                 elsewhere: None,
             },
             embedder,
             others: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The served repository with its `review`, that of the repository the
+    /// server was started in.
+    pub fn reviewing(mut self, review: Option<Review>) -> Roots {
+        self.served.review = review.map(Arc::new);
+        self
     }
 
     /// Whether the served repository can be searched.
@@ -142,6 +153,9 @@ impl Roots {
                 .embedder
                 .clone()
                 .map(|embedder| Arc::new(Search::standard(&root, embedder))),
+            review: root
+                .repository()
+                .map(|repository| Arc::new(Review::standard(repository.to_path_buf()))),
             elsewhere: Some(dir.clone()),
         };
         Ok(self.keep(dir, built))

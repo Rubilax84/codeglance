@@ -2,10 +2,11 @@
 //! and MCP; semantic search is `search::Search`.
 //! Each call scans git again, so an edit made a second ago is seen.
 
-use crate::body::{Body, READ_MAX, Wanted};
+use crate::body::{Body, READ_MAX};
 use crate::cache::{FileCache, MemoryCache, Remembered};
 use crate::dead;
-use crate::find::{self, Definition};
+use crate::find;
+use crate::lookup::{self, Exact};
 use crate::named::Naming;
 use crate::nx;
 use crate::outline::Outliners;
@@ -15,9 +16,8 @@ use crate::render::{self, MAX_LINES};
 use crate::repo::git::CALL_LIMIT;
 use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
-use crate::several::{self, Answer};
+use crate::several::{self, Answer, Answered};
 use crate::shown::echoed;
-use crate::unsearched::Unsearched;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -106,16 +106,28 @@ impl Tools {
     /// Where each name in `names` is defined; several at once as
     /// `several` joins them.
     pub fn find_symbol(&self, names: &str, target: Option<&str>) -> Result<String> {
+        Ok(self.find_answered(names, target)?.text)
+    }
+
+    /// `find_symbol` with its status: one definition of the name
+    /// answers, several are ambiguous, none is missing.
+    pub fn find_answered(&self, names: &str, target: Option<&str>) -> Result<Answered> {
         let repo = self.scan()?;
-        let code = self.code_files(&repo, target)?;
+        let code = lookup::code_files(&self.outlines, &repo, target)?;
         several::answer(names, |name| {
-            let (found, unsearched) = self.definitions(&repo, name, &code)?;
+            let (found, unsearched) = lookup::definitions(&self.outlines, &repo, name, &code)?;
+            let named: Vec<_> = found
+                .iter()
+                .filter(|d| d.name.eq_ignore_ascii_case(name))
+                .cloned()
+                .collect();
             let (kept, total) = find::rank(name, found);
             let answer = render::definitions(name, &kept, total);
-            Ok(Answer::found(match total {
+            let text = match total {
                 0 => unsearched.after_nothing_found(answer),
                 _ => unsearched.after(answer),
-            }))
+            };
+            Ok(Answer::with(text, lookup::status_of(&named)))
         })
     }
 
@@ -123,27 +135,28 @@ impl Tools {
     /// with none of that name, the ones that start with it, as find_symbol
     /// lists them. Several names at once as `several` joins them.
     pub fn read_symbol(&self, names: &str, target: Option<&str>) -> Result<String> {
+        Ok(self.read_answered(names, target)?.text)
+    }
+
+    /// `read_symbol` with its status.
+    pub fn read_answered(&self, names: &str, target: Option<&str>) -> Result<Answered> {
         let repo = self.scan()?;
-        let code = self.code_files(&repo, target)?;
+        let code = lookup::code_files(&self.outlines, &repo, target)?;
         several::answer(names, |name| self.read_one(&repo, name, &code))
     }
 
     /// `read_symbol` of one name in `repo`, scanned already, among `code`.
     fn read_one(&self, repo: &Repo, asked: &str, code: &[String]) -> Result<Answer> {
-        let wanted = Wanted::parse(asked);
-        let (found, unsearched) = self.definitions(repo, wanted.name, code)?;
-        let (exact, others): (Vec<_>, Vec<_>) = found
-            .into_iter()
-            .partition(|definition| wanted.is(definition));
-        if exact.is_empty() {
-            let (kept, total) = find::rank(wanted.name, others);
-            let answer = render::no_exact(asked, wanted.name, &kept, total);
-            return Ok(Answer {
-                text: unsearched.after_nothing_found(answer),
-                missing: Some(unsearched.after_nothing_found(render::no_exact_line(asked, total))),
-            });
-        }
-        let (mut exact, total) = find::rank(wanted.name, exact);
+        let exact = lookup::exact(&self.outlines, repo, asked, code)?;
+        let status = exact.status();
+        let (mut exact, total, unsearched) = match exact {
+            Exact::None(answer) => return Ok(answer),
+            Exact::Some {
+                kept,
+                total,
+                unsearched,
+            } => (kept, total, unsearched),
+        };
         let hidden = exact.split_off(READ_MAX.min(exact.len()));
         let mut bodies = Vec::new();
         for definition in exact {
@@ -151,46 +164,10 @@ impl Tools {
             bodies.push(Body::cut(definition, &source));
         }
         let left = total - bodies.len();
-        Ok(Answer::found(
+        Ok(Answer::with(
             unsearched.after(render::bodies(&bodies, &hidden, left)),
+            status,
         ))
-    }
-
-    /// The code files of `target`, the files a definition is looked for
-    /// in, resolved once for every name of a call.
-    fn code_files(&self, repo: &Repo, target: Option<&str>) -> Result<Vec<String>> {
-        Ok(scope::paths(repo, target)?
-            .into_iter()
-            .filter(|path| self.outlines.defines(path))
-            .collect())
-    }
-
-    /// Every definition whose name starts with `name`, from the outlines of
-    /// the `code` files, through the same cache, and those of them too
-    /// large to outline or unreadable; a document is not opened.
-    fn definitions(
-        &self,
-        repo: &Repo,
-        name: &str,
-        code: &[String],
-    ) -> Result<(Vec<Definition>, Unsearched)> {
-        let found = self.outlines.each(repo, code, |path, outline| {
-            (
-                find::matches(name, path, &outline.symbols),
-                outline.parsed_as,
-                outline.parse_errors,
-            )
-        })?;
-        let mut definitions = Vec::new();
-        let mut unsearched = Unsearched::default();
-        for (path, (matched, parsed_as, parse_errors)) in code.iter().zip(found) {
-            definitions.extend(matched);
-            unsearched.note(path, &parsed_as);
-            if parse_errors {
-                unsearched.note_parse_errors(path);
-            }
-        }
-        Ok((definitions, unsearched))
     }
 
     /// The repository as git has it now, for questions asked of it

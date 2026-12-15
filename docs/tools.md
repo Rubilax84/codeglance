@@ -7,7 +7,8 @@
 Every tool is also a CLI command that prints the same text:
 `codeglance projects`, `codeglance map <target>`, `codeglance file <path>`,
 `codeglance find <name>... [--in <target>]`,
-`codeglance read <name>... [--in <target>]`, `codeglance dead [target]` (and `codeglance similar` and
+`codeglance read <name>... [--in <target>]`,
+`codeglance uses <name>... [--depth N]`, `codeglance dead [target]` (and `codeglance similar` and
 `codeglance review`, see [Similar code](search.md#similar-code) and
 [Review map](search.md#review-map); `codeglance stats`, see
 [Usage stats](reference.md#usage-stats); `codeglance board`, `note`, `claim` and
@@ -153,6 +154,22 @@ through them, and
 each type it grows measured whole (see [Review map](search.md#review-map)). The ref
 is checked as `--diff`'s is; in a folder of repositories it refuses, as the
 command does.
+
+**find_uses** `name`, optional `depth` - the text of `codeglance uses
+<name> --depth <depth>`: the definitions named exactly so, where each is
+used, the tests that name it and, past depth 1 (to 3, default 1), the
+callers of its callers and the tests reached through them. It is the pass
+`review_diff` makes of each definition a change adds, for any name: ask it
+before changing a function, in place of a grep for the name. Uses are found
+by name, never by type or import, so a common name (`new`, `run`) gathers
+other types' calls; `Class.method` takes one of several definitions, and
+several names space-separated answer in one call as `read_symbol`'s do
+(8 a call). A name with more than 5 definitions follows the first 5 and
+names the rest; each list of places shows 5 files and 5 lines of each, then
+counts what it left out. It takes `repo`, like the lookups, and reads
+nothing but the repository. The command's exit status for scripts
+(0, 3 ambiguous, 4 nothing found, also of `find` and `read`) is in
+[Exit codes](reference.md#exit-codes-of-find-read-and-uses).
 
 **dead_code** optional `target` - the text of `codeglance dead [target]`:
 the definitions nothing seems to use (see [Dead code](search.md#dead-code)).

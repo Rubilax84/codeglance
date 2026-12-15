@@ -107,6 +107,7 @@ codeglance map libs/orders        # what a folder holds
 codeglance file src/main.rs       # the outline of a file
 codeglance find OrdersService     # where a name is defined
 codeglance read OrdersService.save Cart   # several names in one call
+codeglance uses OrdersService.save --depth 2   # who uses it, and which tests name it
 codeglance search "save the order in the database"
 codeglance review --diff main     # what a branch adds, who uses it, which tests name it
 ```

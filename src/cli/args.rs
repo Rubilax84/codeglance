@@ -25,6 +25,13 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// What `find`, `read` and `uses` say in their exit status, for a script.
+const EXIT_CODES: &str = "Exit status:\n  0  every name has one definition (a type's impl blocks count as one)\n  \
+3  a name has several definitions (all are listed)\n  \
+4  a name has none, or a name of several was not looked up\n  \
+1  an error\n\
+With several names the worst of them is the status: 3, else 4, else 0.";
+
 #[derive(Subcommand)]
 pub enum Command {
     /// Serve the tools over MCP on stdio.
@@ -45,6 +52,7 @@ pub enum Command {
     /// by name, approximate (of the whole repository without a target).
     Dead { target: Option<String> },
     /// Where a symbol is defined; several names at once.
+    #[command(after_help = EXIT_CODES)]
     Find {
         #[arg(required = true, value_name = "NAME")]
         names: Vec<String>,
@@ -53,12 +61,30 @@ pub enum Command {
         target: Option<String>,
     },
     /// The source of a definition: its name, or Class.method; several at once.
+    #[command(after_help = EXIT_CODES)]
     Read {
         #[arg(required = true, value_name = "NAME")]
         names: Vec<String>,
         /// A project, alias, directory or file to search in.
         #[arg(long = "in", value_name = "TARGET")]
         target: Option<String>,
+    },
+    /// Who uses a definition: where, its callers up to 3 levels, the tests
+    /// that name it. By name, so a common name gathers other types' calls.
+    #[command(after_help = EXIT_CODES)]
+    Uses {
+        /// A name, or Class.method; several at once.
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
+        /// How many levels of callers to follow (1: direct uses only).
+        #[arg(
+            long,
+            value_name = "N",
+            default_value_t = review::USES_DEPTH,
+            value_parser = clap::builder::RangedU64ValueParser::<usize>::new()
+                .range(1..=review::CHAIN_DEPTH_MAX as u64)
+        )]
+        depth: usize,
     },
     /// Embed every file of the repository (or of a target) not embedded yet.
     Index { target: Option<String> },

@@ -27,6 +27,7 @@ pub(super) fn every_router() -> ToolRouter<Server> {
     router.merge(Server::board_router());
     router.merge(Server::review_router());
     router.merge(Server::dead_router());
+    router.merge(Server::uses_router());
     router
 }
 
@@ -101,6 +102,7 @@ mod tests {
             [
                 "dead_code",
                 "find_symbol",
+                "find_uses",
                 "list_projects",
                 "map_file",
                 "map_project",
