@@ -3,7 +3,10 @@
 
 use super::ledger::{Ledger, text_bytes};
 use super::window;
-use super::{Agent, Arms, Call, Counts, Session, Window, classify, cost, development, episodes};
+use super::{
+    Agent, Arms, Call, Counts, Session, Window, changed_cause, classify, cost, development,
+    episodes,
+};
 use crate::transcript;
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
@@ -18,11 +21,16 @@ const RESULT_MARK: &str = "\"tool_result\"";
 const ASSISTANT_MARK: &str = "\"assistant\"";
 /// A line holds a user prompt only if it holds this.
 const USER_MARK: &str = "\"user\"";
+/// A line holds an attachment only if it holds this; only those of the
+/// kinds `changed_cause` reads are parsed.
+const ATTACHMENT_MARK: &str = "\"attachment\"";
 const DATE_CHARS: usize = 10;
 /// The calls an agent made; a request log (`api-request-blob`) repeats them.
 const ASSISTANT: &str = "assistant";
 /// The answers come back in the next user turn.
 const USER: &str = "user";
+/// What Claude Code adds to a turn beside the prompt.
+const ATTACHMENT: &str = "attachment";
 
 /// The sessions of the transcripts at `paths` in `window`, in their order;
 /// with `kept`, the sessions' folders, their subagents by arm too.
@@ -99,12 +107,17 @@ fn count(
             && !line.contains(RESULT_MARK)
             && !line.contains(ASSISTANT_MARK)
             && !line.contains(USER_MARK)
+            && !is_cause_attachment(line)
         {
             continue;
         }
         let Ok(event) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        if event["type"] == ATTACHMENT {
+            cost.on_attachment(&event);
+            continue;
+        }
         let counted = cut.admits(&event);
         let counts: &mut Counts = match counted {
             true => &mut *counts,
@@ -160,6 +173,11 @@ fn count(
         counts.breakdown.record_transcript(is_subagent, turns);
     }
     cut
+}
+
+/// Whether `line` may be an attachment that names why the prompt changed.
+fn is_cause_attachment(line: &str) -> bool {
+    line.contains(ATTACHMENT_MARK) && changed_cause::MARKS.iter().any(|mark| line.contains(mark))
 }
 
 /// Each answer counts once, under the kind of the call it answers; one to

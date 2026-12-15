@@ -421,17 +421,23 @@ fn find_uses_is_deferred_read_only_and_its_schema_is_small() {
 }
 
 #[test]
-fn the_tool_list_is_byte_identical_across_restarts() {
+fn the_instructions_and_the_tool_list_are_byte_identical_across_restarts() {
+    // What the server says goes into the prompt's prefix: a byte that
+    // differs after a reconnect rewrites the cache behind it (#11).
     let repo = fixture();
     let listing = || {
         let mut client = Client::start(&repo);
-        client.initialize();
+        let instructions = client.initialize();
         let list = client.request(2, "tools/list", json!({}));
         client.finish();
-        serde_json::to_string(&list["result"]["tools"]).unwrap()
+        (
+            instructions,
+            serde_json::to_string(&list["result"]["tools"]).unwrap(),
+        )
     };
     let first = listing();
-    assert!(first.contains("find_uses"));
+    assert!(first.0.contains("find_symbol"), "{}", first.0);
+    assert!(first.1.contains("find_uses"));
     for _ in 0..3 {
         assert_eq!(listing(), first);
     }

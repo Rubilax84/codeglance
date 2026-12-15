@@ -2,6 +2,8 @@
 //! alone: the tokens of every API response by how they were billed, a
 //! weighted total of them, and the responses that rebuilt the cache.
 
+use super::rebuild_detector::{Detector, Response};
+use super::rebuilds::Rebuilds;
 use super::timestamp;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -18,15 +20,6 @@ const READ_WEIGHT: f64 = 0.1;
 /// An output token costs five input tokens.
 const OUTPUT_WEIGHT: f64 = 5.0;
 
-/// A write smaller than this is a top-up of the prompt, not a rebuild.
-pub const REBUILD_MIN_TOKENS: u64 = 10_000;
-/// A cache entry written for one hour lives that long; one written for
-/// five minutes only that.
-const TTL_1H_SECONDS: i64 = 3_600;
-const TTL_5M_SECONDS: i64 = 300;
-/// How many response numbers of changed rebuilds a session keeps for its line.
-pub const LISTED_REBUILDS: usize = 5;
-
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Cost {
     pub input: u64,
@@ -36,14 +29,8 @@ pub struct Cost {
     pub output: u64,
     /// Responses that carried usage, each counted once.
     pub responses: usize,
-    /// Rebuilds after the cold start, by cause: the cache ran out of time,
-    /// a compaction replaced the history, or the prefix itself changed.
-    pub expired: usize,
-    pub compacted: usize,
-    pub changed: usize,
-    /// The 1-based numbers of the first changed rebuilds in the main
-    /// transcript: the ones worth investigating.
-    pub changed_at: Vec<usize>,
+    /// The rebuilds after the cold start, by cause.
+    pub rebuilds: Rebuilds,
     /// Whether the responses told their cache writes apart, and so the
     /// rebuilds: Claude's do, Codex's record only what was read.
     pub writes_recorded: bool,
@@ -66,10 +53,6 @@ impl Cost {
         self.responses > 0 && !self.writes_recorded
     }
 
-    pub fn rebuilds(&self) -> usize {
-        self.expired + self.compacted + self.changed
-    }
-
     pub fn merge(&mut self, other: &Cost) {
         self.input = self.input.saturating_add(other.input);
         self.write_5m = self.write_5m.saturating_add(other.write_5m);
@@ -77,62 +60,33 @@ impl Cost {
         self.read = self.read.saturating_add(other.read);
         self.output = self.output.saturating_add(other.output);
         self.responses = self.responses.saturating_add(other.responses);
-        self.expired = self.expired.saturating_add(other.expired);
-        self.compacted = self.compacted.saturating_add(other.compacted);
-        self.changed = self.changed.saturating_add(other.changed);
+        self.rebuilds.merge(&other.rebuilds);
         self.writes_recorded |= other.writes_recorded;
-        let room = LISTED_REBUILDS.saturating_sub(self.changed_at.len());
-        self.changed_at
-            .extend(other.changed_at.iter().take(room).copied());
     }
 }
 
 /// Reads the responses of one transcript, in order.
 pub struct Tracker {
-    is_subagent: bool,
     seen: HashSet<String>,
     responses: usize,
-    cold_start_passed: bool,
-    /// When the previous response was made, if its timestamp could be read.
-    previous_at: Option<i64>,
-    /// The previous response wrote no 1-hour cache, so its entry lives 5 minutes.
-    previous_short_lived: bool,
-    /// A compaction summary came after the previous response.
-    compacted_since: bool,
+    rebuilds: Detector,
 }
 
 impl Tracker {
     pub fn new(is_subagent: bool) -> Self {
         Self {
-            is_subagent,
             seen: HashSet::new(),
             responses: 0,
-            cold_start_passed: false,
-            previous_at: None,
-            previous_short_lived: false,
-            compacted_since: false,
+            rebuilds: Detector::new(is_subagent),
         }
     }
 
-    /// A compaction summary replaces the history the cache was built on.
     pub fn on_user(&mut self, event: &Value) {
-        if event["isCompactSummary"] == true {
-            self.compacted_since = true;
-        }
+        self.rebuilds.on_user(event);
     }
 
-    /// Whether the cache of the previous response was gone by `at`. A
-    /// missing or unreadable timestamp on either side is never expired.
-    fn expired_by(&self, at: Option<i64>) -> bool {
-        let (Some(previous), Some(at)) = (self.previous_at, at) else {
-            return false;
-        };
-        let gap = at - previous;
-        let ttl = match self.previous_short_lived {
-            true => TTL_5M_SECONDS,
-            false => TTL_1H_SECONDS,
-        };
-        gap > ttl
+    pub fn on_attachment(&mut self, event: &Value) {
+        self.rebuilds.on_attachment(event);
     }
 
     /// Adds the usage of an assistant event to `cost`. One response is
@@ -165,7 +119,8 @@ impl Tracker {
             false => (written, 0),
         };
         let read = field("cache_read_input_tokens");
-        cost.input = cost.input.saturating_add(field("input_tokens"));
+        let input = field("input_tokens");
+        cost.input = cost.input.saturating_add(input);
         cost.write_5m = cost.write_5m.saturating_add(write_5m);
         cost.write_1h = cost.write_1h.saturating_add(write_1h);
         cost.read = cost.read.saturating_add(read);
@@ -173,40 +128,25 @@ impl Tracker {
         cost.responses += 1;
         cost.writes_recorded = true;
         self.responses += 1;
-        let at = event["timestamp"]
-            .as_str()
-            .and_then(timestamp::epoch_seconds);
-        let wrote = write_5m.saturating_add(write_1h);
-        let rebuilt = wrote >= REBUILD_MIN_TOKENS && wrote > read;
-        if rebuilt && !self.cold_start_passed {
-            self.cold_start_passed = true;
-        } else if rebuilt {
-            // A compaction wins over expiry: it rewrote the history, so the
-            // cache was lost whatever the clock says.
-            if self.compacted_since {
-                cost.compacted += 1;
-            } else if self.expired_by(at) {
-                cost.expired += 1;
-            } else {
-                cost.changed += 1;
-                if !self.is_subagent && cost.changed_at.len() < LISTED_REBUILDS {
-                    cost.changed_at.push(self.responses);
-                }
-            }
-        }
-        self.previous_at = at;
-        // A response that wrote nothing read the cache the last write made,
-        // so that write's lifetime still holds.
-        if wrote > 0 {
-            self.previous_short_lived = write_1h == 0;
-        }
-        self.compacted_since = false;
+        let response = Response {
+            number: self.responses,
+            at: event["timestamp"]
+                .as_str()
+                .and_then(timestamp::epoch_seconds),
+            write_5m,
+            write_1h,
+            read,
+            records_prompt: input > 0 || read > 0 || written > 0,
+            model: message["model"].as_str(),
+        };
+        self.rebuilds.on_response(&response, &mut cost.rebuilds);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stats::rebuild_detector::REBUILD_MIN_TOKENS;
     use serde_json::json;
 
     fn response(id: &str, input: u64, w5: u64, w1: u64, read: u64, output: u64) -> Value {
@@ -220,6 +160,15 @@ mod tests {
                 "ephemeral_1h_input_tokens": w1
             }
         }}})
+    }
+
+    /// The response numbers of the listed changed rebuilds.
+    fn listed(cost: &Cost) -> Vec<usize> {
+        cost.rebuilds
+            .changed_at
+            .iter()
+            .map(|rebuild| rebuild.at)
+            .collect()
     }
 
     fn run(events: &[Value]) -> Cost {
@@ -278,8 +227,8 @@ mod tests {
             response("c", 0, 0, BIG, 0, 0),
             response("d", 0, BIG + 1, 0, 0, 0),
         ]);
-        assert_eq!(cost.rebuilds(), 2);
-        assert_eq!(cost.changed_at, vec![3, 4]);
+        assert_eq!(cost.rebuilds.total(), 2);
+        assert_eq!(listed(&cost), vec![3, 4]);
     }
 
     #[test]
@@ -290,7 +239,7 @@ mod tests {
             response("c", 0, BIG, 0, 0, 0),
         ]);
         // b is the cold start, only c is a rebuild.
-        assert_eq!((cost.rebuilds(), cost.changed_at), (1, vec![3]));
+        assert_eq!((cost.rebuilds.total(), listed(&cost)), (1, vec![3]));
     }
 
     #[test]
@@ -300,7 +249,7 @@ mod tests {
             response("b", 0, BIG, 0, BIG, 0),
             response("c", 0, BIG, 0, BIG + 1, 0),
         ]);
-        assert_eq!(cost.rebuilds(), 0);
+        assert_eq!(cost.rebuilds.total(), 0);
     }
 
     #[test]
@@ -309,38 +258,23 @@ mod tests {
             .map(|n| response(&format!("m{n}"), 0, BIG, 0, 0, 0))
             .collect();
         let main = run(&events);
-        assert_eq!(main.changed, 8);
-        assert_eq!(main.changed_at, vec![2, 3, 4, 5, 6]);
+        assert_eq!(main.rebuilds.changed, 8);
+        assert_eq!(listed(&main), vec![2, 3, 4, 5, 6]);
         let mut sub = Cost::default();
         let mut tracker = Tracker::new(true);
         for event in &events {
             tracker.on_assistant(event, &mut sub);
         }
-        assert_eq!((sub.changed, sub.changed_at.len()), (8, 0));
+        assert_eq!(
+            (sub.rebuilds.changed, sub.rebuilds.changed_at.len()),
+            (8, 0)
+        );
     }
 
     #[test]
     fn a_response_without_usage_adds_nothing() {
         let bare = json!({"type": "assistant", "message": {"id": "a", "content": []}});
         assert_eq!(run(&[bare]), Cost::default());
-    }
-
-    #[test]
-    fn merging_keeps_at_most_the_listed_number_of_rebuild_numbers() {
-        let mut all = Cost {
-            changed_at: vec![1, 2, 3, 4],
-            changed: 4,
-            expired: 1,
-            ..Cost::default()
-        };
-        all.merge(&Cost {
-            changed_at: vec![8, 9],
-            changed: 2,
-            compacted: 1,
-            ..Cost::default()
-        });
-        assert_eq!((all.expired, all.compacted, all.changed), (1, 1, 6));
-        assert_eq!(all.changed_at, vec![1, 2, 3, 4, 8]);
     }
 
     /// A response at `at` seconds after midnight, 2026-12-10, writing `w5`
@@ -356,9 +290,20 @@ mod tests {
         event
     }
 
+    /// A response at `at` that wrote nothing and read `read` from the cache.
+    fn reading(id: &str, at: u64, read: u64) -> Value {
+        let mut event = timed(id, at, 0, 0);
+        event["message"]["usage"]["cache_read_input_tokens"] = json!(read);
+        event
+    }
+
     fn causes(events: &[Value]) -> (usize, usize, usize) {
         let cost = run(events);
-        (cost.expired, cost.compacted, cost.changed)
+        (
+            cost.rebuilds.expired,
+            cost.rebuilds.compacted,
+            cost.rebuilds.changed,
+        )
     }
 
     fn compaction() -> Value {
@@ -377,7 +322,7 @@ mod tests {
     fn a_response_writing_nothing_keeps_the_lifetime_of_the_last_write() {
         let kept = [
             timed("a", 0, 0, BIG),
-            timed("b", 600, 0, 0),
+            reading("b", 600, BIG),
             timed("c", 1_200, BIG, 0),
         ];
         assert_eq!(causes(&kept), (0, 0, 1), "the 1h write still holds");
@@ -408,7 +353,7 @@ mod tests {
     fn the_gap_runs_from_the_previous_response_whatever_it_wrote() {
         let events = [
             timed("a", 0, BIG, 0),
-            timed("b", 1_000, 0, 0),
+            reading("b", 1_000, BIG),
             timed("c", 1_100, BIG, 0),
         ];
         assert_eq!(causes(&events), (0, 0, 1), "100 s after b, not 1100 s");
@@ -439,11 +384,39 @@ mod tests {
         tracker.on_assistant(&timed("b", 10, BIG, 0), &mut cost);
         tracker.on_assistant(&timed("c", 20, BIG, 0), &mut cost);
         assert_eq!(
-            (cost.expired, cost.compacted, cost.changed),
+            (
+                cost.rebuilds.expired,
+                cost.rebuilds.compacted,
+                cost.rebuilds.changed
+            ),
             (0, 1, 1),
             "the flag is spent by one response"
         );
-        assert_eq!(cost.changed_at, vec![3]);
+        assert_eq!(listed(&cost), vec![3]);
+    }
+
+    #[test]
+    fn a_line_whose_usage_records_no_prompt_leaves_the_compaction_standing() {
+        // Written after a compaction for a request made before it: zeros
+        // at the top, the old prompt's write only in the split.
+        let mut in_flight = timed("b", 10, 0, 902);
+        in_flight["message"]["usage"]["cache_creation_input_tokens"] = json!(0);
+        let mut tracker = Tracker::new(false);
+        let mut cost = Cost::default();
+        tracker.on_assistant(&timed("a", 0, BIG, 0), &mut cost);
+        tracker.on_user(&compaction());
+        tracker.on_assistant(&in_flight, &mut cost);
+        tracker.on_assistant(&timed("c", 20, BIG, 0), &mut cost);
+        assert_eq!((cost.rebuilds.compacted, cost.rebuilds.changed), (1, 0));
+        assert_eq!(cost.write_1h, 902, "its tokens still count");
+    }
+
+    #[test]
+    fn a_response_with_only_uncached_input_still_moves_the_clock() {
+        let mut uncached = timed("b", 200, 0, 0);
+        uncached["message"]["usage"]["input_tokens"] = json!(3);
+        let events = [timed("a", 0, BIG, 0), uncached, timed("c", 400, BIG, 0)];
+        assert_eq!(causes(&events), (0, 0, 1), "200 s after b, not 400 s");
     }
 
     #[test]
@@ -453,10 +426,10 @@ mod tests {
         tracker.on_assistant(&timed("a", 0, BIG, 0), &mut cost);
         tracker.on_user(&compaction());
         tracker.on_assistant(&timed("b", 7_200, BIG, 0), &mut cost);
-        assert_eq!((cost.expired, cost.compacted), (0, 1));
+        assert_eq!((cost.rebuilds.expired, cost.rebuilds.compacted), (0, 1));
         tracker.on_user(&json!({"type": "user", "isCompactSummary": false}));
         tracker.on_user(&json!({"type": "user"}));
         tracker.on_assistant(&timed("c", 14_400, BIG, 0), &mut cost);
-        assert_eq!((cost.expired, cost.compacted), (1, 1));
+        assert_eq!((cost.rebuilds.expired, cost.rebuilds.compacted), (1, 1));
     }
 }

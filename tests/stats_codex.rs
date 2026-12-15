@@ -273,6 +273,16 @@ fn a_codex_session_prints_nothing_it_does_not_record() {
     assert_eq!(json["cache"]["cache_read_tokens"], 2100);
     assert_eq!(json["cache"]["sessions"][0]["agent"], "codex");
     assert_eq!(json["cache"]["sessions"][0]["rebuilds"], Value::Null);
+    assert_eq!(json["cache"]["rebuilds_changed_by_cause"], Value::Null);
+    let session = &json["cache"]["sessions"][0];
+    assert_eq!(
+        (
+            &session["changed_causes"],
+            &session["rebuilds_changed_by_cause"]
+        ),
+        (&Value::Null, &Value::Null),
+        "Codex records no writes: no cause, not an unknown one"
+    );
     assert_eq!(json["by_agent"]["codex"]["sessions"], 1);
 }
 

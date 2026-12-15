@@ -98,6 +98,38 @@ opened, a subagent's too; the rest cost a stat each. An opened one is read
 whole, the entries before the window only to follow the cache's clock and
 the calls their answers belong to.
 
+### Rebuilds of the prompt cache
+
+A Claude Code session's line ends with what the cache cost and its
+rebuilds: responses after the cold start (the first write of 10k tokens
+or more) that wrote more than they read and read less than the largest
+prompt cached since the last rebuild. One that read all of it lost
+nothing, however much more it wrote (a long tool answer), and is none.
+A line whose usage records no prompt (all zeros: a placeholder Claude
+Code writes itself, or a response to a request made before a compaction
+written after it) changes nothing. Each rebuild has a cause: `compacted`
+when a compaction summary came since the previous response, `expired`
+when the previous write's lifetime (5 minutes or an hour) ran out, else
+`changed`, the prefix itself changed, and then why, from what Claude Code
+wrote down since the previous response:
+
+| cause | seen as |
+| --- | --- |
+| `model_switch` | the response came from another model than the previous one |
+| `prompt_rebuilt` | a `prompt_snapshot`: the client built its prompt anew |
+| `tools_loaded` | a `deferred_tools_record`: a tool search loaded deferred tools |
+| `server_dropped` | a `thinking_drop` whose client change is `none` |
+| `unknown` | none of these |
+
+In that order when several were written. A session lists its first five
+changed rebuilds of the main transcript by response number and cause,
+`rebuilds 3 (expired 1, changed 2: #24 tools_loaded, #197 model_switch)`;
+a total counts them by cause, `changed 5: tools_loaded 4, model_switch 1`.
+In `--json`, `cache.rebuilds_changed_by_cause` and each session's hold
+the counts by cause, and a session's `changed_causes` the cause of each
+response number in `changed_at`; all `null` for Codex, which records no
+cache writes.
+
 ### Codex sessions
 
 Codex's sessions of the project are counted beside Claude Code's: the

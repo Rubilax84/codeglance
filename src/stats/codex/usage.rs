@@ -65,7 +65,7 @@ mod tests {
         );
         assert_eq!((cost.write_5m, cost.write_1h), (0, 0));
         assert!(!cost.writes_recorded, "Codex records no write");
-        assert_eq!(cost.rebuilds(), 0);
+        assert_eq!(cost.rebuilds.total(), 0);
     }
 
     #[test]

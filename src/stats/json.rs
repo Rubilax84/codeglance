@@ -1,7 +1,7 @@
 //! The counts as one JSON object, for a program to read: every session
 //! together, under field names that stay as they are.
 
-use super::{Session, Totals};
+use super::{ChangedRebuild, Rebuilds, Session, Totals};
 use serde_json::{Value, json};
 
 /// `codeglance_by_tool` is by MCP tool or `cli <subcommand>`;
@@ -17,8 +17,11 @@ use serde_json::{Value, json};
 /// and `weighted_input_equivalents` (input x1, 5m write x1.25, 1h write x2,
 /// read x0.1, output x5; input-token equivalents, not dollars), and the
 /// rebuilds after the cold start, in total and by session, by cause
-/// (`expired`, `compacted`, `changed`) with the response numbers of the
-/// changed ones; each session's `counted_from` is the `MM-DD` its counting
+/// (`expired`, `compacted`, `changed`), the changed ones by
+/// `changed_cause` in `rebuilds_changed_by_cause`, and a session's first
+/// changed ones listed as `changed_at` (response numbers) with
+/// `changed_causes` beside them (`model_switch`, `prompt_rebuilt`,
+/// `tools_loaded`, `server_dropped`, `unknown`); each session's `counted_from` is the `MM-DD` its counting
 /// began on when `--days` left its earlier entries out, else `null`.
 /// `orientation_arms` holds, by arm of the orientation experiment, the
 /// subagents drawn into it and their lookups, codeglance calls, read
@@ -35,16 +38,19 @@ pub fn report(sessions: &[Session]) -> String {
         .map(|s| {
             let cost = &s.counts.cost;
             let known = !cost.writes_unknown();
+            let rebuilds = &cost.rebuilds;
             json!({
                 "name": s.name,
                 "agent": s.agent,
                 "counted_from": s.counted_from,
                 "weighted_input_equivalents": cost.weighted(),
-                "rebuilds": known.then(|| cost.rebuilds()),
-                "rebuilds_expired": known.then_some(cost.expired),
-                "rebuilds_compacted": known.then_some(cost.compacted),
-                "rebuilds_changed": known.then_some(cost.changed),
-                "changed_at": known.then_some(&cost.changed_at),
+                "rebuilds": known.then(|| rebuilds.total()),
+                "rebuilds_expired": known.then_some(rebuilds.expired),
+                "rebuilds_compacted": known.then_some(rebuilds.compacted),
+                "rebuilds_changed": known.then_some(rebuilds.changed),
+                "rebuilds_changed_by_cause": known.then_some(&rebuilds.changed_by_cause),
+                "changed_at": known.then(|| listed(rebuilds, |rebuild| json!(rebuild.at))),
+                "changed_causes": known.then(|| listed(rebuilds, |rebuild| json!(rebuild.cause))),
             })
         })
         .collect();
@@ -55,11 +61,17 @@ pub fn report(sessions: &[Session]) -> String {
     report.to_string()
 }
 
+/// One field of each listed changed rebuild, in their order.
+fn listed(rebuilds: &Rebuilds, field: impl Fn(&ChangedRebuild) -> Value) -> Vec<Value> {
+    rebuilds.changed_at.iter().map(field).collect()
+}
+
 /// The fields every set of sessions has, without its list of sessions.
 fn totals(totals: &Totals) -> Value {
     let all = &totals.counts;
     let cost = &all.cost;
     let known = !cost.writes_unknown();
+    let rebuilds = &cost.rebuilds;
     json!({
         "sessions": totals.sessions,
         "subagents": totals.subagents,
@@ -87,10 +99,11 @@ fn totals(totals: &Totals) -> Value {
             "cache_read_tokens": cost.read,
             "output_tokens": cost.output,
             "weighted_input_equivalents": cost.weighted(),
-            "rebuilds": known.then(|| cost.rebuilds()),
-            "rebuilds_expired": known.then_some(cost.expired),
-            "rebuilds_compacted": known.then_some(cost.compacted),
-            "rebuilds_changed": known.then_some(cost.changed),
+            "rebuilds": known.then(|| rebuilds.total()),
+            "rebuilds_expired": known.then_some(rebuilds.expired),
+            "rebuilds_compacted": known.then_some(rebuilds.compacted),
+            "rebuilds_changed": known.then_some(rebuilds.changed),
+            "rebuilds_changed_by_cause": known.then_some(&rebuilds.changed_by_cause),
         },
     })
 }
