@@ -984,6 +984,8 @@ fn a_commit_into_a_symbol_another_agent_claimed_is_refused_once_and_another_runs
             "codex",
         ])
         .env("HOME", home.path())
+        // Run by Codex, the claim would carry its session.
+        .env_remove("CODEX_THREAD_ID")
         .current_dir(repo.root())
         .output()
         .unwrap();

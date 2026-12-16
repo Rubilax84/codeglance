@@ -44,6 +44,9 @@ pub struct Seat {
     marks: Arc<Mutex<Vec<(Board, MarkGuard)>>>,
     /// When the server was last noted as called, in microseconds.
     called: AtomicU64,
+    /// The session of a seat no process holds, as its caller was told
+    /// (`in_session`); a served seat's is named on its mark instead.
+    told_session: Option<String>,
 }
 
 impl Seat {
@@ -79,7 +82,17 @@ impl Seat {
             seen: Mutex::new(0),
             marks: Arc::new(Mutex::new(Vec::new())),
             called: AtomicU64::new(0),
+            told_session: None,
         }
+    }
+
+    /// The seat in `session`, for the entries it writes, which keep it only
+    /// when it is plain (`Entry::with_session`). Only a seat no process
+    /// holds goes by it: a served seat's session is the one named on its
+    /// server's mark.
+    pub fn in_session(mut self, session: Option<&str>) -> Seat {
+        self.told_session = session.map(str::to_owned);
+        self
     }
 
     /// Names the seat after the agent's tool and marks it present; once.
@@ -170,10 +183,13 @@ impl Seat {
     }
 
     /// The session of the agent this seat serves, when its hook or one of
-    /// its calls named it on the server's mark; a seat no process holds has
-    /// none.
+    /// its calls named it on the server's mark; a seat no process holds is
+    /// in the one it was told, if any.
     pub(super) fn session(&self) -> Option<String> {
-        self.board.marks().session_of(self.pid?)
+        match self.pid {
+            Some(pid) => self.board.marks().session_of(pid),
+            None => self.told_session.clone(),
+        }
     }
 
     /// The seat's claims and releases, for one call.
@@ -277,6 +293,72 @@ pub(super) mod tests {
         assert!(
             one.present().iter().any(|mark| mark.pid == own),
             "the subagent's seat gone, the session's mark stays"
+        );
+    }
+
+    const SESSION: &str = "01a280fc-a39e-72e1-9253-51bb094e2c6b";
+
+    /// The sessions of the entries on `repo`'s board, oldest first.
+    fn sessions(repo: &Repo) -> Vec<Option<String>> {
+        repo.board()
+            .entries()
+            .into_iter()
+            .map(|e| e.session)
+            .collect()
+    }
+
+    /// Claims, notes and releases under `seat`, one each.
+    fn claim_note_release(seat: &Seat) {
+        let files = ["src/a.rs".to_owned()];
+        seat.claims().claim(&files, "", Some(5), MIN).unwrap();
+        seat.note("n", MIN + 1).unwrap();
+        seat.claims().release(&files, MIN + 2).unwrap();
+    }
+
+    #[test]
+    fn a_seat_no_process_holds_writes_the_session_it_was_told_on_each_entry() {
+        let repo = Repo::new();
+        claim_note_release(&repo.named("codex-x").in_session(Some(SESSION)));
+        assert_eq!(sessions(&repo), vec![Some(SESSION.to_owned()); 3]);
+        let held = repo.named("codex-y").in_session(Some(SESSION));
+        held.claims()
+            .claim(&["src/b.rs".to_owned()], "", Some(5), 3 * MIN)
+            .unwrap();
+        let shown = repo.named("other").look(3 * MIN);
+        assert!(
+            shown.contains("src/b.rs · codex-y · session 01a280fc"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_seat_told_no_session_or_one_that_is_not_plain_writes_none() {
+        for told in [None, Some(""), Some("../x"), Some("a b"), Some("a\nb")] {
+            let repo = Repo::new();
+            claim_note_release(&repo.named("codex-x").in_session(told));
+            assert_eq!(sessions(&repo), vec![None; 3], "{told:?}");
+            let written = std::fs::read_to_string(repo.board().dir().join("board.jsonl")).unwrap();
+            assert!(!written.contains("session"), "never written: {written}");
+        }
+        let repo = Repo::new();
+        claim_note_release(&repo.named("aider"));
+        assert_eq!(sessions(&repo), vec![None; 3], "never told");
+    }
+
+    #[test]
+    fn a_served_seat_keeps_the_session_of_its_mark_whatever_it_is_told() {
+        let repo = Repo::new();
+        let own = std::process::id();
+        let seat = repo.served(own).in_session(Some(SESSION));
+        seat.sit("claude-code", MIN).unwrap();
+        claim_note_release(&seat);
+        assert_eq!(sessions(&repo), vec![None; 3], "no session on its mark yet");
+        seat.name_session("0b7d3c1e-5f2a-4c8e-9d61-3a4b5c6d7e8f");
+        seat.note("named", 2 * MIN).unwrap();
+        assert_eq!(
+            sessions(&repo).last().cloned().flatten().as_deref(),
+            Some("0b7d3c1e-5f2a-4c8e-9d61-3a4b5c6d7e8f"),
+            "the mark's, not the one told"
         );
     }
 

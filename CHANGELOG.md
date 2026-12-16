@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A board entry a Codex session makes from the command line carries its
+  session.** `codeglance claim`, `note`, `release` and `board` run by Codex
+  wrote no session, so `envai` took a Codex session's own claims for
+  someone else's. They now take Codex's `CODEX_THREAD_ID` (a plain id only)
+  and the board shows `· session <8 chars>` as for Claude Code; under both
+  Codex and Claude Code (`CLAUDECODE` set) none is written rather than the
+  wrong one.
+
 ## 0.11.1 - 2026-12-16
 
 - **A claim's answer says when silence ends it.** It said "for 120 min" while

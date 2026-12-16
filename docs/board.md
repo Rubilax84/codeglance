@@ -118,6 +118,22 @@ set, the one git's pre-commit hook reads, so an agent that sets it once is
 one name for both; otherwise `cli`. A claim from the command line holds
 until its minutes run out or it is released.
 
+A command Codex runs is in Codex's session: Codex puts the session's id
+(the one its rollout's file name ends in) in `CODEX_THREAD_ID` for every
+command, and `board`, `note`, `claim` and `release` write it on their
+entries the way the server writes a Codex call's `sessionId`: `- src/a.rs ·
+codex-review · session 01a280fc · 2 h left`. So `envai` and the hooks, which
+Codex gives the same `session_id`, tell a Codex session's own claims from
+another's. Only a plain id is kept, as from a hook. With `CLAUDECODE` set as
+well (a Claude Code started from a Codex command, or a Codex from a Claude
+Code one, where the writer may be either) no session is written rather than
+another's. Each command reads it from its own environment, so a server
+shared by several sessions carries no id across them. A program started
+from a Codex command inherits the variable, though: another agent (agy,
+gemini, a script) started there writes its entries in that Codex session,
+whose guards then take its claims for their own. Start such an agent with
+`env -u CODEX_THREAD_ID`.
+
 In Claude Code the hook brings the board to the session without the agent
 asking: at `SessionStart` (any source but `compact`) what is on it, when
 anything is; at each `UserPromptSubmit` or `PostToolUse` what others wrote

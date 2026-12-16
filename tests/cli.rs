@@ -221,6 +221,8 @@ fn a_symbol_is_claimed_shown_and_released_with_its_file_and_a_bad_one_is_refused
         Command::new(env!("CARGO_BIN_EXE_codeglance"))
             .args(args)
             .env("HOME", home.path())
+            // Run by Codex, a claim would carry its session.
+            .env_remove("CODEX_THREAD_ID")
             .current_dir(repo.root())
             .output()
             .unwrap()
@@ -280,6 +282,8 @@ fn the_board_commands_write_under_a_name_and_refuse_a_bad_one_or_no_home() {
         Command::new(env!("CARGO_BIN_EXE_codeglance"))
             .args(args)
             .env("HOME", home.path())
+            // Run by Codex, a claim would carry its session.
+            .env_remove("CODEX_THREAD_ID")
             .current_dir(repo.root())
             .output()
             .unwrap()
@@ -512,4 +516,50 @@ fn skill_refuses_an_extra_argument() {
     let out = skill(&["extra"]);
     assert!(!out.status.success());
     assert!(stdout(&out).is_empty());
+}
+
+#[test]
+fn a_claim_from_a_command_codex_runs_carries_codex_s_session_and_no_other_does() {
+    const THREAD: &str = "01a280fc-a39e-72e1-9253-51bb094e2c6b";
+    let repo = TempRepo::new();
+    repo.write("src/a.rs", "fn a() {}\n").commit();
+    let claimed = |name: &str, vars: &[(&str, &str)]| {
+        let home = tempfile::tempdir().unwrap();
+        let run = |args: &[&str], vars: &[(&str, &str)]| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_codeglance"));
+            command
+                .args(args)
+                .env("HOME", home.path())
+                .env_remove("CODEX_THREAD_ID")
+                .env_remove("CLAUDECODE")
+                .current_dir(repo.root());
+            for (key, value) in vars {
+                command.env(key, value);
+            }
+            command.output().unwrap()
+        };
+        assert!(
+            run(&["claim", "src/a.rs", "--as", name], vars)
+                .status
+                .success()
+        );
+        stdout(&run(&["board", "--as", "other"], &[]))
+    };
+    let codex = claimed("codex-x", &[("CODEX_THREAD_ID", THREAD)]);
+    assert!(
+        codex.contains("- src/a.rs · codex-x · session 01a280fc ·"),
+        "{codex}"
+    );
+    for (why, vars) in [
+        ("no Codex", &[][..]),
+        ("not plain", &[("CODEX_THREAD_ID", "../x")][..]),
+        (
+            "under Claude Code too",
+            &[("CODEX_THREAD_ID", THREAD), ("CLAUDECODE", "1")][..],
+        ),
+    ] {
+        let seen = claimed("aider", vars);
+        assert!(seen.contains("- src/a.rs · aider ·"), "{why}: {seen}");
+        assert!(!seen.contains("session"), "{why}: {seen}");
+    }
 }

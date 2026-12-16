@@ -210,7 +210,8 @@ fn review(
     Ok(())
 }
 
-/// A seat at the board of `root` under `name`, held by no process.
+/// A seat at the board of `root` under `name`, held by no process, in the
+/// session of the Codex that runs the command, if one does.
 fn seat(root: &Root, name: &str) -> Result<Seat> {
     let name = name.trim();
     anyhow::ensure!(
@@ -224,7 +225,8 @@ fn seat(root: &Root, name: &str) -> Result<Seat> {
         !board.marks().is_running_seat(name),
         "`{name}` is the seat of an agent at the board now: give a name of your own"
     );
-    Ok(Seat::named(board, root.dir().to_path_buf(), name))
+    let codex = sessions::codex_env::running_session(|var| std::env::var_os(var));
+    Ok(Seat::named(board, root.dir().to_path_buf(), name).in_session(codex.as_deref()))
 }
 
 /// The longest name the command line takes for the board.
