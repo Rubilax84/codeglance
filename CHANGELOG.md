@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `scripts/build-binaries.sh` keeps the builder's home folder out of the
+  program: source paths are remapped, as in envai's release build. The
+  0.11.2 binary on the release page was rebuilt this way.
+
 ## 0.11.2 - 2026-12-17
 
 ### Fixed

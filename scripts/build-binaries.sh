@@ -26,6 +26,11 @@ git -C "$here" worktree add --quiet --detach "$source" "$tag"
 
 # The oldest macOS the binary starts on, the same for both halves.
 export MACOSX_DEPLOYMENT_TARGET=11.0
+# The compiler writes source paths into the program (the dependencies'
+# under ~/.cargo, the toolchain's): whoever builds a release must not
+# publish the name of their home folder with it.
+export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$source=/src --remap-path-prefix=$(rustc --print sysroot)=/rust --remap-path-prefix=$HOME=/home"
+export CFLAGS="-ffile-prefix-map=$HOME=/home"
 # Kept between runs, so a second release builds only what changed.
 export CARGO_TARGET_DIR="$here/target/binaries"
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
