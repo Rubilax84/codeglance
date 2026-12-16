@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A hint for long-file reads and definition greps in another repository** (#25).
+  The guards stay silent outside the session's reach, so an agent working in a
+  sibling repository read it with `cat` and `grep` and never met codeglance.
+  Now a whole read of a long source file (the guard's own thresholds) or a grep
+  for one definition in a git repository outside the reach runs as asked with
+  one line of context naming `codeglance file <path> --repo <repo>` or
+  `codeglance find <name> --repo <repo>`. Nothing is read, outlined or answered
+  from that repository, a file outside git or a short one gets none, and a line
+  is given at once and then once in ten calls about a repository. `stats`
+  counts them as `hinted outside reach` (and `hinted_outside_reach` in the
+  JSON). Claude Code and Codex; Antigravity's hook only refuses.
 - **In a folder of repositories a path says the repository** (#23). `map_file`'s
   `path`, the `target` of `map_project`, `find_symbol`, `read_symbol`,
   `search_code` and `dead_code`, and `review_diff`'s new `path` take a path

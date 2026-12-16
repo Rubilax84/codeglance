@@ -278,6 +278,18 @@ An event without an absolute `cwd`, and a `gh pr diff -R owner/name`, get
 no answer either; in Antigravity a command's own `Cwd` must be within the
 conversation's `cwd`.
 
+One thing is said about such a repository: a long source file read whole
+(the guard's own thresholds) or a grep for one definition (`struct Cart`)
+in a git repository outside the reach runs as asked with one line of
+context, `long file in ~/work/other: codeglance file src/x.ts --repo
+~/work/other, then read the range you need` or `codeglance find Cart --repo
+...`. It names a command and nothing more: nothing of that repository is
+outlined, parsed or answered by the hook, only the file's lines counted.
+A line is given for a repository at once and then once in ten calls about
+it, per context, and `codeglance stats` counts them as `hinted outside
+reach`. Claude Code and Codex; Antigravity's hook answers only to refuse,
+so it gets none.
+
 It always exits 0, so a hook that breaks never blocks an agent. It reads
 only the file the call names, to count its lines, and writes only what
 map_file caches.

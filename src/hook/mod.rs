@@ -32,6 +32,7 @@ mod edits;
 mod glob;
 mod hatch;
 mod orientation;
+mod outside_reach;
 mod own_claims;
 mod read_guard;
 mod roster;
@@ -49,6 +50,7 @@ pub use diff_guard::DiffGuard;
 pub use edit_claim::EditClaim;
 pub use hatch::IGNORED_AFTER;
 pub use orientation::{MAX_LINES as ORIENTATION_MAX_LINES, Orientation};
+pub use outside_reach::EVERY as OUTSIDE_HINT_EVERY;
 pub use read_guard::{
     Boards, LONG_FILE_LINES, MOST_OF_A_FILE_PERCENT, OUTLINE_MAX_LINES, ReadGuard, SCAN_MAX_BYTES,
     TOGETHER_LINES, refusal_output,
@@ -59,7 +61,9 @@ pub use subagent_start::SubagentStart;
 pub use verdict::Verdict;
 
 use crate::board::{self, Board};
+use crate::outline::Outliners;
 use crate::sessions::sessions_dir;
+use outside_reach::OutsideReach;
 use serde_json::{Value, json};
 use std::time::SystemTime;
 
@@ -95,6 +99,7 @@ pub fn answer(event: &Value) -> Option<Value> {
                 name_session(event);
             }
             guard_verdict(event)
+                .or_else(|| outside_hint(event))
                 .or_else(|| {
                     edit_claim()?
                         .before_edit(event, board::now())
@@ -165,6 +170,13 @@ fn guard_verdict(event: &Value) -> Option<Verdict> {
         return read;
     }
     other_refusal(event).map(Verdict::Refuse).or(read)
+}
+
+/// The hint for a call about a repository outside the session's reach.
+fn outside_hint(event: &Value) -> Option<Verdict> {
+    OutsideReach::new(sessions_dir()?, Outliners::code())
+        .notice(event)
+        .map(Verdict::Note)
 }
 
 /// The read guard, with the board of each repository when there are boards.

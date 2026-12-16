@@ -64,8 +64,11 @@ pub fn session(path: &Path, window: Window, kept: Option<&Path>) -> Option<Sessi
     if !main.counts_transcript() && subagents == 0 {
         return None;
     }
+    let name = crate::sessions::session_name(&path);
+    counts.hinted_outside =
+        kept.map_or(0, |kept| crate::sessions::outside_hints::count(kept, &name));
     Some(Session {
-        name: crate::sessions::session_name(&path),
+        name,
         agent: Agent::Claude,
         date,
         counted_from: main.counted_from(),

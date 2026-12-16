@@ -343,7 +343,9 @@ so every path goes through one guard:
   claims the hook made for the session and its subagents on edit: until,
   server pid, seat, repository and file, one a line, removed at `SessionEnd`),
   `edit-claim-title` (the session's title, looked up once) and `retried-<guard>` (how many
-  refused calls were made again, a number). A subagent's folder,
+  refused calls were made again, a number), `outside-hints` (calls since the
+  last hint per repository outside the reach, a line each) and `outside-hinted`
+  (hints given, a number, which `stats` reads). A subagent's folder,
   `<session>-agent-<agent id>`, holds `orientation-arm`: the arm of the
   orientation experiment it was drawn into, `orientation` or `none`. A `grep-hints` file an older
   version left is removed when the folders are tidied.

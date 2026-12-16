@@ -181,6 +181,32 @@ fn shop() -> (Config, PathBuf) {
     (config, main)
 }
 
+/// The hints a session was given about repositories outside its reach are
+/// counted from its folder, and shown only when there were some.
+#[test]
+fn a_session_s_hints_outside_its_reach_are_counted_from_its_folder() {
+    let (_config, main) = shop();
+    let kept = tempfile::tempdir().unwrap();
+    let hinted = |kept: Option<&Path>| session(&main, Window::Whole, kept).unwrap();
+    assert_eq!(hinted(Some(kept.path())).counts.hinted_outside, 0);
+    let folder = kept.path().join("aaaa1111");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(codeglance::sessions::outside_hints::FILE), "2").unwrap();
+    assert_eq!(
+        hinted(None).counts.hinted_outside,
+        0,
+        "no folders to look in"
+    );
+    let found = hinted(Some(kept.path()));
+    assert_eq!(found.counts.hinted_outside, 2);
+    let text = codeglance::stats::report_of(std::slice::from_ref(&found));
+    assert!(text.contains("hinted outside reach 2"), "{text}");
+    let json: Value = serde_json::from_str(&codeglance::stats::report_json_of(&[found])).unwrap();
+    assert_eq!(json["hinted_outside_reach"], 2);
+    let none = codeglance::stats::report_of(&[hinted(None)]);
+    assert!(!none.contains("hinted outside"), "{none}");
+}
+
 /// A subagent counts in the arm kept in its folder; one with no arm kept,
 /// or with no folders to look in, in none.
 #[test]
@@ -242,6 +268,7 @@ fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
             lsp: 1,
             read_whole: 1,
             read_range: 1,
+            hinted_outside: 0,
             output: [
                 ("codeglance", 4),
                 ("grep", 5),
@@ -509,6 +536,7 @@ fn stats_counts_a_config_dir_s_recent_sessions_as_json() {
             "lsp_calls": 1,
             "whole_file_reads": 1,
             "ranged_reads": 2,
+            "hinted_outside_reach": 0,
             "output_bytes": {"codeglance": 4, "grep": 5, "grep_in_bash": 5, "lsp": 0, "other": 2, "read_whole": 10},
             "other_by_key": {"cargo": {"calls": 1, "bytes": 2}},
             "read_by_ext": {"code": {"calls": 3, "bytes": 10}},
