@@ -530,6 +530,8 @@ fn board_command(repo: &TempRepo, home: &Path, args: &[&str], envs: &[(&str, &st
         .current_dir(repo.root())
         .env("HOME", home)
         .env_remove("CODEGLANCE_AS")
+        // Run by Codex, an entry would carry its session.
+        .env_remove("CODEX_THREAD_ID")
         .envs(envs.iter().copied())
         .output()
         .unwrap()

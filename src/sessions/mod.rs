@@ -4,10 +4,12 @@
 //! (`project`), which `stats` and the neighbours read, and which profile's
 //! transcripts `stats` reads (`profile`, asking `envai`), and the arm of
 //! the orientation experiment each subagent was drawn into (`arm`); and
-//! where Codex keeps its sessions (`codex`).
+//! where Codex keeps its sessions (`codex`) and which Codex session runs a
+//! command (`codex_env`).
 
 pub mod arm;
 pub mod codex;
+pub mod codex_env;
 pub mod envai;
 pub mod outside_hints;
 pub mod profile;
