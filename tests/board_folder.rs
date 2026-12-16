@@ -63,6 +63,7 @@ fn a_claim_goes_on_the_board_of_the_repository_each_file_is_in() {
     let folder = Folder::new();
     let seat = folder.seat("agy 1");
     let answer = seat
+        .claims()
         .claim(
             &[
                 "one/src/a.rs".into(),
@@ -95,10 +96,12 @@ fn a_claim_met_on_a_repositorys_board_is_named_from_the_folder() {
     let folder = Folder::new();
     folder
         .inside("two", "codex 2")
+        .claims()
         .claim(&["src/a.rs".into()], "theirs", None, MIN)
         .unwrap();
     let answer = folder
         .seat("agy 1")
+        .claims()
         .claim(
             &["two/src/a.rs".into(), "one/src/a.rs".into()],
             "",
@@ -117,15 +120,19 @@ fn a_claim_met_on_a_repositorys_board_is_named_from_the_folder() {
 fn a_release_with_no_files_ends_the_seats_claims_in_every_repository_and_says_where() {
     let folder = Folder::new();
     let (mine, theirs) = (folder.seat("agy 1"), folder.inside("one", "codex 2"));
-    mine.claim(
-        &["one/src/a.rs".into(), "two/src/a.rs".into()],
-        "",
-        None,
-        MIN,
-    )
-    .unwrap();
-    theirs.claim(&["src/b.rs".into()], "", None, MIN).unwrap();
-    let answer = mine.release(&[], 2 * MIN).unwrap();
+    mine.claims()
+        .claim(
+            &["one/src/a.rs".into(), "two/src/a.rs".into()],
+            "",
+            None,
+            MIN,
+        )
+        .unwrap();
+    theirs
+        .claims()
+        .claim(&["src/b.rs".into()], "", None, MIN)
+        .unwrap();
+    let answer = mine.claims().release(&[], 2 * MIN).unwrap();
     assert!(
         answer.contains("one: Released all your claims."),
         "{answer}"
@@ -140,7 +147,7 @@ fn a_release_with_no_files_ends_the_seats_claims_in_every_repository_and_says_wh
         [["src/b.rs"]],
         "the other agent's stays"
     );
-    let again = mine.release(&[], 3 * MIN).unwrap();
+    let again = mine.claims().release(&[], 3 * MIN).unwrap();
     assert!(
         again.ends_with("You hold no claims: nothing released."),
         "{again}"
@@ -151,14 +158,16 @@ fn a_release_with_no_files_ends_the_seats_claims_in_every_repository_and_says_wh
 fn a_release_of_named_files_goes_to_their_repositories_and_says_what_it_did_not_hold() {
     let folder = Folder::new();
     let seat = folder.seat("agy 1");
-    seat.claim(
-        &["one/src/a.rs".into(), "two/src/a.rs".into()],
-        "",
-        None,
-        MIN,
-    )
-    .unwrap();
+    seat.claims()
+        .claim(
+            &["one/src/a.rs".into(), "two/src/a.rs".into()],
+            "",
+            None,
+            MIN,
+        )
+        .unwrap();
     let answer = seat
+        .claims()
         .release(&["one/src/a.rs".into(), "two/src/b.rs".into()], 2 * MIN)
         .unwrap();
     assert!(answer.contains("one: Released one/src/a.rs."), "{answer}");
@@ -178,12 +187,15 @@ fn a_release_of_named_files_goes_to_their_repositories_and_says_what_it_did_not_
 fn in_one_repository_the_answers_name_no_repository() {
     let folder = Folder::new();
     let seat = folder.inside("one", "agy 1");
-    let claimed = seat.claim(&["src/a.rs".into()], "", None, MIN).unwrap();
+    let claimed = seat
+        .claims()
+        .claim(&["src/a.rs".into()], "", None, MIN)
+        .unwrap();
     assert!(
         claimed.contains("Claimed src/a.rs for 120 min"),
         "{claimed}"
     );
-    let released = seat.release(&[], 2 * MIN).unwrap();
+    let released = seat.claims().release(&[], 2 * MIN).unwrap();
     assert!(
         released.ends_with("\nReleased all your claims."),
         "{released}"
@@ -213,7 +225,8 @@ fn a_claim_of_a_session_silent_for_lapse_after_ends_and_a_call_keeps_it() {
     let folder = Folder::new();
     let t0 = 1_000_000 * MIN;
     let (seat, pid) = served(&folder, "one", t0);
-    seat.claim(&["src/a.rs".into()], "", Some(480), t0 + MIN)
+    seat.claims()
+        .claim(&["src/a.rs".into()], "", Some(480), t0 + MIN)
         .unwrap();
     let watcher = |n: u32| folder.inside("one", &format!("codex {n}"));
     let before = t0 + MIN + LAPSE_AFTER - MIN;
@@ -236,7 +249,8 @@ fn a_claim_of_a_session_silent_for_lapse_after_ends_and_a_call_keeps_it() {
         "{kept}"
     );
     // Its own time still ends it when that is sooner.
-    seat.claim(&["src/b.rs".into()], "", Some(10), t0 + 62 * MIN)
+    seat.claims()
+        .claim(&["src/b.rs".into()], "", Some(10), t0 + 62 * MIN)
         .unwrap();
     assert!(
         !watcher(5).look(t0 + 80 * MIN).contains("src/b.rs\n"),
@@ -250,6 +264,7 @@ fn a_claim_by_no_process_is_never_cut_by_silence() {
     let t0 = 1_000_000 * MIN;
     let named = folder.inside("one", "cli");
     named
+        .claims()
         .claim(&["src/a.rs".into()], "", Some(480), t0)
         .unwrap();
     let looked = folder.inside("one", "codex 2").look(t0 + LAPSE_AFTER * 2);
@@ -271,13 +286,14 @@ fn a_session_claiming_in_a_folder_is_at_each_board_and_a_call_is_noted_at_all_of
     let folder = Folder::new();
     let t0 = 1_000_000 * MIN;
     let (seat, pid) = served(&folder, "", t0);
-    seat.claim(
-        &["one/src/a.rs".into(), "two/src/a.rs".into()],
-        "",
-        None,
-        t0 + MIN,
-    )
-    .unwrap();
+    seat.claims()
+        .claim(
+            &["one/src/a.rs".into(), "two/src/a.rs".into()],
+            "",
+            None,
+            t0 + MIN,
+        )
+        .unwrap();
     for at in ["", "one", "two"] {
         let marks = folder.board(at).marks().present();
         assert_eq!(marks.len(), 1, "{at}");
@@ -303,7 +319,8 @@ fn a_session_claiming_in_a_folder_is_at_each_board_and_a_call_is_noted_at_all_of
     seat.called(now + MIN);
     assert!(modified(&folder.board("one"), pid) >= now, "a minute later");
     // A second claim at the same board does not mark it again.
-    seat.claim(&["one/src/b.rs".into()], "", None, t0 + 2 * MIN)
+    seat.claims()
+        .claim(&["one/src/b.rs".into()], "", None, t0 + 2 * MIN)
         .unwrap();
     assert_eq!(folder.board("one").marks().present().len(), 1);
     drop(seat);

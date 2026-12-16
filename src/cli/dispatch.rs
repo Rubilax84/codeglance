@@ -143,15 +143,15 @@ pub fn run(cli: Cli) -> Result<()> {
             why,
             minutes,
             name,
-        } => seat(&root, &name.resolve())?.claim(
+        } => seat(&root, &name.resolve())?.claims().claim(
             &here.claims(&files),
             &why,
             minutes,
             board::now(),
         )?,
-        Command::Release { files, name } => {
-            seat(&root, &name.resolve())?.release(&here.claims(&files), board::now())?
-        }
+        Command::Release { files, name } => seat(&root, &name.resolve())?
+            .claims()
+            .release(&here.claims(&files), board::now())?,
         Command::Similar { diff, paths } => {
             let changes = match diff {
                 Some(reference) => Changes::Since(reference),

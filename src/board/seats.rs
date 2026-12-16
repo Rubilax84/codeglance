@@ -102,6 +102,7 @@ mod tests {
         let file = root.join("src/a.rs").to_string_lossy().into_owned();
         seats
             .main()
+            .claims()
             .claim(std::slice::from_ref(&file), "parent edits", None, 2 * MIN)
             .unwrap();
         seats
@@ -113,13 +114,14 @@ mod tests {
         let looked = helper.look(3 * MIN);
         assert!(looked.contains("keep the lock"), "{looked}");
         let claimed = helper
+            .claims()
             .claim(&[file], "helper edits", None, 4 * MIN)
             .unwrap();
         assert!(claimed.contains("src/a.rs is claimed by"), "{claimed}");
         helper.note("done with a.rs", 5 * MIN).unwrap();
         let parent = seats.main().look(6 * MIN);
         assert!(parent.contains("done with a.rs"), "{parent}");
-        helper.release(&[], 7 * MIN).unwrap();
+        helper.claims().release(&[], 7 * MIN).unwrap();
         let parent = seats.main().look(8 * MIN);
         assert!(
             parent.contains("parent edits"),

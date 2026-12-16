@@ -18,6 +18,7 @@
 mod across;
 mod callers;
 mod claim_path;
+mod claims;
 mod entry;
 mod hits;
 mod item;
@@ -35,6 +36,7 @@ mod turn;
 mod view;
 
 pub use callers::Callers;
+pub use claims::{CLAIM_MAX_MINUTES, CLAIM_MINUTES, Claims};
 pub use entry::{CLAIMED_MAX, Entry, Kind, NOTE_CHARS, claimed};
 pub use hits::{Hit, hits, in_file};
 pub use item::{Item, SYMBOL_MARK};
@@ -43,7 +45,7 @@ pub use marks::Marks;
 pub use overlap::{Overlap, Symbols, overlap};
 pub use presence::{Mark, MarkGuard, alive, parent};
 pub use recall::{ENVAI, envai_on_path};
-pub use seat::{CLAIM_MAX_MINUTES, CLAIM_MINUTES, NEWS_SHOWN, Seat};
+pub use seat::{NEWS_SHOWN, Seat};
 pub use seats::Seats;
 pub use session::session_id;
 pub use store::{BOARDS_DIR, Board, KEPT};

@@ -86,7 +86,7 @@ impl Server {
         Parameters(args): Parameters<ClaimArgs>,
     ) -> CallToolResult {
         self.on_seat(&meta, |seat| {
-            seat.claim(
+            seat.claims().claim(
                 &args.files,
                 args.why.as_deref().unwrap_or(""),
                 args.minutes,
@@ -110,7 +110,8 @@ impl Server {
         Parameters(args): Parameters<ReleaseArgs>,
     ) -> CallToolResult {
         self.on_seat(&meta, |seat| {
-            seat.release(&args.files.unwrap_or_default(), board::now())
+            seat.claims()
+                .release(&args.files.unwrap_or_default(), board::now())
         })
     }
 }
