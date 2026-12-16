@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 - 2026-12-16
 
 - **A model description is read only from a regular file, and a dotted
   package name finds its own.** `<name>.json` beside the model is read
