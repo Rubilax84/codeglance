@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.1 - 2026-12-16
+
+- **`scripts/coreml/convert.py` keeps a dotted model name whole** (#22). The
+  description beside a converted model drops only `.mlpackage`, so
+  `qwen3-0.6b` gets `qwen3-0.6b.json`, the rule 0.10.0 gave codeglance itself.
+- **A lookup that fails among several names exits 1** (#22), an error, rather
+  than 4, which means nothing was found.
+- **GitHub is codeglance's public home.** crates.io, the Homebrew formula and
+  its README link point there; releases and their binaries stay on GitLab.
+
 ## 0.10.0 - 2026-12-16
 
 - **A model description is read only from a regular file, and a dotted
