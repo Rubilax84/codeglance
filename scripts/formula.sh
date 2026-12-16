@@ -16,7 +16,7 @@ case "$sha256" in *[!0-9a-f]*) echo "'$sha256' is not a SHA-256" >&2 && exit 1 ;
 cat <<RUBY
 class Codeglance < Formula
   desc "Shows an AI coding agent the shape of a repository, and a board agents share"
-  homepage "https://gitlab.com/dryaglin.andrei/codeglance"
+  homepage "https://github.com/Rubilax84/codeglance"
   url "https://gitlab.com/dryaglin.andrei/codeglance/-/releases/v$version/downloads/codeglance-macos"
   sha256 "$sha256"
   license "MIT"
@@ -34,7 +34,7 @@ class Codeglance < Formula
       Semantic search (Apple Neural Engine) needs its model once, 252 MB:
         codeglance model
       The hooks, for Claude Code and Codex, are set up as the README says:
-        https://gitlab.com/dryaglin.andrei/codeglance#add-it-to-claude-code
+        https://github.com/Rubilax84/codeglance#add-it-to-claude-code
     EOS
   end
 
