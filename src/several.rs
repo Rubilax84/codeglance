@@ -28,6 +28,9 @@ pub enum Status {
     Missing,
     /// More than one definition has the name: all are listed, none chosen.
     Ambiguous,
+    /// Among several names, the lookup of one failed: said in its line,
+    /// an error as a lone name's failure is.
+    Failed,
 }
 
 /// The exit status of an answer.
@@ -36,6 +39,8 @@ pub const EXIT_ANSWERED: i32 = 0;
 pub const EXIT_AMBIGUOUS: i32 = 3;
 /// The exit status when a name has none.
 pub const EXIT_MISSING: i32 = 4;
+/// The exit status of an error, as of any command that fails.
+pub const EXIT_FAILED: i32 = 1;
 
 impl Status {
     pub fn exit_code(self) -> i32 {
@@ -43,6 +48,7 @@ impl Status {
             Status::Answered => EXIT_ANSWERED,
             Status::Ambiguous => EXIT_AMBIGUOUS,
             Status::Missing => EXIT_MISSING,
+            Status::Failed => EXIT_FAILED,
         }
     }
 
@@ -57,8 +63,8 @@ impl Status {
 }
 
 /// What a lookup of one or several names says, and its status: the worst of
-/// the names', an ambiguous one before a missing one, so 0 means every name
-/// was answered by one definition.
+/// the names', a failed one before an ambiguous one before a missing one, so
+/// 0 means every name was answered by one definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answered {
     pub text: String,
@@ -161,7 +167,7 @@ fn joined(names: &[&str], mut one: impl FnMut(&str) -> Result<Answer>) -> Answer
                 ..
             }) => (line, status),
             Ok(Answer { text, status, .. }) => (text, status),
-            Err(error) => (format!("`{}`: {error}", echoed(name)), Status::Missing),
+            Err(error) => (format!("`{}`: {error}", echoed(name)), Status::Failed),
         };
         let taken = block.lines().count();
         status = status.max(named);
@@ -361,10 +367,11 @@ mod tests {
     }
 
     #[test]
-    fn the_exit_codes_are_0_for_an_answer_3_for_an_ambiguous_name_4_for_none() {
+    fn the_exit_codes_are_0_for_an_answer_3_for_an_ambiguous_name_4_for_none_1_for_an_error() {
         assert_eq!(Status::Answered.exit_code(), 0);
         assert_eq!(Status::Ambiguous.exit_code(), 3);
         assert_eq!(Status::Missing.exit_code(), 4);
+        assert_eq!(Status::Failed.exit_code(), 1);
         assert_eq!(Status::of_count(0), Status::Missing);
         assert_eq!(Status::of_count(1), Status::Answered);
         assert_eq!(Status::of_count(2), Status::Ambiguous);
@@ -395,7 +402,7 @@ mod tests {
             _ => said(Status::Answered),
         })
         .unwrap();
-        assert_eq!(failed.status, Status::Missing);
+        assert_eq!(failed.status, Status::Failed);
         let asked: Vec<String> = (0..MOST_NAMES + 1).map(|n| format!("n{n}")).collect();
         let past = answer(&asked.join(" "), |_| said(Status::Answered)).unwrap();
         assert_eq!(
@@ -403,6 +410,25 @@ mod tests {
             Status::Missing,
             "the ninth name was not looked up"
         );
+    }
+
+    #[test]
+    fn a_failed_lookup_among_found_names_is_an_error_whatever_the_others_are() {
+        use Status::*;
+        for others in [Answered, Missing, Ambiguous] {
+            let answered = answer("A B C", |name| match name {
+                "B" => Err(anyhow!("unreadable")),
+                _ => said(others),
+            })
+            .unwrap();
+            assert_eq!(answered.status, Failed, "{others:?}");
+            assert_eq!(answered.status.exit_code(), 1, "{others:?}");
+            assert!(
+                answered.text.contains("`B`: unreadable"),
+                "{}",
+                answered.text
+            );
+        }
     }
 
     #[test]

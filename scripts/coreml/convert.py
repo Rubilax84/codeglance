@@ -16,7 +16,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # run with -I: the scripts, never the current folder
-from models import named  # noqa: E402
+from models import description_path, named  # noqa: E402
 
 MODEL, (MODEL_DIR, OUT) = named(sys.argv[1:])
 MODEL_DIR, OUT = Path(MODEL_DIR), Path(OUT)
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as work:
         descriptor.add_function(str(single), src_function_name="main", target_function_name=FUNCTION.format(seq_len))
     descriptor.default_function_name = FUNCTION.format(max(SEQ_LENS))
     ct.utils.save_multifunction(descriptor, str(OUT))
-OUT.with_suffix(".json").write_text(MODEL.description())
+description_path(OUT).write_text(MODEL.description())
 
 samples = [
     MODEL.query_prefix + "compute the total price of an order with shipping",

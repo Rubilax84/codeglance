@@ -13,7 +13,7 @@ import torch
 import coderank_loader
 import qwen3_loader
 from fetch import sha256, verify
-from models import DEFAULT, MODELS, named
+from models import DEFAULT, MODELS, description_path, named
 
 
 class NamedModel(unittest.TestCase):
@@ -35,6 +35,19 @@ class NamedModel(unittest.TestCase):
             self.assertEqual(description, {"id": model.id, "dims": model.dims, "query_prefix": model.query_prefix})
         self.assertEqual(MODELS["coderankembed"].query_prefix, coderank_loader.QUERY_PREFIX)
         self.assertTrue(MODELS["papr-embed-code-1-0.6b"].query_prefix.endswith("\nQuery:"))
+
+
+class DescriptionPath(unittest.TestCase):
+    def test_only_mlpackage_is_dropped_so_a_dotted_name_stays_whole(self):
+        cases = {
+            "out/qwen3-0.6b.mlpackage": "out/qwen3-0.6b.json",
+            "out/qwen3-0.6b": "out/qwen3-0.6b.json",
+            "out/CodeRankEmbed.mlpackage": "out/CodeRankEmbed.json",
+            "out/model": "out/model.json",
+            "out/model.v2.mlpackage": "out/model.v2.json",
+        }
+        for given, expected in cases.items():
+            self.assertEqual(description_path(Path(given)), Path(expected), given)
 
 
 class Verify(unittest.TestCase):

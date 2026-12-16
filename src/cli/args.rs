@@ -30,8 +30,8 @@ pub struct Cli {
 const EXIT_CODES: &str = "Exit status:\n  0  every name has one definition (a type's impl blocks count as one)\n  \
 3  a name has several definitions (all are listed)\n  \
 4  a name has none, or a name of several was not looked up\n  \
-1  an error\n\
-With several names the worst of them is the status: 3, else 4, else 0.";
+1  an error, also the lookup of one name of several\n\
+With several names the worst of them is the status: 1, else 3, else 4, else 0.";
 
 #[derive(Subcommand)]
 pub enum Command {

@@ -37,6 +37,17 @@ class Model:
         return json.dumps({"id": self.id, "dims": self.dims, "query_prefix": self.query_prefix}, indent=2) + "\n"
 
 
+PACKAGE_SUFFIX = ".mlpackage"
+
+
+def description_path(package: Path) -> Path:
+    """Where the description goes beside `package`: its name without `.mlpackage`, then `.json`.
+    Only that suffix is dropped, as codeglance reads it: `qwen3-0.6b` gives `qwen3-0.6b.json`."""
+    name = package.name
+    stem = name[: -len(PACKAGE_SUFFIX)] if name.endswith(PACKAGE_SUFFIX) else name
+    return package.with_name(stem + ".json")
+
+
 _QWEN3_FILES = (
     "config.json",
     "model.safetensors",
