@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A model description is read only from a regular file, and a dotted
+  package name finds its own.** `<name>.json` beside the model is read
+  through the same regular-file check as the tools' inputs, at most 64 KB:
+  a FIFO there no longer hangs `serve`, `search` and `doctor`, and a link
+  to `/dev/zero` no longer fills memory; either is refused in a line. A
+  package named without `.mlpackage` keeps the dots of its name:
+  `qwen3-0.6b` reads `qwen3-0.6b.json`, not `qwen3-0.json`.
 - **Another embedding model can be tried without a rebuild** (#17).
   `scripts/coreml` converts Qwen3-Embedding-0.6B and
   papr-embed-code-1-0.6b besides CodeRankEmbed (`--model <name>`, a
