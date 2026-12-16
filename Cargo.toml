@@ -9,6 +9,10 @@ license = "MIT"
 readme = "README.md"
 keywords = ["mcp", "tree-sitter", "claude-code", "code-search", "agent"]
 categories = ["command-line-utilities", "development-tools"]
+# Not needed to build or test the crate: the replay bench, the
+# model-conversion and build scripts, the evaluation's write-up. The
+# evaluation sets stay: tests/eval.rs loads them.
+exclude = ["bench/", "scripts/", "eval/README.md"]
 
 [dependencies]
 anyhow = "1.0.105"

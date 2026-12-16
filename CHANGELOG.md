@@ -9,6 +9,9 @@
   to `/dev/zero` no longer fills memory; either is refused in a line. A
   package named without `.mlpackage` keeps the dots of its name:
   `qwen3-0.6b` reads `qwen3-0.6b.json`, not `qwen3-0.json`.
+- **The crate leaves out what it does not build with.** `bench/`,
+  `scripts/` and `eval/README.md` are no longer packaged; the evaluation
+  sets stay, as a test loads them.
 - **Another embedding model can be tried without a rebuild** (#17).
   `scripts/coreml` converts Qwen3-Embedding-0.6B and
   papr-embed-code-1-0.6b besides CodeRankEmbed (`--model <name>`, a
