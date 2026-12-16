@@ -2,12 +2,13 @@
 //! the types a change grows are measured in every review an agent makes,
 //! not only in those that think of the command. Not always loaded: it is
 //! called once a review, not before every Read. It reads the repository
-//! the server serves and nothing else; the ref is checked as `--diff`'s is.
+//! the server serves, or the one `repo` or `path` names under its folder; the ref
+//! is checked as `--diff`'s is.
 
+use super::structure::Elsewhere;
 use super::{Server, reply};
 use crate::repo::ONE_REPOSITORY;
 use crate::review::CHAIN_DEPTH;
-use crate::roots::Chosen;
 use anyhow::anyhow;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
@@ -21,6 +22,10 @@ pub struct ReviewDiffArgs {
     pub reference: String,
     /// Optional: levels of callers followed for tests, 1 to 3 (default 2).
     pub depth: Option<usize>,
+    /// Optional: a file or directory of the repository to review; in a folder of repositories it says which.
+    pub path: Option<String>,
+    #[serde(flatten)]
+    pub at: Elsewhere,
 }
 
 #[tool_router(router = review_router, vis = "pub(super)")]
@@ -35,16 +40,22 @@ impl Server {
         )
     )]
     async fn review_diff(&self, Parameters(args): Parameters<ReviewDiffArgs>) -> CallToolResult {
-        let review = match self.roots.choose(None) {
-            Ok(Chosen {
-                review: Some(review),
-                ..
-            }) => review,
-            _ => return reply(Err(anyhow!(ONE_REPOSITORY))),
+        let chosen = match self
+            .roots
+            .choose_one(args.at.repo.as_deref(), args.path.as_deref())
+        {
+            Ok(chosen) => chosen,
+            Err(error) => return reply(Err(error)),
+        };
+        let Some(review) = chosen.review.clone() else {
+            return reply(Err(anyhow!(ONE_REPOSITORY)));
         };
         let depth = args.depth.unwrap_or(CHAIN_DEPTH);
         let answer =
             tokio::task::spawn_blocking(move || review.review_at(&args.reference, depth)).await;
-        reply(answer.unwrap_or_else(|_| Err(anyhow!("the review stopped unexpectedly"))))
+        reply(
+            chosen
+                .named(answer.unwrap_or_else(|_| Err(anyhow!("the review stopped unexpectedly")))),
+        )
     }
 }

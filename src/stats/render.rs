@@ -160,8 +160,12 @@ fn agent_lines(sessions: &[Session]) -> Vec<String> {
 }
 
 fn line(counts: &Counts) -> String {
+    let hinted = match counts.hinted_outside {
+        0 => String::new(),
+        hinted => format!("  hinted outside reach {hinted}"),
+    };
     format!(
-        "codeglance {}  grep {} (bash {})  lsp {}  read {} whole, {} by range",
+        "codeglance {}  grep {} (bash {})  lsp {}  read {} whole, {} by range{hinted}",
         counts.codeglance_total(),
         counts.greps(),
         counts.grep_in_bash,

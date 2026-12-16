@@ -280,6 +280,7 @@ mod tests {
         codex.note("old news", now - 25 * 60 * MIN).unwrap();
         assert_eq!(place.start(now), None, "older than a day, nothing held");
         codex
+            .claims()
             .claim(&["src/a.rs".into()], "split", Some(30), now - MIN)
             .unwrap();
         codex.note("the lock stays", now - MIN).unwrap();
@@ -486,9 +487,13 @@ mod tests {
         let now = 100_000 * MIN;
         let (me, codex) = (place.seat("claude-code 7"), place.seat("codex 9"));
         codex
+            .claims()
             .claim(&["src/a.rs".into()], "split", Some(60), now)
             .unwrap();
-        let mine = me.claim(&["src/b.rs".into()], "", None, now).unwrap();
+        let mine = me
+            .claims()
+            .claim(&["src/b.rs".into()], "", None, now)
+            .unwrap();
         place.tool(
             "Bash",
             json!({"command": "codeglance claim src/b.rs --as 'claude-code 7'"}),
@@ -506,8 +511,9 @@ mod tests {
         assert_eq!(edit("src/a.rs", now + 2 * MIN), None, "once");
         assert_eq!(edit("src/b.rs", now + 2 * MIN), None, "its own");
         assert_eq!(edit("src/c.rs", now + 2 * MIN), None, "nobody's");
-        codex.release(&[], now + 3 * MIN).unwrap();
+        codex.claims().release(&[], now + 3 * MIN).unwrap();
         codex
+            .claims()
             .claim(&["src/a.rs".into()], "again", Some(60), now + 4 * MIN)
             .unwrap();
         let again = edit("src/a.rs", now + 5 * MIN).unwrap();
@@ -517,6 +523,7 @@ mod tests {
             "with the news: {again}"
         );
         codex
+            .claims()
             .claim(&["src/d.rs".into()], "x\u{1b}[2Jy", Some(60), now + 6 * MIN)
             .unwrap();
         let odd = edit("src/d.rs", now + 7 * MIN).unwrap();
@@ -524,12 +531,17 @@ mod tests {
         assert!(!odd.contains('\u{1b}'), "{odd}");
 
         codex
+            .claims()
             .claim(&["src/e.rs".into()], "brief", Some(60), now + 8 * MIN)
             .unwrap();
         codex
+            .claims()
             .claim(&["src/f.rs".into()], "long", Some(60), now + 8 * MIN + 1)
             .unwrap();
-        codex.release(&["src/e.rs".into()], now + 9 * MIN).unwrap();
+        codex
+            .claims()
+            .release(&["src/e.rs".into()], now + 9 * MIN)
+            .unwrap();
         let news = place.prompt(now + 10 * MIN).unwrap();
         assert!(
             news.contains("claimed src/e.rs: \"brief\" (ended)\n"),
@@ -589,6 +601,7 @@ mod tests {
         let now = 100_000 * MIN;
         let other = place.seat("claude-code 4");
         other
+            .claims()
             .claim(
                 &["src/a.rs".into(), "src/b.rs".into()],
                 "split",
@@ -624,6 +637,7 @@ mod tests {
         fs::write(&file, CART).unwrap();
         let codex = place.seat("codex 9");
         codex
+            .claims()
             .claim(&["src/cart.ts#Cart.total".into()], "totals", Some(60), now)
             .unwrap();
         let edit = |new: &str, at: u64| {
@@ -647,6 +661,7 @@ mod tests {
         );
         assert_eq!(edit("return 1;", now + 4 * MIN), None, "once");
         codex
+            .claims()
             .claim(
                 &["src/cart.ts#Cart.gone".into()],
                 "",
@@ -670,6 +685,7 @@ mod tests {
         fs::write(&file, CART).unwrap();
         place
             .seat("codex 9")
+            .claims()
             .claim(
                 &[
                     "src/cart.ts#Cart.add".into(),

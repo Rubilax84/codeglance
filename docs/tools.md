@@ -32,7 +32,7 @@ repository (with `--repo`), paths are relative to its root. The MCP
 tools take paths relative to the root.
 
 Over MCP, `list_projects`, `map_project`, `map_file`, `find_symbol`,
-`read_symbol` and `search_code` also take an optional `repo`: the absolute
+`read_symbol`, `search_code`, `dead_code`, `find_uses` and `review_diff` also take an optional `repo`: the absolute
 path of a repository at or under the folder the server serves (one of a
 folder of repositories, or one nested in the served repository), so the
 agent asks about it alone instead of falling back to grep. A relative
@@ -43,7 +43,21 @@ it is never taken for the served repository's; paths stay relative to that
 repository, whose caches are kept like the served one's (*The cache*). Up to four
 other repositories are kept ready, the least recently used dropped first;
 `search_code` reuses the model the server already loaded. The board's
-tools and `review_diff` stay on the served repository.
+tools stay on the served repository.
+
+In a folder of repositories the repository can be said by a path instead,
+and `repo` is then not needed: the `path` of `map_file`, the `target` of
+`map_project`, `find_symbol`, `read_symbol`, `search_code` and `dead_code`,
+and the `path` of `review_diff`, absolute or from the folder
+(`smip-backend/src/x.ts`). Such a path is judged as `repo` is, on its real
+path: one outside the folder, with `..`, or leading out through a link is
+refused, and so is a `repo` that names another repository than the absolute
+path does (a relative path is then the repository's own). The lookups keep
+answering over the whole folder, their paths starting with the repository's
+directory; `review_diff` and `find_uses` read the changes and uses of one
+repository, so they take it from the path (`review_diff`) or from `repo`,
+and a call that names neither is answered with the repositories there are:
+`...inside the repository; here: smip-backend, spikerz-vault`.
 
 **list_projects** - the projects of a monorepo, from its `project.json`
 files: name, root, tags and the import alias from `tsconfig.base.json`.

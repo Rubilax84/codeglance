@@ -343,7 +343,9 @@ so every path goes through one guard:
   claims the hook made for the session and its subagents on edit: until,
   server pid, seat, repository and file, one a line, removed at `SessionEnd`),
   `edit-claim-title` (the session's title, looked up once) and `retried-<guard>` (how many
-  refused calls were made again, a number). A subagent's folder,
+  refused calls were made again, a number), `outside-hints` (calls since the
+  last hint per repository outside the reach, a line each) and `outside-hinted`
+  (hints given, a number, which `stats` reads). A subagent's folder,
   `<session>-agent-<agent id>`, holds `orientation-arm`: the arm of the
   orientation experiment it was drawn into, `orientation` or `none`. A `grep-hints` file an older
   version left is removed when the folders are tidied.
@@ -369,7 +371,9 @@ so every path goes through one guard:
 - Over MCP, `repo` reaches only repositories at or under the folder the
   server serves, judged on the real path of the repository that holds what
   it names: a prompt-injected model cannot point the tools at another
-  repository of the user's.
+  repository of the user's. In a folder of repositories a path argument is
+  held to the same rule (`roots/locate.rs`): resolved to a real path, never
+  through `..`, and a repository it leads into outside the folder is refused.
 - It talks only over stdio.
 
 ## Exit codes of `find`, `read` and `uses`

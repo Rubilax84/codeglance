@@ -211,7 +211,9 @@ pub enum Command {
         #[command(flatten)]
         name: SeatName,
     },
-    /// Release your claims of these files, of all of them when none is named.
+    /// Release your claims of these files, of all of them when none is
+    /// named; from a folder of repositories (`--repo`, or the current
+    /// directory), in every repository under it.
     Release {
         files: Vec<String>,
         #[command(flatten)]

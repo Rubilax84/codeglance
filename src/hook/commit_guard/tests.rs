@@ -72,6 +72,7 @@ impl Place {
 
     fn claim(&self, name: &str, item: &str) {
         self.seat(name)
+            .claims()
             .claim(&[item.to_owned()], "totals", Some(60), NOW)
             .unwrap();
     }
@@ -248,10 +249,12 @@ fn ones_own_claims_and_those_that_ended_never_stop_it() {
     child.wait().unwrap();
     assert!(!alive(pid));
     Seat::served(place.board(), place.root.clone(), pid)
+        .claims()
         .claim(&["a.ts".to_owned()], "", Some(60), NOW)
         .unwrap();
     assert_eq!(place.refusal("git commit -m x"), None, "its process ended");
     Seat::served(place.board(), place.root.clone(), std::process::id())
+        .claims()
         .claim(&["a.ts".to_owned()], "", Some(60), NOW)
         .unwrap();
     assert!(

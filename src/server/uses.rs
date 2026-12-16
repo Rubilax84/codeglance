@@ -37,7 +37,7 @@ impl Server {
         )
     )]
     async fn find_uses(&self, Parameters(args): Parameters<FindUsesArgs>) -> CallToolResult {
-        let chosen = match self.roots.choose(args.at.repo.as_deref()) {
+        let chosen = match self.roots.choose_one(args.at.repo.as_deref(), None) {
             Ok(chosen) => chosen,
             Err(error) => return reply(Err(error)),
         };

@@ -9,6 +9,7 @@ use crate::sessions::session_dir::create_private_dir;
 use anyhow::Result;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) const PRESENT_DIR: &str = "present";
 
@@ -35,15 +36,22 @@ impl Marks {
     /// The processes at the board that still run, the longest there first;
     /// the marks of those that ended without leaving are removed.
     pub fn present(&self) -> Vec<Mark> {
+        self.called().into_iter().map(|(mark, _)| mark).collect()
+    }
+
+    /// `present`, each with when its server was last called, in the
+    /// board's microseconds, as its mark's modification time says (0 when
+    /// the file system does not).
+    pub fn called(&self) -> Vec<(Mark, u64)> {
         let Ok(files) = fs::read_dir(&self.dir) else {
             return Vec::new();
         };
-        let mut marks: Vec<Mark> = files
+        let mut marks: Vec<(Mark, u64)> = files
             .flatten()
             .filter_map(|file| {
                 let mark = read(&file.path())?;
                 match alive(mark.pid) {
-                    true => Some(mark),
+                    true => Some((mark, modified(&file.path()))),
                     false => {
                         let _ = fs::remove_file(file.path());
                         None
@@ -51,7 +59,7 @@ impl Marks {
                 }
             })
             .collect();
-        marks.sort_by_key(|mark| mark.since);
+        marks.sort_by_key(|(mark, _)| mark.since);
         marks
     }
 
@@ -62,6 +70,17 @@ impl Marks {
             name.strip_prefix(mark.by.as_str())
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(" / "))
         })
+    }
+
+    /// Notes that the server `pid` was called just now, on its mark's
+    /// modification time: the board's sign that the session is not gone
+    /// silent (`lapse`). Nothing when it has no mark here.
+    pub fn touch(&self, pid: u32) {
+        let file = self.file(pid);
+        let _ = fs::OpenOptions::new()
+            .write(true)
+            .open(file)
+            .and_then(|mark| mark.set_modified(SystemTime::now()));
     }
 
     /// The process that started the server `pid`, as its mark says: the
@@ -112,6 +131,15 @@ impl Marks {
     fn file(&self, pid: u32) -> PathBuf {
         self.dir.join(pid.to_string())
     }
+}
+
+/// When `file` was last written, in microseconds since 1970.
+fn modified(file: &Path) -> u64 {
+    fs::metadata(file)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_micros() as u64)
 }
 
 /// The mark in `file`, if it is one.

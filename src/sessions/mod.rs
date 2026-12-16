@@ -9,6 +9,7 @@
 pub mod arm;
 pub mod codex;
 pub mod envai;
+pub mod outside_hints;
 pub mod profile;
 pub mod project;
 pub(crate) mod session_dir;

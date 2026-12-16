@@ -7,6 +7,7 @@
 //! Everything 0600 in folders 0700: agents write what they decided there.
 
 use super::entry::{Entry, Kind};
+use super::lapse::lapsed;
 use super::marks::Marks;
 use super::presence::{Mark, MarkGuard, parent};
 use super::turn::{TURN_WAIT, Turn};
@@ -50,6 +51,16 @@ impl Board {
         home().map(|home| home.join(BOARDS_DIR))
     }
 
+    /// The board of the repository at `root` among the boards this one is
+    /// among: another repository's, for a seat that works in several.
+    pub fn sibling(&self, root: &Path) -> Board {
+        let boards = self.dir.parent().unwrap_or(&self.dir);
+        Board {
+            dir: boards.join(path_key(root)),
+            prune_bytes: self.prune_bytes,
+        }
+    }
+
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -82,6 +93,8 @@ impl Board {
     }
 
     /// Every entry, in the order written; a line that is not one is left out.
+    /// A claim whose holder has been silent too long is cut short
+    /// (`lapse`), so every reader that asks which claims hold agrees on it.
     pub fn entries(&self) -> Vec<Entry> {
         self.read_entries().unwrap_or_default()
     }
@@ -89,6 +102,11 @@ impl Board {
     /// `entries`, telling a board that is not there (none) from one that
     /// could not be read: a gate that fails open says which it was.
     pub fn read_entries(&self) -> std::io::Result<Vec<Entry>> {
+        Ok(lapsed(self.written()?, &self.marks()))
+    }
+
+    /// The entries as they were written, claims at their full time.
+    fn written(&self) -> std::io::Result<Vec<Entry>> {
         let text = match fs::read_to_string(self.dir.join(ENTRIES_FILE)) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -142,7 +160,8 @@ impl Board {
     fn prune(&self, now: u64) {
         let cutoff = now.saturating_sub(KEPT.as_micros() as u64);
         let entries: Vec<(Entry, String)> = self
-            .entries()
+            .written()
+            .unwrap_or_default()
             .into_iter()
             .filter(|entry| entry.at >= cutoff)
             .filter_map(|entry| {

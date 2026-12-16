@@ -116,7 +116,11 @@ mod tests {
         place.hook.record(&start);
         assert_eq!(place.session_on_mark().as_deref(), Some(SESSION));
         let file = place.root.join("a.rs").to_string_lossy().into_owned();
-        seats.main().claim(&[file], "split", None, 2 * MIN).unwrap();
+        seats
+            .main()
+            .claims()
+            .claim(&[file], "split", None, 2 * MIN)
+            .unwrap();
         seats.main().note("done", 3 * MIN).unwrap();
         let entries = place.board.entries();
         assert_eq!(entries.len(), 2);
@@ -144,6 +148,7 @@ mod tests {
         seats
             .main()
             .helper("a1b2c3d4")
+            .claims()
             .claim(&["b.rs".into()], "", None, 2 * MIN)
             .unwrap();
         let claim = place.board.entries().pop().unwrap();

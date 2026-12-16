@@ -23,7 +23,8 @@ use serde_json::{Value, json};
 /// `changed_causes` beside them (`model_switch`, `prompt_rebuilt`,
 /// `tools_loaded`, `server_dropped`, `unknown`); each session's `counted_from` is the `MM-DD` its counting
 /// began on when `--days` left its earlier entries out, else `null`.
-/// `orientation_arms` holds, by arm of the orientation experiment, the
+/// `hinted_outside_reach` is how many hints about a repository outside a
+/// session's reach its hooks gave (#25). `orientation_arms` holds, by arm of the orientation experiment, the
 /// subagents drawn into it and their lookups, codeglance calls, read
 /// bytes, whole-file reads and turns; `{}` when none was drawn.
 ///
@@ -82,6 +83,7 @@ fn totals(totals: &Totals) -> Value {
         "lsp_calls": all.lsp,
         "whole_file_reads": all.read_whole,
         "ranged_reads": all.read_range,
+        "hinted_outside_reach": all.hinted_outside,
         "output_bytes": all.output,
         "other_by_key": all.breakdown.other,
         "read_by_ext": all.breakdown.read_by_ext,

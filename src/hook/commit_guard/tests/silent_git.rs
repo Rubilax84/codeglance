@@ -30,7 +30,11 @@ fn no_commit_no_board_or_no_others_claims_runs_no_git_and_a_failing_git_is_silen
     let judge = |command: &str| guard.refusal(&place.event(command, &place.root), NOW + MIN);
     assert_eq!(judge("git commit -m x"), None, "no board");
     place.claim("claude-code 7", "b.ts");
-    place.seat("claude-code 7").release(&[], NOW).unwrap();
+    place
+        .seat("claude-code 7")
+        .claims()
+        .release(&[], NOW)
+        .unwrap();
     assert_eq!(
         judge("git commit -m x"),
         None,

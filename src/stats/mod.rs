@@ -59,6 +59,8 @@ pub struct Counts {
     pub lsp: usize,
     pub read_whole: usize,
     pub read_range: usize,
+    /// Hints given about a repository outside the session's reach (#25).
+    pub hinted_outside: usize,
     /// Bytes of text the calls of each [`Call::kind`] answered with.
     pub output: BTreeMap<&'static str, u64>,
     pub breakdown: Breakdown,
@@ -92,6 +94,7 @@ impl Counts {
         self.lsp += other.lsp;
         self.read_whole += other.read_whole;
         self.read_range += other.read_range;
+        self.hinted_outside += other.hinted_outside;
         for (kind, bytes) in &other.output {
             self.add_output(kind, *bytes);
         }

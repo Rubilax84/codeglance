@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+- **A hint for long-file reads and definition greps in another repository** (#25).
+  The guards stay silent outside the session's reach, so an agent working in a
+  sibling repository read it with `cat` and `grep` and never met codeglance.
+  Now a whole read of a long source file (the guard's own thresholds) or a grep
+  for one definition in a git repository outside the reach runs as asked with
+  one line of context naming `codeglance file <path> --repo <repo>` or
+  `codeglance find <name> --repo <repo>`. Nothing is read, outlined or answered
+  from that repository, a file outside git or a short one gets none, and a line
+  is given at once and then once in ten calls about a repository. `stats`
+  counts them as `hinted outside reach` (and `hinted_outside_reach` in the
+  JSON). Claude Code and Codex; Antigravity's hook only refuses.
+- **In a folder of repositories a path says the repository** (#23). `map_file`'s
+  `path`, the `target` of `map_project`, `find_symbol`, `read_symbol`,
+  `search_code` and `dead_code`, and `review_diff`'s new `path` take a path
+  absolute or from the folder (`smip-backend/src/x.ts`), so `repo` is no longer
+  needed there. A path is held to the rule `repo` is, on its real path: outside
+  the folder, with `..`, or leading out through a link is refused, and a `repo`
+  that names another repository than an absolute path leads into is an error,
+  not a silent pick. `review_diff` (now with `repo` too) and `find_uses` read
+  one repository: asked of a folder with neither, they answer with the
+  repositories there are (`...; here: smip-backend, spikerz-vault`). A served
+  single repository is unchanged.
+- **Claims across a folder of repositories, and a silent session's claims
+  lapse** (#24). From a folder of repositories `claim` writes each file on
+  the board of its own repository, and `release` with no files releases the
+  seat's claims at every repository under the folder and says where
+  (`one: Released all your claims.`); named files go to their repositories.
+  For clients without a `SessionEnd` hook (Antigravity), a claim of a running
+  server now ends 90 minutes after the server was last called or wrote on the
+  board, when that is sooner than its minutes: every call notes itself on the
+  session's mark (at most once a minute), and readers, the hooks and the
+  commit guard all see the claim as ended. Nothing new is written to the
+  board; Claude Code's `SessionEnd` release is unchanged.
+
 ## 0.10.1 - 2026-12-16
 
 - **`scripts/coreml/convert.py` keeps a dotted model name whole** (#22). The
