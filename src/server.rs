@@ -41,7 +41,7 @@ for a fraction of the tokens. Before reading a source file over about 400 lines,
 then Read only the range you need. Find a definition with find_symbol, not grep; see its code \
 with read_symbol, `names: [..]` several in one call (Read the lines before editing them). See what a directory holds with \
 map_project; list_projects names a monorepo's projects. find_uses lists who uses a \
-definition and the tests naming it; use grep in Bash for text. Most tools take `repo`, to ask about another repository in this folder.";
+definition and the tests naming it; use grep in Bash for text. Most tools take `repo`, to ask about another repository in this folder; in a folder of repositories a path (`path`, `target`) is enough.";
 const SEARCH_INSTRUCTIONS: &str = " Not knowing the name, ask search_code what the code does \
 before guessing names with grep.";
 /// One line a tool, with what it takes: for a client whose tools load

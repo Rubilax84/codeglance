@@ -14,7 +14,7 @@ use serde::Deserialize;
 /// The repository a call is about, in every tool that can be asked about another.
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct Elsewhere {
-    /// Optional: absolute path of another repository in the served folder.
+    /// Optional: absolute path of another repository in the served folder. In a folder of repositories a path (`path`, `target`) is enough: it says the repository.
     pub repo: Option<String>,
 }
 
@@ -26,7 +26,7 @@ pub struct ListProjectsArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapProjectArgs {
-    /// Project name or import alias, or a directory or file path from the repository root.
+    /// Project name or import alias, or a directory or file path from the repository root (in a folder of repositories, absolute or from the folder).
     pub target: String,
     /// Optional: fit the map in about this many tokens, most-used files first.
     pub budget_tokens: Option<usize>,
@@ -36,7 +36,7 @@ pub struct MapProjectArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapFileArgs {
-    /// File path from the repository root.
+    /// File path from the repository root; in a folder of repositories absolute or from the folder, which says the repository.
     pub path: String,
     #[serde(flatten)]
     pub at: Elsewhere,
@@ -84,7 +84,7 @@ impl Server {
         )
     )]
     fn list_projects(&self, Parameters(args): Parameters<ListProjectsArgs>) -> CallToolResult {
-        self.about(&args.at, |tools| tools.list_projects())
+        self.about(&args.at, None, |tools| tools.list_projects())
     }
 
     #[tool(
@@ -97,7 +97,7 @@ impl Server {
         )
     )]
     fn map_project(&self, Parameters(args): Parameters<MapProjectArgs>) -> CallToolResult {
-        self.about(&args.at, |tools| {
+        self.about(&args.at, Some(&args.target), |tools| {
             tools.map_project(&args.target, args.budget_tokens)
         })
     }
@@ -112,7 +112,9 @@ impl Server {
         )
     )]
     fn map_file(&self, Parameters(args): Parameters<MapFileArgs>) -> CallToolResult {
-        self.about(&args.at, |tools| tools.map_file(&args.path))
+        self.about(&args.at, Some(&args.path), |tools| {
+            tools.map_file(&args.path)
+        })
     }
 
     #[tool(
@@ -125,7 +127,7 @@ impl Server {
         )
     )]
     fn find_symbol(&self, Parameters(args): Parameters<FindSymbolArgs>) -> CallToolResult {
-        self.about(&args.at, |tools| {
+        self.about(&args.at, args.target.as_deref(), |tools| {
             tools.find_symbol(args.lookup.asked()?, args.target.as_deref())
         })
     }
@@ -140,7 +142,7 @@ impl Server {
         )
     )]
     fn read_symbol(&self, Parameters(args): Parameters<ReadSymbolArgs>) -> CallToolResult {
-        self.about(&args.at, |tools| {
+        self.about(&args.at, args.target.as_deref(), |tools| {
             tools.read_symbol(args.lookup.asked()?, args.target.as_deref())
         })
     }
@@ -155,7 +157,10 @@ impl Server {
         )
     )]
     async fn search_code(&self, Parameters(args): Parameters<SearchCodeArgs>) -> CallToolResult {
-        let chosen = match self.roots.choose(args.at.repo.as_deref()) {
+        let chosen = match self
+            .roots
+            .choose_at(args.at.repo.as_deref(), args.target.as_deref())
+        {
             Ok(chosen) => chosen,
             Err(error) => return reply(Err(error)),
         };
@@ -171,15 +176,18 @@ impl Server {
         )
     }
 
-    /// `ask` of the tools of the repository the call is about.
+    /// `ask` of the tools of the repository the call is about; `path` is
+    /// the file or directory it asks about, which says the repository in
+    /// a folder of them (`Roots::choose_at`).
     pub(super) fn about(
         &self,
         at: &Elsewhere,
+        path: Option<&str>,
         ask: impl FnOnce(&Tools) -> Result<String>,
     ) -> CallToolResult {
         reply(
             self.roots
-                .choose(at.repo.as_deref())
+                .choose_at(at.repo.as_deref(), path)
                 .and_then(|chosen| chosen.named(ask(&chosen.tools))),
         )
     }

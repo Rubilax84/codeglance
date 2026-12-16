@@ -41,6 +41,11 @@ impl Folder {
     pub fn dir(&self) -> &Path {
         &self.dir
     }
+
+    /// The names of its repositories, listed now.
+    pub fn repositories(&self) -> Vec<String> {
+        repositories(&self.dir)
+    }
 }
 
 impl RepoSource for Folder {

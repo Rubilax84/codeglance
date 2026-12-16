@@ -28,6 +28,8 @@ impl Server {
         )
     )]
     fn dead_code(&self, Parameters(args): Parameters<DeadCodeArgs>) -> CallToolResult {
-        self.about(&args.at, |tools| tools.dead_code(args.target.as_deref()))
+        self.about(&args.at, args.target.as_deref(), |tools| {
+            tools.dead_code(args.target.as_deref())
+        })
     }
 }

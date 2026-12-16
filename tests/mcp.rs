@@ -268,7 +268,8 @@ fn review_diff_answers_a_change_as_the_command_does() {
         client.call(3, "review_diff", json!({"ref": "HEAD"})),
         (
             true,
-            "this reads the changes of one repository: run it inside the repository".into()
+            "this reads the changes of one repository: run it inside the repository; here: a"
+                .into()
         )
     );
     client.finish();
@@ -779,7 +780,7 @@ fn a_client_that_names_nothing_sits_as_an_agent_at_its_listing() {
 /// `repo` lets one server answer about a repository under the one it
 /// serves: the answer names it, a bad path or a repository elsewhere is a
 /// tool error, and without `repo` the served repository answers as
-/// before. The board's tools and review_diff do not take it.
+/// before. The board's tools do not take it.
 #[test]
 fn repo_makes_the_tools_answer_about_another_repository() {
     let served = TempRepo::new();
@@ -807,7 +808,7 @@ fn repo_makes_the_tools_answer_about_another_repository() {
     for tool in list["result"]["tools"].as_array().unwrap() {
         let name = tool["name"].as_str().unwrap();
         let takes_repo = tool["inputSchema"]["properties"]["repo"].is_object();
-        let expected = !["board", "claim", "note", "release", "review_diff"].contains(&name);
+        let expected = !["board", "claim", "note", "release"].contains(&name);
         assert_eq!(takes_repo, expected, "{name}");
     }
 

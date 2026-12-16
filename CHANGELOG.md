@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **In a folder of repositories a path says the repository** (#23). `map_file`'s
+  `path`, the `target` of `map_project`, `find_symbol`, `read_symbol`,
+  `search_code` and `dead_code`, and `review_diff`'s new `path` take a path
+  absolute or from the folder (`smip-backend/src/x.ts`), so `repo` is no longer
+  needed there. A path is held to the rule `repo` is, on its real path: outside
+  the folder, with `..`, or leading out through a link is refused, and a `repo`
+  that names another repository than an absolute path leads into is an error,
+  not a silent pick. `review_diff` (now with `repo` too) and `find_uses` read
+  one repository: asked of a folder with neither, they answer with the
+  repositories there are (`...; here: smip-backend, spikerz-vault`). A served
+  single repository is unchanged.
+
 ## 0.10.1 - 2026-12-16
 
 - **`scripts/coreml/convert.py` keeps a dotted model name whole** (#22). The

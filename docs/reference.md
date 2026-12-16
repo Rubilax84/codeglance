@@ -369,7 +369,9 @@ so every path goes through one guard:
 - Over MCP, `repo` reaches only repositories at or under the folder the
   server serves, judged on the real path of the repository that holds what
   it names: a prompt-injected model cannot point the tools at another
-  repository of the user's.
+  repository of the user's. In a folder of repositories a path argument is
+  held to the same rule (`roots/locate.rs`): resolved to a real path, never
+  through `..`, and a repository it leads into outside the folder is refused.
 - It talks only over stdio.
 
 ## Exit codes of `find`, `read` and `uses`

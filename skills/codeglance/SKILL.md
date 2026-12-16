@@ -32,6 +32,12 @@ codeglance --repo ~/src/other map src/core --budget 800
 is the same. `--in <target>` narrows `find`, `read` and `search` to a project
 or a directory. The MCP tools take a `repo` argument too, but only for a
 repository inside the served folder (a folder of repositories side by side).
+In a folder of repositories a path is enough: `map_file`, `map_project` and the
+`target` of the lookups, `dead_code` and `review_diff`'s `path` take it absolute
+or from the folder (`smip-backend/src/x.ts`), and the repository is the one it
+leads into, so `repo` is not needed; a path outside the folder, or one in another
+repository than `repo` names, is refused. `review_diff` and `find_uses` read one
+repository: with neither a path nor `repo` they list the repositories to pick from.
 
 Several definitions are one call, not a grep with `a\|b\|c` and `-A 30`:
 `read` and `find` take up to 8 names (`codeglance read A B C`); so do the tools

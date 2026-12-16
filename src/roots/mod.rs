@@ -7,8 +7,10 @@
 //! The others are kept in a small least-recently-used map, so asking about
 //! a repository again costs nothing, and the map never grows past `CAP`.
 
+mod locate;
+
 use crate::embed::Embedder;
-use crate::repo::Root;
+use crate::repo::{Folder, ONE_REPOSITORY, Root};
 use crate::review::Review;
 use crate::search::Search;
 use crate::shown::echoed;
@@ -90,6 +92,8 @@ impl Reach {
 
 pub struct Roots {
     reach: Option<Reach>,
+    /// Whether the served folder is a folder of repositories, not one.
+    folder: bool,
     served: Chosen,
     embedder: Option<Arc<dyn Embedder>>,
     /// Least recently used first.
@@ -108,6 +112,8 @@ impl Roots {
     ) -> Roots {
         Roots {
             reach: served_dir.map(Reach::at),
+            folder: served_dir
+                .is_some_and(|dir| Root::find(dir).is_ok_and(|root| root.repository().is_none())),
             served: Chosen {
                 tools: Arc::new(tools),
                 search: search.map(Arc::new),
@@ -138,9 +144,81 @@ impl Roots {
         let Some(repo) = repo else {
             return Ok(self.served.clone());
         };
-        let root = Root::find(&canonical_absolute(repo)?)?;
+        self.chosen_for(Root::find(&canonical_absolute(repo)?)?, repo)
+    }
+
+    /// `choose(repo)` for a call that carries a path (`path`: a file or
+    /// directory, absolute or from the served folder). Where the server
+    /// serves a folder of repositories the path is checked as `repo` is:
+    /// outside the folder, or in another repository than `repo` names, it
+    /// is refused. The tools are still the served ones, which see every
+    /// repository of the folder side by side.
+    pub fn choose_at(&self, repo: Option<&str>, path: Option<&str>) -> Result<Chosen> {
+        self.located(repo, path)?;
+        self.choose(repo)
+    }
+
+    /// `choose_at` for a call that reads the changes of one repository
+    /// (a review, the uses of a name): in a folder of repositories that
+    /// one is the `repo` named, or the one `path` leads into; with neither
+    /// the answer is the list of the repositories to pick from.
+    pub fn choose_one(&self, repo: Option<&str>, path: Option<&str>) -> Result<Chosen> {
+        let by_path = self.located(repo, path)?;
+        let chosen = match (repo, by_path) {
+            (None, Some(top)) => self.chosen_for(Root::find(&top)?, &top.to_string_lossy())?,
+            _ => self.choose(repo)?,
+        };
+        match (chosen.review.is_some(), self.folder) {
+            (false, true) => bail!("{ONE_REPOSITORY}; here: {}", self.repositories()),
+            _ => Ok(chosen),
+        }
+    }
+
+    /// The repository of the served folder `path` leads into, when the
+    /// server serves a folder of them and the path names one; refused
+    /// when it leaves the folder, or when `repo` names another.
+    fn located(&self, repo: Option<&str>, path: Option<&str>) -> Result<Option<PathBuf>> {
+        let (Some(reach), Some(path), true) = (&self.reach, path, self.folder) else {
+            return Ok(None);
+        };
+        // From `repo`, a relative path is its own.
+        if repo.is_some() && !Path::new(path).is_absolute() {
+            return Ok(None);
+        }
+        let Some(top) = locate::repository_of(reach.dir(), path)? else {
+            return Ok(None);
+        };
+        if let Some(repo) = repo {
+            let named = canonical(Root::find(&canonical_absolute(repo)?)?.dir());
+            if !top.starts_with(&named) {
+                bail!(
+                    "`repo` `{}` contradicts `path` `{}`, which is in {}: name one of them",
+                    echoed(repo),
+                    echoed(path),
+                    top.display()
+                );
+            }
+        }
+        Ok(Some(top))
+    }
+
+    /// The repositories of the served folder, by name, for a line that
+    /// tells which to pick.
+    fn repositories(&self) -> String {
+        let names = self
+            .reach
+            .as_ref()
+            .and_then(|reach| Folder::at(reach.dir()))
+            .map(|folder| folder.repositories())
+            .unwrap_or_default();
+        names.join(", ")
+    }
+
+    /// The tools of `root`, `named` as the caller asked for it: refused
+    /// outside the served folder, the served ones when it is that.
+    fn chosen_for(&self, root: Root, named: &str) -> Result<Chosen> {
         let dir = canonical(root.dir());
-        self.inside(&dir, repo)?;
+        self.inside(&dir, named)?;
         if self.reach.as_ref().map(Reach::dir) == Some(dir.as_path()) {
             return Ok(self.served.clone());
         }
