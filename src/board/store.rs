@@ -127,7 +127,8 @@ impl Board {
         Some(format!("{}-{}", meta.len(), modified.as_nanos()))
     }
 
-    /// Marks the process `pid` at the board as `by` until the guard goes.
+    /// Marks the process `pid` at the board as `by` until the guard goes;
+    /// the server touches the mark at its calls, which the mark says.
     pub fn enter(&self, by: &str, pid: u32, since: u64, root: &Path) -> Result<MarkGuard> {
         self.make(root)?;
         self.marks().write(&Mark {
@@ -136,6 +137,7 @@ impl Board {
             since,
             parent: parent(),
             session: None,
+            touched: true,
         })
     }
 

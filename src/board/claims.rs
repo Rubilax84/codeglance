@@ -2,12 +2,13 @@
 //! folder of repositories each file goes to the board of its own repository,
 //! and the process is marked present at each board it claimed on.
 
-use super::across::{Place, Released, places};
+use super::across::{Place, Released, append_all, places};
 use super::entry::{Entry, claimed};
+use super::lapse::LAPSE_AFTER;
 use super::presence::{MarkGuard, alive};
 use super::seat::HELPER_MARK;
 use super::store::Board;
-use super::view::{MICROS_PER_MINUTE, claims_of, holds_claim, open_claims, shown, you_are};
+use super::view::{MICROS_PER_MINUTE, holds_claim, open_claims, you_are};
 use crate::shown::echoed;
 use anyhow::Result;
 use std::path::Path;
@@ -50,17 +51,32 @@ impl Claims<'_> {
         let minutes = minutes.unwrap_or(CLAIM_MINUTES).clamp(1, CLAIM_MAX_MINUTES);
         let until = now + minutes * MICROS_PER_MINUTE;
         let places = places(self.board, self.root, files.clone(), false);
+        // Every board's entry is made and its others found before any is
+        // written, so a refused claim writes nothing anywhere.
+        let mut writes = Vec::new();
         let mut held: Vec<String> = Vec::new();
         for place in &places {
-            held.extend(self.claim_at(place, name, why, (now, until))?);
+            held.extend(place.others_holding(name, now));
+            let entry = Entry::claim(name, place.files.clone(), why, now, until, self.pid)?
+                .with_session(self.session.as_deref());
+            writes.push((place, entry));
+        }
+        append_all(&writes, |place| {
+            Entry::release(name, place.files.clone(), now).with_session(self.session.as_deref())
+        })?;
+        for place in &places {
+            self.enter(place, now);
         }
         let mut answer = format!(
             "{}\nClaimed {} for {minutes} min; it ends sooner if you release it{}.",
             you_are(name),
             files.join(", "),
             match self.pid {
-                Some(_) => " or your session ends",
-                None => "",
+                Some(_) => format!(
+                    " or your session ends or is silent for {} min",
+                    LAPSE_AFTER / MICROS_PER_MINUTE
+                ),
+                None => String::new(),
             }
         );
         // Said either way: told only "Claimed", a model has reported its own
@@ -74,33 +90,6 @@ impl Claims<'_> {
             ));
         }
         Ok(answer)
-    }
-
-    /// Writes the claim of the files of `place` on its board, from `now`
-    /// to `until`; the lines about the others who hold any of them.
-    fn claim_at(
-        &self,
-        place: &Place,
-        name: &str,
-        why: &str,
-        (now, until): (u64, u64),
-    ) -> Result<Vec<String>> {
-        let claims = open_claims(&place.board.entries(), now, alive);
-        let mut held: Vec<String> = Vec::new();
-        for file in &place.files {
-            for claim in claims_of(&claims, file, Some(name)) {
-                held.push(format!(
-                    "{} is claimed by {} too",
-                    place.shown(file),
-                    shown(&claim.by)
-                ));
-            }
-        }
-        let entry = Entry::claim(name, place.files.clone(), why, now, until, self.pid)?
-            .with_session(self.session.as_deref());
-        place.board.append(&entry, &place.root)?;
-        self.enter(place, now);
-        Ok(held)
     }
 
     /// Releases the seat's claims of `given`, of all of them when empty;
@@ -293,7 +282,10 @@ mod tests {
             .claims()
             .claim(&["a.rs".to_owned()], "", None, MIN)
             .unwrap();
-        assert!(answer.contains("or your session ends"), "{answer}");
+        assert!(
+            answer.contains("or your session ends or is silent for 90 min"),
+            "the claim says when silence ends it: {answer}"
+        );
         let other = repo.named("other");
         assert!(other.look(2 * MIN).contains("Claimed:"));
         child.kill().unwrap();

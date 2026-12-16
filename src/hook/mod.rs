@@ -99,11 +99,15 @@ pub fn answer(event: &Value) -> Option<Value> {
                 name_session(event);
             }
             guard_verdict(event)
-                .or_else(|| outside_hint(event))
                 .or_else(|| {
-                    edit_claim()?
-                        .before_edit(event, board::now())
-                        .map(Verdict::Note)
+                    claim_notice_first(
+                        || {
+                            edit_claim()?
+                                .before_edit(event, board::now())
+                                .map(Verdict::Note)
+                        },
+                        || outside_hint(event),
+                    )
                 })
                 .map(|verdict| verdict.output())
         }
@@ -170,6 +174,17 @@ fn guard_verdict(event: &Value) -> Option<Verdict> {
         return read;
     }
     other_refusal(event).map(Verdict::Refuse).or(read)
+}
+
+/// The note of an edit claim (someone else holds the file) when there is
+/// one, else the hint about a repository outside the reach: a claim
+/// notice is never displaced by a hint, and a hint that is not shown is
+/// not counted either, as the hint's own call runs only when needed.
+fn claim_notice_first(
+    claim: impl FnOnce() -> Option<Verdict>,
+    hint: impl FnOnce() -> Option<Verdict>,
+) -> Option<Verdict> {
+    claim().or_else(hint)
 }
 
 /// The hint for a call about a repository outside the session's reach.
@@ -259,7 +274,28 @@ pub fn context_output(event: &str, text: &str) -> Value {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::*;
+    use std::cell::Cell;
     use std::path::Path;
+
+    fn note(text: &str) -> Option<Verdict> {
+        Some(Verdict::Note(text.to_owned()))
+    }
+
+    #[test]
+    fn a_claim_notice_wins_over_a_hint_and_a_hint_alone_is_shown() {
+        let asked = Cell::new(false);
+        let hint = || {
+            asked.set(true);
+            note("hint")
+        };
+        assert_eq!(claim_notice_first(|| note("claim"), hint), note("claim"));
+        assert!(!asked.get(), "a hint not shown is not counted");
+        assert_eq!(claim_notice_first(|| None, hint), note("hint"));
+        assert!(asked.get());
+        assert_eq!(claim_notice_first(|| None, || None), None);
+        assert_eq!(claim_notice_first(|| note("claim"), || None), note("claim"));
+    }
 
     /// Makes `dir` the top level of a repository as far as a look at the
     /// disk tells, without starting git: a `.git` with a `HEAD`.

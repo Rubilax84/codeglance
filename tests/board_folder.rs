@@ -336,3 +336,75 @@ fn a_seat_no_process_holds_notes_no_call() {
     seat.called(codeglance::board::now());
     assert!(folder.board("").marks().present().is_empty());
 }
+
+/// Makes the board of `at` refuse every append: its entries' file is a folder.
+fn broken(folder: &Folder, at: &str) {
+    let board = folder.board(at);
+    std::fs::create_dir_all(board.dir().join("board.jsonl")).unwrap();
+}
+
+#[test]
+fn a_claim_over_two_boards_whose_second_fails_leaves_nothing_on_the_first() {
+    let folder = Folder::new();
+    broken(&folder, "two");
+    let seat = folder.seat("agy 1");
+    let files = ["one/src/a.rs".into(), "two/src/a.rs".into()];
+    assert!(seat.claims().claim(&files, "both", None, MIN).is_err());
+    assert!(files_held(&folder.board("one")).is_empty());
+    assert!(!folder.seat("other").look(2 * MIN).contains("Claimed:"));
+}
+
+#[test]
+fn a_claim_whose_first_board_fails_writes_nothing_on_the_second() {
+    let folder = Folder::new();
+    broken(&folder, "one");
+    let seat = folder.seat("agy 1");
+    let files = ["one/src/a.rs".into(), "two/src/a.rs".into()];
+    assert!(seat.claims().claim(&files, "both", None, MIN).is_err());
+    assert!(folder.board("two").entries().is_empty());
+}
+
+#[test]
+fn a_claim_on_boards_that_all_write_still_holds_on_each() {
+    let folder = Folder::new();
+    let seat = folder.seat("agy 1");
+    let files = ["one/src/a.rs".into(), "two/src/a.rs".into()];
+    seat.claims().claim(&files, "both", None, MIN).unwrap();
+    assert_eq!(files_held(&folder.board("one")), [vec!["src/a.rs"]]);
+    assert_eq!(files_held(&folder.board("two")), [vec!["src/a.rs"]]);
+}
+
+/// Rewrites the mark of `pid` as a 0.10 server wrote it: no `touched`.
+fn age_mark(board: &Board, pid: u32) {
+    let file = board.dir().join("present").join(pid.to_string());
+    let mut mark: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(mark["touched"], true, "a new mark says it is touched");
+    mark.as_object_mut().unwrap().remove("touched");
+    std::fs::write(file, mark.to_string()).unwrap();
+}
+
+#[test]
+fn a_claim_of_an_old_servers_mark_does_not_lapse_while_its_process_lives() {
+    let folder = Folder::new();
+    let t0 = 1_000_000 * MIN;
+    let (seat, pid) = served(&folder, "one", t0);
+    seat.claims()
+        .claim(&["src/a.rs".into()], "", Some(480), t0 + MIN)
+        .unwrap();
+    age_mark(&folder.board("one"), pid);
+    mark_called_at(&folder.board("one"), pid, t0);
+    let marks = folder.board("one").marks().present();
+    assert!(!marks[0].touched, "an old mark is read as not touched");
+    let after = t0 + MIN + LAPSE_AFTER + MIN;
+    let looked = folder.inside("one", "codex 2").look(after);
+    assert!(
+        looked.contains("Claimed:") && looked.contains("src/a.rs"),
+        "{looked}"
+    );
+    let ran_out = folder.inside("one", "codex 3").look(t0 + 482 * MIN);
+    assert!(
+        !ran_out.contains("Claimed:"),
+        "its own time still ends it: {ran_out}"
+    );
+}

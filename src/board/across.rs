@@ -6,8 +6,12 @@
 //! happens at the one board of a single repository is the same, as one
 //! place.
 
+use super::entry::Entry;
+use super::presence::alive;
 use super::store::Board;
+use super::view::{claims_of, open_claims, shown};
 use crate::repo::{Repo, Root};
+use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 /// One board a seat writes on, and what it writes there.
@@ -33,6 +37,25 @@ impl Place {
 }
 
 impl Place {
+    /// The lines about the others who hold any file of this place at `now`.
+    pub fn others_holding(&self, name: &str, now: u64) -> Vec<String> {
+        let claims = open_claims(&self.board.entries(), now, alive);
+        self.files
+            .iter()
+            .flat_map(|file| {
+                claims_of(&claims, file, Some(name))
+                    .into_iter()
+                    .map(|claim| {
+                        format!(
+                            "{} is claimed by {} too",
+                            self.shown(file),
+                            shown(&claim.by)
+                        )
+                    })
+            })
+            .collect()
+    }
+
     /// The name the place goes by in an answer about several: its
     /// repository's, or the folder's own.
     pub fn label_in(&self, folder: &Path) -> String {
@@ -118,6 +141,23 @@ fn place_of<'a>(repos: &'a mut Vec<Place>, board: &Board, name: &str, top: &Path
         }
     };
     &mut repos[at]
+}
+
+/// Writes each entry on the board of its place, all or none: when a write
+/// fails, what was written before it is released again (best effort, the
+/// release itself may fail) and the failure is returned. A claim over
+/// several boards is never left on some of them only. `undo` names the
+/// entry that ends what `entry` wrote at a place.
+pub(super) fn append_all(writes: &[(&Place, Entry)], undo: impl Fn(&Place) -> Entry) -> Result<()> {
+    for (done, (place, entry)) in writes.iter().enumerate() {
+        if let Err(error) = place.board.append(entry, &place.root) {
+            for (earlier, _) in &writes[..done] {
+                let _ = earlier.board.append(&undo(earlier), &earlier.root);
+            }
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 /// The repositories of `root`, by name with their real top levels, when it

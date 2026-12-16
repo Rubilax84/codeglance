@@ -11,7 +11,7 @@
 //! `throttle`), per context, and each is counted in the session's folder
 //! for `stats`. A call with no session's folder to count in gets none.
 
-mod found;
+pub(super) mod found;
 mod pattern;
 mod search;
 mod throttle;
@@ -61,11 +61,7 @@ impl OutsideReach {
     /// One more hint given to the session, its subagents' counted in it.
     fn count(&self, event: &Value) {
         if let Some(session) = Memory::of_session(&self.sessions, event) {
-            let given: usize = session
-                .read(COUNT_FILE)
-                .and_then(|text| text.trim().parse().ok())
-                .unwrap_or_default();
-            session.write(COUNT_FILE, &(given + 1).to_string());
+            session.increment(COUNT_FILE);
         }
     }
 }

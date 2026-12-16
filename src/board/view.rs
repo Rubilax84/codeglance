@@ -392,6 +392,7 @@ mod tests {
             since: now - 12 * MIN,
             parent: None,
             session: None,
+            touched: false,
         }];
         let held = claim(
             "codex 5",
@@ -476,6 +477,7 @@ mod tests {
             since: now - 12 * MIN,
             parent: None,
             session: session.map(str::to_owned),
+            touched: false,
         };
         let held = claim("codex 5", &["src/a.rs"], now + 40 * MIN, None);
         let told = held.clone().with_session(Some(session));
@@ -536,6 +538,7 @@ mod tests {
             since,
             parent: None,
             session: None,
+            touched: false,
         };
         let quiet = mark(now - 3 * 60 * MIN);
         assert_eq!(
@@ -610,6 +613,7 @@ mod tests {
             since: now,
             parent: None,
             session: None,
+            touched: false,
         }];
         assert_eq!(
             present_line(&marks, &[], now),

@@ -63,6 +63,7 @@ impl Place {
             since: 1,
             parent,
             session: None,
+            touched: false,
         };
         let file = present.join(by.len().to_string());
         fs::write(file, serde_json::to_string(&mark).unwrap()).unwrap();

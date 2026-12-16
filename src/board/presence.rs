@@ -27,6 +27,15 @@ pub struct Mark {
         deserialize_with = "plain_or_none"
     )]
     pub session: Option<String>,
+    /// Whether the server touches this mark at each call (`Marks::touch`),
+    /// which a mark of 0.11 and after says and an older server's does not:
+    /// only a touched mark's age shows its holder gone silent (`lapse`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub touched: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Removes its mark when the process leaves the board.
@@ -82,6 +91,20 @@ pub fn parent() -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mark_of_an_old_server_is_read_as_not_touched_and_a_touched_one_says_so() {
+        let old: Mark = serde_json::from_str(r#"{"by":"codex 1","pid":7,"since":3}"#).unwrap();
+        assert!(!old.touched);
+        assert!(!serde_json::to_string(&old).unwrap().contains("touched"));
+        let new = Mark {
+            touched: true,
+            ..old
+        };
+        let text = serde_json::to_string(&new).unwrap();
+        assert!(text.contains(r#""touched":true"#), "{text}");
+        assert_eq!(serde_json::from_str::<Mark>(&text).unwrap(), new);
+    }
 
     #[test]
     fn a_running_process_is_alive_and_no_pid_or_a_gone_one_is_not() {
