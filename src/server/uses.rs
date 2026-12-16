@@ -49,7 +49,7 @@ impl Server {
             Err(error) => return reply(Err(error)),
         };
         let depth = args.depth.unwrap_or(USES_DEPTH);
-        let answer = tokio::task::spawn_blocking(move || review.uses_of(&asked, depth)).await;
+        let answer = tokio::task::spawn_blocking(move || review.uses_of(asked, depth)).await;
         reply(
             chosen.named(
                 answer

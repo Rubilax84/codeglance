@@ -180,8 +180,11 @@
   permission rules are unchanged; the schema stays one string (`name`),
   and the descriptions say `Several names in one call`. In a week of
   transcripts half the definition greps of three subagents asked for 2-7
-  names in one pattern, where the CLI took one name a call. A name with a
-  space in it (`find Cart totals`) is now two names.
+  names in one pattern, where the CLI took one name a call. Only a string
+  is split: each CLI argument and each element of a list is one name
+  whole, so `codeglance read 'Embedder for CoreMl'` and `names:
+  ["Embedder for CoreMl"]` read a Rust `impl` block as 0.9.1 did, while
+  `find Cart totals` (two arguments) is two names.
 - **The hook claims a file before a session first edits it** (#7). On
   `PreToolUse` of `Edit`, `MultiEdit`, `Write` or `NotebookEdit` in Claude
   Code the file is claimed on the board under the session's own server,

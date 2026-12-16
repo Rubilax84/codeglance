@@ -135,6 +135,9 @@ Several names in one call: `names` is an array of strings,
 `["Cart.total", "OrdersService", "save"]`, in `find_symbol`, `read_symbol`
 and `find_uses` alike. The older `name` is still taken: a string that may hold
 several names separated by spaces or commas (a list of strings is taken too).
+Each element of a list, and each command-line argument, is one name whole:
+a Rust `impl` block is named `Embedder for CoreMl`, and `names:
+["Embedder for CoreMl"]` or `codeglance read 'Embedder for CoreMl'` reads it.
 Giving both is an error, and so is an empty `names`; neither is `required` in
 the schema, since a top-level `anyOf` is refused by some clients. On the command line,
 `codeglance read Cart.total OrdersService save` on the command line. Each
@@ -174,7 +177,7 @@ callers of its callers and the tests reached through them. It is the pass
 before changing a function, in place of a grep for the name. Uses are found
 by name, never by type or import, so a common name (`new`, `run`) gathers
 other types' calls; `Class.method` takes one of several definitions, and
-several names space-separated answer in one call as `read_symbol`'s do
+several names (`names`, or arguments) answer in one call as `read_symbol`'s do
 (8 a call). A name with more than 5 definitions follows the first 5 and
 names the rest; each list of places shows 5 files and 5 lines of each, then
 counts what it left out. It takes `repo`, like the lookups, and reads

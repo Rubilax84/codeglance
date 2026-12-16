@@ -8,7 +8,7 @@ use super::{CHAIN_DEPTH_MAX, Review, chain, render, rows_of};
 use crate::find::Definition;
 use crate::lookup::{self, Exact};
 use crate::repo::Repo;
-use crate::several::{self, Answer, Answered};
+use crate::several::{self, Answer, Answered, Names};
 use crate::shown::echoed;
 use anyhow::Result;
 
@@ -24,15 +24,18 @@ const NOTE: &str = "Uses are names in code, found by name and not by type: a com
 \"by name\" with no import of it";
 
 impl Review {
-    /// For each name in `asked` (several split as `several` does, `Class.method`
+    /// For each name in `asked` (a string split as `several::Names` does, a list's
+    /// elements each whole, `Class.method`
     /// to take one of many), the definitions named exactly so, where each is
     /// used, the tests that name it and its callers `depth` levels up (at
     /// most `CHAIN_DEPTH_MAX`). One pass over the code, and one more for each
     /// level past the first.
-    pub fn uses_of(&self, asked: &str, depth: usize) -> Result<Answered> {
+    pub fn uses_of(&self, asked: impl Into<Names>, depth: usize) -> Result<Answered> {
         let repo = self.source.scan()?;
         let code = lookup::code_files(&self.outlines, &repo, None)?;
-        several::answer(asked, |name| self.uses_one(&repo, name, &code, depth))
+        several::answer(&asked.into(), |name| {
+            self.uses_one(&repo, name, &code, depth)
+        })
     }
 
     fn uses_one(&self, repo: &Repo, asked: &str, code: &[String], depth: usize) -> Result<Answer> {
