@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.1 - 2026-12-16
 
 - **A claim's answer says when silence ends it.** It said "for 120 min" while
   the board showed "90 min left"; for a session served by a process it now
