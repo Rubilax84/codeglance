@@ -14,8 +14,8 @@ use serde::Deserialize;
 
 /// What the server tells the agent about the board, after the other tools.
 pub const BOARD_INSTRUCTIONS: &str = " Other agents may work here at once: call board at a \
-task's start, claim files before changing them, release them when done, note decisions others \
-need. Mention a claim to the user only when someone else holds the files.";
+task's start, claim files before changing them, release them when done (release with no files, at a task's \
+end, covers every repository of a folder), note decisions others need. Mention a claim to the user only when someone else holds the files.";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct NoteArgs {
@@ -25,7 +25,7 @@ pub struct NoteArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ClaimArgs {
-    /// Files you will change (from the repository root, or absolute), or a task's name; `path#Symbol` claims one symbol.
+    /// Files you will change (from the repository root, or absolute; in a folder of repositories each is claimed on its own repository's board), or a task's name; `path#Symbol` claims one symbol.
     pub files: Vec<String>,
     /// Optional: why, in a few words.
     pub why: Option<String>,
@@ -96,7 +96,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Release your claims: the files named, or all. Do it when done.",
+        description = "Release your claims: the files named, or all (in a folder of repositories, in every repository). Do it when done.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

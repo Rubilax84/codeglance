@@ -4,6 +4,7 @@
 //! and it remembers what it has shown. The command line takes a seat under
 //! the name it is given and shows the latest day.
 
+use super::across::{Place, Released, places};
 use super::entry::{Entry, claimed};
 use super::presence::{MarkGuard, alive};
 use super::recall::envai_on_path;
@@ -15,6 +16,7 @@ use super::view::{
 use crate::shown::echoed;
 use anyhow::Result;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// The most entries one look shows: the newest.
@@ -24,6 +26,11 @@ pub const CLAIM_MINUTES: u64 = 120;
 pub const CLAIM_MAX_MINUTES: u64 = 8 * 60;
 /// As much of a subagent's id as its seat's name shows.
 const HELPER_CHARS: usize = 8;
+/// Where a subagent's seat name continues its session's.
+const HELPER_MARK: &str = " / ";
+/// The least time between two notes that the server was called: a call
+/// costs a write to the mark, and a minute is fine for a lapse of an hour.
+const SEEN_EVERY: u64 = MICROS_PER_MINUTE;
 
 pub struct Seat {
     board: Board,
@@ -33,7 +40,11 @@ pub struct Seat {
     name: OnceLock<String>,
     /// The newest entry shown, in microseconds; 0 before the first look.
     seen: Mutex<u64>,
-    mark: Mutex<Option<MarkGuard>>,
+    /// The marks of the process, at its own board and at the board of each
+    /// repository of a folder it claimed in, gone when the seat is.
+    marks: Mutex<Vec<(Board, MarkGuard)>>,
+    /// When the server was last noted as called, in microseconds.
+    called: AtomicU64,
 }
 
 /// What a claim answers when no other agent holds any of its files.
@@ -69,7 +80,8 @@ impl Seat {
             pid,
             name: OnceLock::new(),
             seen: Mutex::new(0),
-            mark: Mutex::new(None),
+            marks: Mutex::new(Vec::new()),
+            called: AtomicU64::new(0),
         }
     }
 
@@ -92,8 +104,51 @@ impl Seat {
             return Ok(());
         }
         let mark = self.board.enter(&self.name(), pid, now, &self.root)?;
-        *self.mark.lock().unwrap_or_else(|e| e.into_inner()) = Some(mark);
+        self.marks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((self.board.clone(), mark));
         Ok(())
+    }
+
+    /// Notes that the agent this seat serves just used the server, at most
+    /// once a `SEEN_EVERY`: its claims end `LAPSE_AFTER` after the last
+    /// call, so one that went away without releasing them lets go.
+    pub fn called(&self, now: u64) {
+        let Some(pid) = self.pid else {
+            return;
+        };
+        if now.saturating_sub(self.called.load(Ordering::Relaxed)) < SEEN_EVERY {
+            return;
+        }
+        self.called.store(now, Ordering::Relaxed);
+        for (board, _) in self.marks.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            board.marks().touch(pid);
+        }
+    }
+
+    /// Marks the process at the board of `place` when it is a repository's
+    /// of a folder it works in: the agent that claimed there is at that
+    /// board too, under its session's name, whichever seat of it claimed.
+    fn enter(&self, place: &Place, now: u64) {
+        let (Some(pid), Some(_)) = (self.pid, &place.label) else {
+            return;
+        };
+        if place
+            .board
+            .marks()
+            .present()
+            .iter()
+            .any(|mark| mark.pid == pid)
+        {
+            return;
+        }
+        let name = self.name();
+        let session = name.split(HELPER_MARK).next().unwrap_or(&name);
+        if let Ok(mark) = place.board.enter(session, pid, now, &place.root) {
+            let mut marks = self.marks.lock().unwrap_or_else(|e| e.into_inner());
+            marks.push((place.board.clone(), mark));
+        }
     }
 
     /// Names the session of the agent this seat serves on the server's mark,
@@ -160,6 +215,8 @@ impl Seat {
 
     /// Claims `given` for `minutes` (`CLAIM_MINUTES` when none, at most
     /// `CLAIM_MAX_MINUTES`); the answer names who else holds any of them.
+    /// In a folder of repositories each file is claimed on the board of
+    /// its own repository.
     pub fn claim(
         &self,
         given: &[String],
@@ -171,17 +228,11 @@ impl Seat {
         let files = claimed(&self.root, given)?;
         let minutes = minutes.unwrap_or(CLAIM_MINUTES).clamp(1, CLAIM_MAX_MINUTES);
         let until = now + minutes * MICROS_PER_MINUTE;
-        let entries = self.board.entries();
-        let claims = open_claims(&entries, now, alive);
+        let places = places(&self.board, &self.root, files.clone(), false);
         let mut held: Vec<String> = Vec::new();
-        for file in &files {
-            for claim in claims_of(&claims, file, Some(&name)) {
-                held.push(format!("{file} is claimed by {} too", shown(&claim.by)));
-            }
+        for place in &places {
+            held.extend(self.claim_at(place, &name, why, (now, until))?);
         }
-        let entry = Entry::claim(&name, files.clone(), why, now, until, self.pid)?
-            .with_session(self.session().as_deref());
-        self.board.append(&entry, &self.root)?;
         let mut answer = format!(
             "{}\nClaimed {} for {minutes} min; it ends sooner if you release it{}.",
             you_are(&name),
@@ -204,38 +255,92 @@ impl Seat {
         Ok(answer)
     }
 
+    /// Writes the claim of the files of `place` on its board, from `now`
+    /// to `until`; the lines about the others who hold any of them.
+    fn claim_at(
+        &self,
+        place: &Place,
+        name: &str,
+        why: &str,
+        (now, until): (u64, u64),
+    ) -> Result<Vec<String>> {
+        let claims = open_claims(&place.board.entries(), now, alive);
+        let mut held: Vec<String> = Vec::new();
+        for file in &place.files {
+            for claim in claims_of(&claims, file, Some(name)) {
+                held.push(format!(
+                    "{} is claimed by {} too",
+                    place.shown(file),
+                    shown(&claim.by)
+                ));
+            }
+        }
+        let entry = Entry::claim(name, place.files.clone(), why, now, until, self.pid)?
+            .with_session(self.session().as_deref());
+        place.board.append(&entry, &place.root)?;
+        self.enter(place, now);
+        Ok(held)
+    }
+
     /// Releases the seat's claims of `given`, of all of them when empty;
     /// what it holds no claim of is said so, and nothing is written for it.
+    /// In a folder of repositories, on the board of each repository, and
+    /// the answer says what was released where.
     pub fn release(&self, given: &[String], now: u64) -> Result<String> {
         let name = self.name();
         let files = claimed(&self.root, given)?;
-        let claims = open_claims(&self.board.entries(), now, alive);
-        let (held, unheld): (Vec<String>, Vec<String>) = files
-            .into_iter()
-            .partition(|file| holds_claim(&claims, &name, file));
-        let any_held = claims.iter().any(|claim| claim.by == name);
+        let places = places(&self.board, &self.root, files.clone(), files.is_empty());
         let mut answer = you_are(&name);
+        let many = places.len() > 1;
+        let mut said = false;
+        for place in &places {
+            let released = self.release_at(place, &name, now)?;
+            for line in released.lines(many.then(|| place.label_in(&self.root)).as_deref()) {
+                answer.push('\n');
+                answer.push_str(&line);
+                said = true;
+            }
+        }
+        if !said {
+            answer.push_str("\nYou hold no claims: nothing released.");
+        }
+        Ok(answer)
+    }
+
+    /// Ends the seat's claims of the files of `place` on its board.
+    fn release_at(&self, place: &Place, name: &str, now: u64) -> Result<Released> {
+        let claims = open_claims(&place.board.entries(), now, alive);
+        let (held, unheld): (Vec<String>, Vec<String>) = place
+            .files
+            .iter()
+            .cloned()
+            .partition(|file| holds_claim(&claims, name, file));
+        let any_held = claims.iter().any(|claim| claim.by == name);
+        let mut released = Released::default();
         match (held.is_empty(), unheld.is_empty()) {
-            (true, true) if !any_held => answer.push_str("\nYou hold no claims: nothing released."),
+            (true, true) if !any_held => {}
             (true, false) => {}
             _ => {
-                let release = Entry::release(&name, held.clone(), now)
-                    .with_session(self.session().as_deref());
-                self.board.append(&release, &self.root)?;
-                answer.push_str(&match held.is_empty() {
-                    true => "\nReleased all your claims.".to_owned(),
-                    false => format!("\nReleased {}.", held.join(", ")),
+                let release =
+                    Entry::release(name, held.clone(), now).with_session(self.session().as_deref());
+                place.board.append(&release, &place.root)?;
+                released.lines.push(match held.is_empty() {
+                    true => "Released all your claims.".to_owned(),
+                    false => format!("Released {}.", place.shown_all(&held)),
                 });
             }
         }
         if !unheld.is_empty() {
-            let unheld: Vec<String> = unheld.iter().map(|name| echoed(name)).collect();
-            answer.push_str(&format!(
-                "\nYou hold no claim of {}: nothing released for it.",
+            let unheld: Vec<String> = unheld
+                .iter()
+                .map(|file| echoed(&place.shown(file)))
+                .collect();
+            released.lines.push(format!(
+                "You hold no claim of {}: nothing released for it.",
                 unheld.join(", ")
             ));
         }
-        Ok(answer)
+        Ok(released)
     }
 }
 

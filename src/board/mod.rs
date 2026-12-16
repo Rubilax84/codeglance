@@ -15,11 +15,13 @@
 //! stands now and `hits` the others' claims a change meets; `turn` lets
 //! the board's writers write one at a time.
 
+mod across;
 mod callers;
 mod claim_path;
 mod entry;
 mod hits;
 mod item;
+mod lapse;
 mod marks;
 mod overlap;
 mod presence;
@@ -36,6 +38,7 @@ pub use callers::Callers;
 pub use entry::{CLAIMED_MAX, Entry, Kind, NOTE_CHARS, claimed};
 pub use hits::{Hit, hits, in_file};
 pub use item::{Item, SYMBOL_MARK};
+pub use lapse::LAPSE_AFTER;
 pub use marks::Marks;
 pub use overlap::{Overlap, Symbols, overlap};
 pub use presence::{Mark, MarkGuard, alive, parent};

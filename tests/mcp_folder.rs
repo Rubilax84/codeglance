@@ -99,3 +99,49 @@ fn every_tool_takes_a_path_for_the_repository_and_refuses_one_that_contradicts_r
     assert!(!uses.0 && uses.1.starts_with("repo: "), "{uses:?}");
     client.finish();
 }
+
+/// An agent without `SessionEnd` ends its work with one `release`.
+#[test]
+fn one_release_with_no_files_covers_every_repository_of_the_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    for name in ["one", "two"] {
+        let repo = root.join(name);
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        git_in(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("src/m.rs"), "pub fn m() {}\n").unwrap();
+    }
+    let _gone = support::CacheGone::of(&root);
+    let mut client = Client::outside(&root);
+    let instructions = client.initialize();
+    assert!(
+        instructions.contains("covers every repository"),
+        "{instructions}"
+    );
+    let claimed = client.call(
+        2,
+        "claim",
+        json!({"files": ["one/src/m.rs", "two/src/m.rs"], "why": "both"}),
+    );
+    assert!(!claimed.0, "{claimed:?}");
+    assert!(
+        claimed.1.contains("Claimed one/src/m.rs, two/src/m.rs"),
+        "{claimed:?}"
+    );
+    let released = client.call(3, "release", json!({}));
+    assert!(!released.0, "{released:?}");
+    assert!(
+        released.1.contains("one: Released all your claims."),
+        "{released:?}"
+    );
+    assert!(
+        released.1.contains("two: Released all your claims."),
+        "{released:?}"
+    );
+    let again = client.call(4, "release", json!({}));
+    assert!(
+        again.1.ends_with("You hold no claims: nothing released."),
+        "{again:?}"
+    );
+    client.finish();
+}

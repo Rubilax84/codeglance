@@ -141,6 +141,9 @@ impl ServerHandler for Server {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name.clone();
+        if let Some(seats) = &self.seats {
+            seats.main().called(crate::board::now());
+        }
         let tcc = ToolCallContext::new(self, request, context);
         let response = self.tool_router.call(tcc).await?;
         Ok(arguments::explained(response, self.tool_router.get(&name)))

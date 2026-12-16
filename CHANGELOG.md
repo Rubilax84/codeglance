@@ -13,6 +13,17 @@
   one repository: asked of a folder with neither, they answer with the
   repositories there are (`...; here: smip-backend, spikerz-vault`). A served
   single repository is unchanged.
+- **Claims across a folder of repositories, and a silent session's claims
+  lapse** (#24). From a folder of repositories `claim` writes each file on
+  the board of its own repository, and `release` with no files releases the
+  seat's claims at every repository under the folder and says where
+  (`one: Released all your claims.`); named files go to their repositories.
+  For clients without a `SessionEnd` hook (Antigravity), a claim of a running
+  server now ends 90 minutes after the server was last called or wrote on the
+  board, when that is sooner than its minutes: every call notes itself on the
+  session's mark (at most once a minute), and readers, the hooks and the
+  commit guard all see the claim as ended. Nothing new is written to the
+  board; Claude Code's `SessionEnd` release is unchanged.
 
 ## 0.10.1 - 2026-12-16
 

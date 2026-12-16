@@ -26,6 +26,27 @@ model:
   it leads to). A path that leaves the repository, by `..` or through a
   symlink, is refused; a release names what its agent held no claim of
   instead of saying it released it.
+- **In a folder of repositories** each file is claimed on the board of its
+  own repository, named from that repository's top (`one/src/a.rs` is
+  `src/a.rs` at the board of `one`), where the agents working in `one` alone
+  look; a task's name, a file of the folder itself and a repository named
+  whole stay on the folder's board. The session is marked present at each
+  board it claimed on. `release` with no files releases the seat's claims
+  at the folder's board and at every repository's under it, and says what
+  was released where (`one: Released all your claims.`); named files are
+  released at their repositories' boards. A seat of a client that has no
+  `SessionEnd` (Antigravity's hooks have none) ends its work with that one
+  call; Claude Code's `SessionEnd` hook releases what it claimed as before.
+- **A silent session's claims lapse.** Every call to the server notes on
+  the session's mark (its modification time, at most once a minute) that
+  the session is there. A claim of a running server ends 90 minutes
+  (`LAPSE_AFTER`) after the server was last called or wrote on the board,
+  when that is sooner than the claim's own minutes: from then on it holds
+  nothing, for `board`, the hooks and the commit guard alike, and shows as
+  `(ended)` in the news. Nothing is written: the board file keeps the
+  claim at its full time. The 90 minutes are longer than the hour in which
+  an edit's claim is renewed. A claim by the command line, which has no
+  process, has only its minutes.
 - **A folder** is claimed as `src/` (`claim src` names it so when the
   folder is there): its claim meets every claim and edit of a file under
   it, and releasing it releases them.

@@ -92,6 +92,12 @@ other.
   hook runs on edits, it claims each file you edit for your session (`on
   edit`) and releases them when the session ends; a claim of your own with a
   better why is still worth making before a larger change.
+- In a folder of repositories claim with the paths as you know them
+  (`one/src/a.rs`): each lands on its repository's board. At a task's end call
+  `release` with no files once: it covers every repository under the folder and
+  lists what it released in each. An agent whose client has no session-end hook
+  must do this; a claim of a session silent for 90 minutes (no call to the
+  server, nothing written) ends by itself, but do not rely on it.
 - Note a decision the others need ("the schema changed, rebuild the test database").
 - Somebody else holds a file you need: do not edit it. Tell the user who
   holds it. The hook's line "Another agent holds this file" before an edit
