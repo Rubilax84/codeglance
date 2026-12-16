@@ -4,15 +4,16 @@ version = "0.10.0"
 edition = "2024"
 rust-version = "1.89"
 description = "An MCP server and CLI that shows an AI coding agent the shape of a repository - project maps, file outlines, definitions by name, semantic search, a review map - and a board the agents of one repository share"
-repository = "https://gitlab.com/dryaglin.andrei/codeglance"
+repository = "https://github.com/Rubilax84/codeglance"
 license = "MIT"
 readme = "README.md"
 keywords = ["mcp", "tree-sitter", "claude-code", "code-search", "agent"]
 categories = ["command-line-utilities", "development-tools"]
 # Not needed to build or test the crate: the replay bench, the
 # model-conversion and build scripts, the evaluation's write-up. The
-# evaluation sets stay: tests/eval.rs loads them.
-exclude = ["bench/", "scripts/", "eval/README.md"]
+# evaluation sets stay: tests/eval.rs loads them. tests/one_home.rs reads
+# scripts/, so it goes with them.
+exclude = ["bench/", "scripts/", "eval/README.md", "tests/one_home.rs"]
 
 [dependencies]
 anyhow = "1.0.105"
