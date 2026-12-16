@@ -15,7 +15,7 @@ use super::view::{
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The most entries one look shows: the newest.
 pub const NEWS_SHOWN: usize = 10;
@@ -36,8 +36,11 @@ pub struct Seat {
     /// The newest entry shown, in microseconds; 0 before the first look.
     seen: Mutex<u64>,
     /// The marks of the process, at its own board and at the board of each
-    /// repository of a folder it claimed in, gone when the seat is.
-    marks: Mutex<Vec<(Board, MarkGuard)>>,
+    /// repository of a folder it claimed in, gone with the last seat of the
+    /// process. Shared with its subagents' seats: the server notes a call on
+    /// the main seat (`called`), and a mark a subagent made must be kept
+    /// alive by it too, or every claim of the session at that board lapses.
+    marks: Arc<Mutex<Vec<(Board, MarkGuard)>>>,
     /// When the server was last noted as called, in microseconds.
     called: AtomicU64,
 }
@@ -59,7 +62,8 @@ impl Seat {
     /// name of its own, what it has seen, its own claims, which end with
     /// the same process.
     pub fn helper(&self, agent: &str) -> Seat {
-        let seat = Seat::new(self.board.clone(), self.root.clone(), self.pid);
+        let mut seat = Seat::new(self.board.clone(), self.root.clone(), self.pid);
+        seat.marks = Arc::clone(&self.marks);
         let short: String = agent.chars().take(HELPER_CHARS).collect();
         let _ = seat.name.set(format!("{} / {short}", self.name()));
         seat
@@ -72,7 +76,7 @@ impl Seat {
             pid,
             name: OnceLock::new(),
             seen: Mutex::new(0),
-            marks: Mutex::new(Vec::new()),
+            marks: Arc::new(Mutex::new(Vec::new())),
             called: AtomicU64::new(0),
         }
     }
@@ -221,6 +225,58 @@ pub(super) mod tests {
         pub fn named(&self, name: &str) -> Seat {
             Seat::named(self.board(), self.root.clone(), name)
         }
+    }
+
+    /// A subagent is the first of its session to claim in a repository of
+    /// the folder: the server's calls, noted on the main seat, keep that
+    /// board's mark alive, so the session's claims there do not lapse.
+    #[test]
+    fn a_call_keeps_alive_the_mark_a_subagent_made_at_a_repositorys_board() {
+        let (_dir, root, board) = super::super::across::tests::folder();
+        let own = std::process::id();
+        let seat = Seat::served(board.clone(), root.clone(), own);
+        seat.sit("claude", MIN).unwrap();
+        let helper = seat.helper("abc");
+        helper
+            .claims()
+            .claim(&["one/src/a.rs".to_owned()], "", Some(480), MIN)
+            .unwrap();
+        seat.claims()
+            .claim(&["one/src/b.rs".to_owned()], "", Some(480), MIN)
+            .unwrap();
+        let one = board.sibling(&root.join("one")).marks();
+        let called_at = |marks: &super::super::marks::Marks| {
+            let found = marks.called().into_iter().find(|(mark, _)| mark.pid == own);
+            found
+                .map(|(_, at)| at)
+                .expect("a mark of the session at one's board")
+        };
+        let mark = std::fs::read_dir(
+            board
+                .sibling(&root.join("one"))
+                .dir()
+                .join(super::super::marks::PRESENT_DIR),
+        )
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap()
+        .path();
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        std::fs::File::options()
+            .write(true)
+            .open(&mark)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(called_at(&one) < MIN, "set back");
+        seat.called(10 * MIN);
+        assert!(called_at(&one) > MIN, "touched by the main seat's call");
+        drop(helper);
+        assert!(
+            one.present().iter().any(|mark| mark.pid == own),
+            "the subagent's seat gone, the session's mark stays"
+        );
     }
 
     #[test]

@@ -157,10 +157,11 @@ impl Released {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::board) mod tests {
     use super::*;
 
-    fn folder() -> (tempfile::TempDir, PathBuf, Board) {
+    /// A folder holding the repositories `one` and `two`, and its board.
+    pub(in crate::board) fn folder() -> (tempfile::TempDir, PathBuf, Board) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         for name in ["one", "two"] {
