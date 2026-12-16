@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- **A claim's answer says when silence ends it.** It said "for 120 min" while
+  the board showed "90 min left"; for a session served by a process it now
+  adds that the claim also ends when the session is silent for 90 min.
+- **A claim over several boards of a folder is all or none.** When a later
+  board could not be written, the claims already written on the earlier ones
+  are released again and the error is returned.
+- **A claim notice is never displaced by the outside-reach hint**, and a hint
+  that was not shown is not counted.
+- **The outside-reach hint's count is kept under the board's lock**, so two
+  hooks at once lose none; a repository path with a space or a quote is
+  quoted in the suggested `--repo`, and a repository reached through a link
+  is named by the path the command used, not by its target.
+- **`board` in a folder of repositories shows the claims inside each
+  repository**, named from the folder (`one/src/m.rs`), and so does the news
+  the hooks bring. Only repositories that already have a board are read, at
+  most 16; a single repository is unchanged.
+- **A server of 0.10 still running is not lapsed by 0.11.** Only a mark that
+  says it is touched at each call (written by 0.11 and after) lets a claim
+  lapse 90 min after its holder's last sign of life; older marks keep their
+  claim's own time and the process's life.
+
 ## 0.11.0 - 2026-12-16
 
 - **A hint for long-file reads and definition greps in another repository** (#25).
