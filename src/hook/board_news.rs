@@ -11,8 +11,9 @@ use super::board_tool::{LOOK_TOOL_SUFFIX, is_board_command, is_board_tool};
 use super::edit_lines::{EditedFile, edited};
 use super::own_claims::Own;
 use crate::board::{
-    Board, Entry, ORIENTATION, Outlined, Worktree, alive, entry_line, envai_on_path, hits, in_file,
-    latest, look_since, newest, news, open_claims, parent, reader_in, render,
+    Board, Entry, ORIENTATION, Outlined, Worktree, alive, entry_line, envai_on_path,
+    folder_entries, folder_stamp, hits, in_file, latest, look_since, newest, news, open_claims,
+    parent, reader_in, render,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -48,8 +49,8 @@ impl BoardNews {
         if event["source"] == SOURCE_COMPACT {
             return None;
         }
-        let (memory, board, _) = self.open(event)?;
-        let entries = board.entries();
+        let (memory, board, root) = self.open(event)?;
+        let entries = folder_entries(&board, Path::new(&root));
         let own = parent();
         let marks: Vec<_> = board
             .marks()
@@ -96,11 +97,11 @@ impl BoardNews {
             .unwrap_or(0);
         let cwd = Path::new(event["cwd"].as_str().unwrap_or_default());
         let edited = edited(tool, &event["tool_input"], cwd);
-        let stamp = board.stamp();
+        let stamp = folder_stamp(&board, Path::new(&root));
         if edited.is_empty() && (stamp.is_none() || stamp == memory.read(STAMP_FILE)) {
             return None;
         }
-        let entries = board.entries();
+        let entries = folder_entries(&board, Path::new(&root));
         memory.write(STAMP_FILE, &stamp.unwrap_or_default());
         if is_board_tool(tool) && tool.ends_with(LOOK_TOOL_SUFFIX) {
             memory.write(SEEN_FILE, &newest(&entries).to_string());

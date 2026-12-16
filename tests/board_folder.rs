@@ -408,3 +408,45 @@ fn a_claim_of_an_old_servers_mark_does_not_lapse_while_its_process_lives() {
         "its own time still ends it: {ran_out}"
     );
 }
+
+#[test]
+fn a_look_in_a_folder_shows_the_claims_inside_each_repository_from_the_folder() {
+    let folder = Folder::new();
+    folder
+        .seat("agy 1")
+        .claims()
+        .claim(
+            &[
+                "one/src/m.rs".into(),
+                "two/src/m.rs".into(),
+                "README.md".into(),
+            ],
+            "all",
+            None,
+            MIN,
+        )
+        .unwrap();
+    let looked = folder.seat("codex 2").look(2 * MIN);
+    for path in ["one/src/m.rs", "two/src/m.rs", "README.md"] {
+        assert!(looked.contains(&format!("- {path} ·")), "{path}: {looked}");
+    }
+    let alone = folder.inside("one", "codex 3").look(2 * MIN);
+    assert!(
+        alone.contains("- src/m.rs ·") && !alone.contains("one/src"),
+        "{alone}"
+    );
+    assert!(!alone.contains("README.md"), "{alone}");
+}
+
+#[test]
+fn a_look_makes_no_board_for_a_repository_that_has_none() {
+    let folder = Folder::new();
+    folder
+        .seat("agy 1")
+        .claims()
+        .claim(&["one/src/m.rs".into()], "", None, MIN)
+        .unwrap();
+    let looked = folder.seat("codex 2").look(2 * MIN);
+    assert!(looked.contains("one/src/m.rs"), "{looked}");
+    assert!(!folder.board("two").dir().exists(), "looking made no board");
+}
