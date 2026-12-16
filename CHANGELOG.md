@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - **A hint for long-file reads and definition greps in another repository** (#25).
   The guards stay silent outside the session's reach, so an agent working in a
