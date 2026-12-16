@@ -173,3 +173,91 @@ fn a_repository_whose_path_carries_control_characters_is_named_plainly() {
     let hint = machine.guard().notice(&event).unwrap();
     assert!(!hint.contains('\n') && !hint.contains('\u{1b}'), "{hint:?}");
 }
+
+#[test]
+fn a_repository_path_with_a_space_or_a_quote_is_one_shell_word_in_the_command() {
+    let machine = Machine::new();
+    for name in ["my repo", "it's"] {
+        let repo = machine.at(name);
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        mark_repository(&repo);
+        std::fs::write(repo.join("src/long.ts"), constants(LONG_FILE_LINES + 1)).unwrap();
+        let event = machine.event("Read", json!({"file_path": repo.join("src/long.ts")}));
+        let hint = machine.guard().notice(&event).unwrap();
+        let quoted = format!("'{}'", repo.display().to_string().replace('\'', r"'\''"));
+        assert!(hint.contains(&format!("--repo {quoted}")), "{hint}");
+    }
+}
+
+#[test]
+fn a_plain_path_is_left_bare_and_a_tilde_stays_outside_the_quotes() {
+    assert_eq!(found::argument("/a/b-c_d.e"), "/a/b-c_d.e");
+    assert_eq!(found::argument("~"), "~");
+    assert_eq!(found::argument("~/work/x"), "~/work/x");
+    assert_eq!(found::argument("~/my work"), "~/'my work'");
+    assert_eq!(found::argument("/a b"), "'/a b'");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_named_as_the_command_addressed_it_not_by_its_target() {
+    let machine = Machine::new();
+    std::os::unix::fs::symlink(machine.at("other"), machine.at("link")).unwrap();
+    let hint = machine.read("link/src/long.ts").unwrap();
+    let link = machine.at("link");
+    assert!(
+        hint.contains(&format!("--repo {}", link.display())),
+        "{hint}"
+    );
+    assert!(!hint.contains("other"), "{hint}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_grep_through_a_link_is_named_by_the_link_too() {
+    let machine = Machine::new();
+    std::os::unix::fs::symlink(machine.at("other"), machine.at("link")).unwrap();
+    let link = machine.at("link");
+    let grep = machine
+        .bash(&format!("grep -rn \"struct Cart\" {}", link.display()))
+        .unwrap();
+    assert!(
+        grep.contains(&format!("--repo {}", link.display())),
+        "{grep}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_into_a_folder_of_a_repository_names_the_real_root() {
+    let machine = Machine::new();
+    std::os::unix::fs::symlink(machine.at("other/src"), machine.at("deep")).unwrap();
+    let hint = machine.read("deep/long.ts").unwrap();
+    let real = machine.at("other");
+    assert!(
+        hint.contains(&format!("--repo {}", real.display())),
+        "{hint}"
+    );
+}
+
+#[test]
+fn counts_taken_at_once_by_many_hooks_are_all_kept() {
+    let machine = Machine::new();
+    let sessions = machine.sessions.clone();
+    let event = machine.event("Read", json!({}));
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let (sessions, event) = (sessions.clone(), event.clone());
+            std::thread::spawn(move || {
+                let guard = OutsideReach::new(sessions, Outliners::code());
+                for _ in 0..25 {
+                    guard.count(&event);
+                }
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    assert_eq!(machine.given(), 200);
+}

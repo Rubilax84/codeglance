@@ -6,6 +6,7 @@
 
 use super::claims::Claims;
 use super::entry::Entry;
+use super::folder_look::entries as folder_entries;
 use super::presence::{MarkGuard, alive};
 use super::recall::envai_on_path;
 use super::store::Board;
@@ -145,7 +146,7 @@ impl Seat {
     /// last look (the latest day at the first), the newest `NEWS_SHOWN`.
     pub fn look(&self, now: u64) -> String {
         let name = self.name();
-        let entries = self.board.entries();
+        let entries = folder_entries(&self.board, &self.root);
         let marks: Vec<_> = self
             .board
             .marks()

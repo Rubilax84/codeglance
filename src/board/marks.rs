@@ -161,6 +161,7 @@ mod tests {
             since: 1,
             parent,
             session: None,
+            touched: true,
         }
     }
 

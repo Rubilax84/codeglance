@@ -7,8 +7,10 @@
 //! written: the board's file keeps what was written, and a session that
 //! speaks again before its claim ran out is heard again by the next look.
 //!
-//! A claim without a process (a command-line seat's) or whose process has
-//! no mark on the board has only its time to end it.
+//! A claim without a process (a command-line seat's), whose process has
+//! no mark on the board, or whose mark does not say it is touched (a
+//! server of 0.10 and before never touches it, so its age says nothing)
+//! has only its time and its process's life to end it.
 
 use super::entry::{Entry, Kind};
 use super::marks::Marks;
@@ -29,6 +31,7 @@ pub(super) fn lapsed(entries: Vec<Entry>, marks: &Marks) -> Vec<Entry> {
     let seen: HashMap<u32, u64> = marks
         .called()
         .iter()
+        .filter(|(mark, _)| mark.touched)
         .map(|(mark, called)| (mark.pid, last_seen(mark, &entries).max(*called)))
         .collect();
     cut(entries, |pid| seen.get(&pid).copied())

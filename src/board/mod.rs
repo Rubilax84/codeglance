@@ -20,6 +20,7 @@ mod callers;
 mod claim_path;
 mod claims;
 mod entry;
+mod folder_look;
 mod hits;
 mod item;
 mod lapse;
@@ -38,6 +39,7 @@ mod view;
 pub use callers::Callers;
 pub use claims::{CLAIM_MAX_MINUTES, CLAIM_MINUTES, Claims};
 pub use entry::{CLAIMED_MAX, Entry, Kind, NOTE_CHARS, claimed};
+pub(crate) use folder_look::{entries as folder_entries, stamp as folder_stamp};
 pub use hits::{Hit, hits, in_file};
 pub use item::{Item, SYMBOL_MARK};
 pub use lapse::LAPSE_AFTER;
@@ -50,6 +52,7 @@ pub use seats::Seats;
 pub use session::session_id;
 pub use store::{BOARDS_DIR, Board, KEPT};
 pub use symbols::{Outlined, Source, Worktree};
+pub(crate) use turn::{TURN_WAIT, Turn};
 pub(crate) use view::MICROS_PER_MINUTE;
 pub use view::{
     ORIENTATION, STALE_AFTER, claim_line, claims_of, entry_line, last_seen, latest, look_since,
