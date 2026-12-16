@@ -111,19 +111,19 @@ pub fn run(cli: Cli) -> Result<()> {
             target: given,
         } => {
             let tools = Tools::standard(&root);
-            return exit_with(tools.find_answered(&names.join(" "), target(given).as_deref())?);
+            return exit_with(tools.find_answered(names, target(given).as_deref())?);
         }
         Command::Read {
             names,
             target: given,
         } => {
             let tools = Tools::standard(&root);
-            return exit_with(tools.read_answered(&names.join(" "), target(given).as_deref())?);
+            return exit_with(tools.read_answered(names, target(given).as_deref())?);
         }
         Command::Uses { names, depth } => {
             let repository = root.repository().context(ONE_REPOSITORY)?;
             let review = Review::standard(repository.to_path_buf());
-            return exit_with(review.uses_of(&names.join(" "), depth)?);
+            return exit_with(review.uses_of(names, depth)?);
         }
         Command::Index { target: given } => index_on_stderr(&search()?, target(given).as_deref())?,
         Command::Search {

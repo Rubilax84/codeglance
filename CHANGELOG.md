@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A model description is read only from a regular file, and a dotted
+  package name finds its own.** `<name>.json` beside the model is read
+  through the same regular-file check as the tools' inputs, at most 64 KB:
+  a FIFO there no longer hangs `serve`, `search` and `doctor`, and a link
+  to `/dev/zero` no longer fills memory; either is refused in a line. A
+  package named without `.mlpackage` keeps the dots of its name:
+  `qwen3-0.6b` reads `qwen3-0.6b.json`, not `qwen3-0.json`.
+- **The crate leaves out what it does not build with.** `bench/`,
+  `scripts/` and `eval/README.md` are no longer packaged; the evaluation
+  sets stay, as a test loads them.
 - **Another embedding model can be tried without a rebuild** (#17).
   `scripts/coreml` converts Qwen3-Embedding-0.6B and
   papr-embed-code-1-0.6b besides CodeRankEmbed (`--model <name>`, a
@@ -180,8 +190,11 @@
   permission rules are unchanged; the schema stays one string (`name`),
   and the descriptions say `Several names in one call`. In a week of
   transcripts half the definition greps of three subagents asked for 2-7
-  names in one pattern, where the CLI took one name a call. A name with a
-  space in it (`find Cart totals`) is now two names.
+  names in one pattern, where the CLI took one name a call. Only a string
+  is split: each CLI argument and each element of a list is one name
+  whole, so `codeglance read 'Embedder for CoreMl'` and `names:
+  ["Embedder for CoreMl"]` read a Rust `impl` block as 0.9.1 did, while
+  `find Cart totals` (two arguments) is two names.
 - **The hook claims a file before a session first edits it** (#7). On
   `PreToolUse` of `Edit`, `MultiEdit`, `Write` or `NotebookEdit` in Claude
   Code the file is claimed on the board under the session's own server,

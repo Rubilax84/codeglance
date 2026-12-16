@@ -16,7 +16,7 @@ use crate::render::{self, MAX_LINES};
 use crate::repo::git::CALL_LIMIT;
 use crate::repo::{LoneFile, NoRepository, Repo, RepoSource, Root, Target};
 use crate::scope::{self, Scope};
-use crate::several::{self, Answer, Answered};
+use crate::several::{self, Answer, Answered, Names};
 use crate::shown::echoed;
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
@@ -103,18 +103,18 @@ impl Tools {
         }
     }
 
-    /// Where each name in `names` is defined; several at once as
-    /// `several` joins them.
-    pub fn find_symbol(&self, names: &str, target: Option<&str>) -> Result<String> {
+    /// Where each name in `names` is defined: a string split at spaces and
+    /// commas, a list's elements each whole (`several::Names`).
+    pub fn find_symbol(&self, names: impl Into<Names>, target: Option<&str>) -> Result<String> {
         Ok(self.find_answered(names, target)?.text)
     }
 
     /// `find_symbol` with its status: one definition of the name
     /// answers, several are ambiguous, none is missing.
-    pub fn find_answered(&self, names: &str, target: Option<&str>) -> Result<Answered> {
+    pub fn find_answered(&self, names: impl Into<Names>, target: Option<&str>) -> Result<Answered> {
         let repo = self.scan()?;
         let code = lookup::code_files(&self.outlines, &repo, target)?;
-        several::answer(names, |name| {
+        several::answer(&names.into(), |name| {
             let (found, unsearched) = lookup::definitions(&self.outlines, &repo, name, &code)?;
             let named: Vec<_> = found
                 .iter()
@@ -133,16 +133,16 @@ impl Tools {
 
     /// The source of the definitions named exactly `name`, or `Class.method`;
     /// with none of that name, the ones that start with it, as find_symbol
-    /// lists them. Several names at once as `several` joins them.
-    pub fn read_symbol(&self, names: &str, target: Option<&str>) -> Result<String> {
+    /// lists them. Several names at once as `several::Names` takes them.
+    pub fn read_symbol(&self, names: impl Into<Names>, target: Option<&str>) -> Result<String> {
         Ok(self.read_answered(names, target)?.text)
     }
 
     /// `read_symbol` with its status.
-    pub fn read_answered(&self, names: &str, target: Option<&str>) -> Result<Answered> {
+    pub fn read_answered(&self, names: impl Into<Names>, target: Option<&str>) -> Result<Answered> {
         let repo = self.scan()?;
         let code = lookup::code_files(&self.outlines, &repo, target)?;
-        several::answer(names, |name| self.read_one(&repo, name, &code))
+        several::answer(&names.into(), |name| self.read_one(&repo, name, &code))
     }
 
     /// `read_symbol` of one name in `repo`, scanned already, among `code`.

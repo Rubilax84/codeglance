@@ -1,5 +1,5 @@
 //! Several names in one lookup: `codeglance read A B C`, or `read_symbol`
-//! and `find_symbol` given `"A B C"`. An agent that wants the definitions
+//! and `find_symbol` given `names: ["A", "B", "C"]`. An agent that wants the definitions
 //! of three names greps for all three in one pattern rather than make
 //! three calls; this answers them in one call, each as it would be alone.
 //!
@@ -88,21 +88,55 @@ impl Answer {
     }
 }
 
-/// The names in `asked`, split at spaces and commas, each once, in order.
-pub fn names(asked: &str) -> Vec<&str> {
-    let mut names: Vec<&str> = Vec::new();
-    for name in asked.split(|c: char| c.is_whitespace() || c == ',') {
-        if !name.is_empty() && !names.contains(&name) {
-            names.push(name);
+/// The names a lookup is about, each once, in order, none empty. A list's
+/// element is one name whole: a Rust `impl` block is named `Embedder for
+/// CoreMl`, and splitting it at its spaces would look up three names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Names(Vec<String>);
+
+impl Names {
+    /// Each of `given` one name, trimmed and kept whole: an MCP `names`
+    /// array, a `name` list, the CLI's arguments.
+    pub fn whole<S: AsRef<str>>(given: impl IntoIterator<Item = S>) -> Names {
+        let mut names: Vec<String> = Vec::new();
+        for name in given {
+            let name = name.as_ref().trim();
+            if !name.is_empty() && !names.iter().any(|kept| kept == name) {
+                names.push(name.to_string());
+            }
         }
+        Names(names)
     }
-    names
+
+    /// The names in `text`, split at spaces and commas: the older `name`
+    /// string, which says several names in one string.
+    pub fn split(text: &str) -> Names {
+        Names::whole(text.split(|c: char| c.is_whitespace() || c == ','))
+    }
+
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+}
+
+/// A string is the older form: several names split at spaces and commas.
+impl From<&str> for Names {
+    fn from(text: &str) -> Names {
+        Names::split(text)
+    }
+}
+
+/// A list holds one name an element, each whole.
+impl From<Vec<String>> for Names {
+    fn from(given: Vec<String>) -> Names {
+        Names::whole(given)
+    }
 }
 
 /// The answer to every name in `asked`, `one` answering each: one name's
 /// own answer, or several joined by a blank line.
-pub fn answer(asked: &str, mut one: impl FnMut(&str) -> Result<Answer>) -> Result<Answered> {
-    let names = names(asked);
+pub fn answer(asked: &Names, mut one: impl FnMut(&str) -> Result<Answer>) -> Result<Answered> {
+    let names: Vec<&str> = asked.as_slice().iter().map(String::as_str).collect();
     match names.as_slice() {
         [] => bail!("give a name to look for"),
         [name] => {
@@ -178,10 +212,43 @@ mod tests {
         Ok(Answer::found(format!("def {name}")))
     }
 
+    fn answer(asked: &str, one: impl FnMut(&str) -> Result<Answer>) -> Result<Answered> {
+        super::answer(&Names::split(asked), one)
+    }
+
     #[test]
-    fn names_split_at_spaces_and_commas_each_once() {
-        assert_eq!(names(" A, B\tC  A,,Cart.add "), ["A", "B", "C", "Cart.add"]);
-        assert!(names(" , ").is_empty());
+    fn a_string_splits_at_spaces_and_commas_each_once() {
+        assert_eq!(
+            Names::split(" A, B\tC  A,,Cart.add ").as_slice(),
+            ["A", "B", "C", "Cart.add"]
+        );
+        assert!(Names::split(" , ").as_slice().is_empty());
+        assert_eq!(Names::from("A B"), Names::split("A B"));
+    }
+
+    #[test]
+    fn a_list_keeps_each_element_whole_trimmed_and_once() {
+        let given = vec![
+            " Embedder for CoreMl ".to_string(),
+            "Cart.add".into(),
+            "".into(),
+            "Embedder for CoreMl".into(),
+        ];
+        let names = Names::from(given);
+        assert_eq!(names.as_slice(), ["Embedder for CoreMl", "Cart.add"]);
+    }
+
+    #[test]
+    fn an_element_with_spaces_is_looked_up_once_whole() {
+        let mut looked = Vec::new();
+        let text = super::answer(&Names::whole(["Embedder for CoreMl"]), |name| {
+            looked.push(name.to_string());
+            found(name)
+        })
+        .unwrap()
+        .text;
+        assert_eq!(looked, ["Embedder for CoreMl"]);
+        assert_eq!(text, "def Embedder for CoreMl");
     }
 
     #[test]

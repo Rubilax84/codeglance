@@ -126,7 +126,7 @@ impl Server {
     )]
     fn find_symbol(&self, Parameters(args): Parameters<FindSymbolArgs>) -> CallToolResult {
         self.about(&args.at, |tools| {
-            tools.find_symbol(&args.lookup.asked()?, args.target.as_deref())
+            tools.find_symbol(args.lookup.asked()?, args.target.as_deref())
         })
     }
 
@@ -141,7 +141,7 @@ impl Server {
     )]
     fn read_symbol(&self, Parameters(args): Parameters<ReadSymbolArgs>) -> CallToolResult {
         self.about(&args.at, |tools| {
-            tools.read_symbol(&args.lookup.asked()?, args.target.as_deref())
+            tools.read_symbol(args.lookup.asked()?, args.target.as_deref())
         })
     }
 
@@ -222,7 +222,10 @@ mod tests {
     #[test]
     fn a_call_with_both_or_neither_says_what_to_give() {
         let read = |args| serde_json::from_value::<ReadSymbolArgs>(args).map(|a| a.lookup.asked());
-        assert_eq!(read(json!({"names": ["A", "B"]})).unwrap().unwrap(), "A B");
+        assert_eq!(
+            read(json!({"names": ["A", "B"]})).unwrap().unwrap(),
+            crate::several::Names::whole(["A", "B"])
+        );
         assert!(read(json!({"names": ["A"], "name": "B"})).unwrap().is_err());
         assert!(read(json!({})).unwrap().is_err());
     }
