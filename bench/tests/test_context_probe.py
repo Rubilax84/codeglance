@@ -4,10 +4,41 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from context_probe import QueryError, measure, session_case
+from context_probe import QueryError, cold_runs, measure, session_case
 
 
 class Probe(unittest.TestCase):
+    def test_cold_runs_limit_attempts_and_keep_failures_out_of_percentiles(self):
+        base = dict(search_code=True, cases=1, answers=1, file_hits_at_3=1,
+                    partial_index=0, failures=0, within_300ms=1, startup_ms=40)
+        results = [dict(base, startup_and_first_ms=180), TimeoutError(),
+                   dict(base, startup_and_first_ms=450, within_300ms=0)]
+        with patch("context_probe.run_server", side_effect=results) as run:
+            report = cold_runs("bin", ".", range(5), 3, None)
+        self.assertEqual([c.args[2] for c in run.call_args_list], [[0], [1], [2]])
+        self.assertEqual(report["cases"], 3)
+        self.assertEqual(report["failures"], 1)
+        self.assertEqual(report["cold_p50_ms"], 180)
+        self.assertEqual(report["cold_p95_ms"], 450)
+        self.assertEqual(report["within_300ms"], 1)
+
+    def test_cold_stops_after_two_consecutive_timeouts_across_servers(self):
+        with patch("context_probe.run_server", side_effect=[TimeoutError(), dict(
+            cases=1, failures=1, timeouts=1, search_code=True
+        )]):
+            report = cold_runs("bin", ".", range(10), 10, None)
+        self.assertEqual(report["aborted"], "consecutive timeouts")
+        self.assertEqual(report["failures"], 2)
+
+    def test_no_matches_and_protocol_errors_are_explicit(self):
+        self.assertEqual(cold_runs("bin", ".", [], 10, None)["aborted"], "no matching questions")
+        first = dict(cases=1, search_code=True, startup_ms=10, startup_and_first_ms=101)
+        with patch("context_probe.run_server", side_effect=[first, QueryError()]):
+            report = cold_runs("bin", ".", range(10), 10, None)
+        self.assertIn("aborted", report)
+        self.assertEqual(report["failures"], 1)
+        self.assertEqual(report["cold_p50_ms"], 101)
+
     def test_first_turn_stays_in_root(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

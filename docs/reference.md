@@ -249,9 +249,10 @@ invalidate.
   a stat git was told to trust) outlines what is on disk and keeps
   nothing, so no repository - a sibling in a folder of them, or another
   file of its own - is ever served an entry made from other content.
-- Entries neither written nor read for 30 days are removed when the
-  server starts, and so is the folder of a repository unused that long; a
-  read keeps an entry, with at most one write a day. A corrupt entry is a
+- On startup the server removes cache folders unused for 30 days.
+  Within a checkout it scans entries unused for 30 days once a day.
+  A separate private `last-prune` stamp records the scan. Reading an entry
+  keeps it fresh with at most one write a day. A corrupt entry is a
   miss and is written again, and so is one the outliners could not have
   made: a symbol's lines outside the file or out of order, or a name with
   a control character in it.

@@ -21,6 +21,9 @@ pub const ROOT_FILE: &str = "root";
 /// The root file's time is moved on at most this often.
 const FRESH_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// Separate from the usage marker: reading a cache must not postpone its cleanup.
+const LAST_PRUNE: &str = "last-prune";
+
 /// One root's folder among the caches; none without a home directory, and
 /// then nothing is kept.
 #[derive(Clone, Debug)]
@@ -62,6 +65,32 @@ impl CacheDir {
     /// The folder `name` of one store inside it.
     pub fn folder(&self, name: &str) -> Option<PathBuf> {
         self.dir.as_ref().map(|dir| dir.join(name))
+    }
+
+    /// Avoid walking every shard at every MCP launch. Concurrent launches
+    /// may both prune. A missing stamp or a clock rollback always retries.
+    pub fn prune_daily(&self, prune: impl FnOnce()) {
+        let Some(stamp) = self.folder(LAST_PRUNE) else {
+            return;
+        };
+        if fs::symlink_metadata(&stamp).is_ok_and(|meta| {
+            meta.is_file()
+                && meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age < FRESH_FOR)
+        }) {
+            return;
+        }
+        prune();
+        // Do not create an empty cache for a project that has never used one.
+        if stamp
+            .parent()
+            .is_some_and(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()))
+        {
+            let _ = atomic::write_private(&stamp, b"");
+        }
     }
 
     /// Marks the root as in use: its root file written, or its time moved
@@ -140,6 +169,25 @@ mod tests {
         cache.mark();
         let moved = fs::metadata(&file).unwrap().modified().unwrap();
         assert!(moved > young, "an old mark is moved on");
+    }
+
+    #[test]
+    fn daily_pruning_is_independent_of_reads_and_skips_empty_caches() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = CacheDir::under(dir.path(), &dir.path().join("repo"));
+        cache.prune_daily(|| {});
+        assert!(!cache.path().unwrap().exists());
+        cache.mark();
+        let mut calls = 0;
+        cache.prune_daily(|| calls += 1);
+        let stamp = cache.folder(LAST_PRUNE).unwrap();
+        assert_eq!(mode(&stamp), 0o600);
+        cache.prune_daily(|| calls += 1);
+        assert_eq!(calls, 1);
+        age(&stamp, FRESH_FOR * 2);
+        cache.mark();
+        cache.prune_daily(|| calls += 1);
+        assert_eq!(calls, 2);
     }
 
     #[test]

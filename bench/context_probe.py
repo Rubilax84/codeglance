@@ -9,6 +9,8 @@ import select
 import subprocess
 import time
 from pathlib import Path
+from contextlib import nullcontext
+from itertools import islice
 
 
 def cases(path, corpus):
@@ -61,6 +63,10 @@ def session_case(path, root):
         return question, files
 
 
+class ServerExited(Exception):
+    pass
+
+
 class QueryError(Exception):
     pass
 
@@ -77,7 +83,7 @@ def rpc(proc, seq, method, params):
     while select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
         line = proc.stdout.readline()
         if not line:
-            raise RuntimeError("server exited")
+            raise ServerExited("server exited")
         reply = json.loads(line)
         if reply.get("id") == seq:
             if "error" in reply or reply["result"].get("isError"):
@@ -86,7 +92,7 @@ def rpc(proc, seq, method, params):
     raise TimeoutError(method)
 
 
-def measure(proc, questions, started=None, details=None):
+def measure(proc, questions, started=None, details=None, offset=0):
     rpc(proc, 1, "initialize", dict(protocolVersion="2025-06-18", capabilities={},
                                    clientInfo=dict(name="offline-probe", version="1")))
     rpc(proc, None, "notifications/initialized", {})
@@ -97,6 +103,7 @@ def measure(proc, questions, started=None, details=None):
               "failures": 0, "partial_index": 0}
     # Exclude time spent reading the evaluation dataset from server startup.
     startup = time.monotonic() - started if started is not None else 0
+    report["startup_ms"] = round(startup * 1000)
     warm = []
     first = True
     timeouts = 0
@@ -108,6 +115,7 @@ def measure(proc, questions, started=None, details=None):
         try:
             reply = rpc(proc, seq, "tools/call", dict(name="search_code", arguments={"query": question}))
         except TimeoutError:
+            report["timeouts"] = report.get("timeouts", 0) + 1
             report["failures"] += 1
             timeouts += 1
             if timeouts >= 2:
@@ -136,11 +144,65 @@ def measure(proc, questions, started=None, details=None):
         report["answers"] += bool(top)
         report["file_hits_at_3"] += hit
         if details is not None:
-            print(json.dumps(dict(case=seq-2, top3=top, hit=hit, ms=round(ms))), file=details)
+            print(json.dumps(dict(case=offset+seq-2, top3=top, hit=hit, ms=round(ms))), file=details)
     if warm:
         for pct in (50, 95):
             report[f"warm_p{pct}_ms"] = round(sorted(warm)[math.ceil(len(warm)*pct/100)-1])
     return report
+
+
+def run_server(binary, root, questions, details, offset=0):
+    started = time.monotonic()
+    with subprocess.Popen([binary, "serve"], cwd=root, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0) as proc:
+        try:
+            return measure(proc, questions, started, details, offset)
+        finally:
+            # EOF lets the server release its board seat. Bound shutdown
+            # separately, outside the latency measurement.
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+def cold_runs(binary, root, questions, limit, details):
+    """A fresh process per question. Keep the on-disk index and OS caches."""
+    samples = []
+    starts = []
+    totals = dict(cases=0, answers=0, file_hits_at_3=0, within_300ms=0,
+                  failures=0, partial_index=0)
+    consecutive = 0
+    for offset, question in enumerate(islice(questions, limit)):
+        try:
+            result = run_server(binary, root, [question], details, offset)
+        except TimeoutError:
+            result = dict(cases=1, failures=1, timeouts=1)
+        except (ServerExited, QueryError, BrokenPipeError, json.JSONDecodeError):
+            totals["cases"] += 1
+            totals["failures"] += 1
+            totals["aborted"] = "server or protocol error"
+            break
+        if result.get("search_code") is False:
+            totals["aborted"] = "search_code unavailable"
+            break
+        for key in totals:
+            totals[key] += result.get(key, 0)
+        consecutive = consecutive + 1 if result.get("timeouts") else 0
+        if consecutive >= 2:
+            totals["aborted"] = "consecutive timeouts"
+            break
+        if "startup_and_first_ms" in result:
+            samples.append(result["startup_and_first_ms"])
+            starts.append(result["startup_ms"])
+    for name, values in (("cold", samples), ("startup", starts)):
+        if values:
+            for pct in (50, 95):
+                totals[f"{name}_p{pct}_ms"] = sorted(values)[math.ceil(len(values)*pct/100)-1]
+    if not totals["cases"]:
+        totals.setdefault("aborted", "no matching questions")
+    return totals
 
 
 def main():
@@ -152,7 +214,11 @@ def main():
     source.add_argument("--sessions", type=Path, help="Claude project transcript directory")
     parser.add_argument("--corpus", default="codeglance")
     parser.add_argument("--details", type=Path, help="new private JSONL file of ranked paths, no prompts")
+    parser.add_argument("--cold", type=int, metavar="N",
+                        help="start a fresh server for each of the first N questions")
     args = parser.parse_args()
+    if args.cold is not None and (args.cold <= 0 or not (args.sessions or args.questions)):
+        parser.error("--cold requires a positive count and a question source")
     root = args.repo.resolve()
     questions = ()
     if args.questions:
@@ -165,18 +231,17 @@ def main():
     binary = shutil.which(args.binary)
     if not binary:
         parser.error("binary not found")
-    started = time.monotonic()
-    with subprocess.Popen([str(Path(binary).absolute()), "serve"], cwd=root, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0) as proc:
-        try:
-            if args.details:
-                fd = os.open(args.details, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(fd, "w") as details:
-                    print(json.dumps(measure(proc, questions, started, details)))
-            else:
-                print(json.dumps(measure(proc, questions, started)))
-        finally:
-            proc.kill()
+    binary = str(Path(binary).absolute())
+    output = nullcontext()
+    if args.details:
+        fd = os.open(args.details, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        output = os.fdopen(fd, "w")
+    with output as details:
+        result = (cold_runs(binary, root, questions, args.cold, details) if args.cold
+                  else run_server(binary, root, questions, details))
+        print(json.dumps(result))
+        if "aborted" in result or ((args.questions or args.sessions) and not result["cases"]):
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

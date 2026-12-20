@@ -198,3 +198,22 @@ repository kind and task type; on and off are paired within a model.
 - **Focused test commands**: express and datasette run the files the
   commit's tests touch, not the whole suite. ds-chip-links has none: its
   own test files error at the commit, so it is judged by its diff alone.
+
+## Local search latency
+
+From the Codeglance repository root, with the local model installed, run
+
+```sh
+cargo build --release --locked
+target/release/codeglance index
+python3 bench/context_probe.py --binary target/release/codeglance --questions eval/questions.jsonl --corpus codeglance --cold 20
+```
+
+Each of the first 20 matching questions starts a fresh MCP process. The OS and
+on-disk caches persist. The cold p50 and p95 include server startup and one
+query. Startup alone ends after tool discovery. Both percentiles use the
+nearest rank among successful calls. Check failures, partial indexes and
+the number of cases before comparing runs. Two consecutive timeouts stop
+replay. Omit `--cold 20` to reuse one server and measure warm latency.
+`--details FILE` creates a private file with result paths and case numbers.
+The report omits prompt text.

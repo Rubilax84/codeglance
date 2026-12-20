@@ -64,11 +64,16 @@ pub fn run(cli: Cli) -> Result<()> {
     let answer = match cli.command {
         Command::Serve => {
             let cache = root.cache();
-            FileCache::new(&cache).prune(PRUNE_AGE);
-            DiskVectors::new(&cache).prune(PRUNE_AGE);
-            DiskVectors::new(&root.shared_cache()).prune(PRUNE_AGE);
-            DiskTerms::new(&cache).prune(PRUNE_AGE);
-            DiskRegions::new(&cache).prune(PRUNE_AGE);
+            cache.prune_daily(|| {
+                FileCache::new(&cache).prune(PRUNE_AGE);
+                DiskVectors::new(&cache).prune(PRUNE_AGE);
+                let shared = root.shared_cache();
+                if shared.path() != cache.path() {
+                    DiskVectors::new(&shared).prune(PRUNE_AGE);
+                }
+                DiskTerms::new(&cache).prune(PRUNE_AGE);
+                DiskRegions::new(&cache).prune(PRUNE_AGE);
+            });
             if let Some(caches) = caches_dir() {
                 prune_abandoned(&caches, PRUNE_AGE);
             }
