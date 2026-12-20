@@ -74,13 +74,41 @@ pub fn project_map(scope: &Scope, rows: &[(String, Outline)], unseen: usize) -> 
 }
 
 pub fn file_outline(outline: &Outline) -> String {
+    file_outline_styled(outline, false)
+}
+
+/// Compact outline: `start-end` (one number when equal), visibility, kind,
+/// and exact signature/name; preserves notes, limits and parse warnings.
+pub fn file_outline_compact(outline: &Outline) -> String {
+    file_outline_styled(outline, true)
+}
+
+fn file_outline_styled(outline: &Outline, compact: bool) -> String {
     let mut lines = Vec::new();
     let notes: Vec<&Note> = outline.notes.iter().collect();
-    trees(&outline.symbols, &notes, 0, &mut lines);
+    trees(&outline.symbols, &notes, 0, compact, &mut lines);
     let footer = match outline.parsed_as.as_str() {
-        BINARY => "binary file".to_owned(),
-        LARGE => format!("too large to outline: over {} MiB", MAX_PARSE_BYTES >> 20),
-        UNREADABLE => "unreadable: not a regular file now, or not readable".to_owned(),
+        BINARY => {
+            if compact {
+                "binary".to_owned()
+            } else {
+                "binary file".to_owned()
+            }
+        }
+        LARGE => {
+            if compact {
+                format!("too large (>{} MiB)", MAX_PARSE_BYTES >> 20)
+            } else {
+                format!("too large to outline: over {} MiB", MAX_PARSE_BYTES >> 20)
+            }
+        }
+        UNREADABLE => {
+            if compact {
+                "unreadable".to_owned()
+            } else {
+                "unreadable: not a regular file now, or not readable".to_owned()
+            }
+        }
         _ => format!("{} lines", outline.lines),
     };
     let mut text = capped(None, lines, 0);
@@ -279,7 +307,13 @@ const SUMMED: &[SymbolKind] = &[SymbolKind::Class, SymbolKind::Struct, SymbolKin
 /// class, a struct or an `impl` that holds anything, then its children
 /// and the `notes` inside it under it. A note stands under the innermost
 /// definition whose lines hold it, or among the siblings when none does.
-fn trees(symbols: &[Symbol], notes: &[&Note], depth: usize, lines: &mut Vec<String>) {
+fn trees(
+    symbols: &[Symbol],
+    notes: &[&Note],
+    depth: usize,
+    compact: bool,
+    lines: &mut Vec<String>,
+) {
     let members = members::of_siblings(symbols);
     let holds =
         |symbol: &Symbol, note: &Note| (symbol.start_line..=symbol.end_line).contains(&note.line);
@@ -287,42 +321,68 @@ fn trees(symbols: &[Symbol], notes: &[&Note], depth: usize, lines: &mut Vec<Stri
         .iter()
         .filter(|note| !symbols.iter().any(|symbol| holds(symbol, note)))
         .peekable();
+    let indent = if compact { " " } else { INDENT };
     for (at, symbol) in symbols.iter().enumerate() {
         while let Some(note) = loose.next_if(|note| note.line < symbol.start_line) {
-            lines.push(note_label(note, depth));
+            lines.push(note_label(note, depth, compact));
         }
-        let export = if symbol.exported { "export " } else { "" };
         let held = match members.get(&at) {
             Some(held) if SUMMED.contains(&symbol.kind) && *held != Members::default() => {
-                format!("{COLUMN_GAP}{}", summary(symbol.kind, *held))
+                if compact {
+                    format!(" {}", summary_compact(symbol.kind, *held))
+                } else {
+                    format!("{COLUMN_GAP}{}", summary(symbol.kind, *held))
+                }
             }
             _ => String::new(),
         };
-        lines.push(format!(
-            "{}{export}{}{held}",
-            INDENT.repeat(depth),
-            symbol_label(symbol)
-        ));
+        let label = if compact {
+            symbol_label_compact(symbol)
+        } else {
+            let export = if symbol.exported { "export " } else { "" };
+            format!("{export}{}", symbol_label(symbol))
+        };
+        lines.push(format!("{}{label}{held}", indent.repeat(depth)));
         let inside: Vec<&Note> = (notes.iter().copied())
             .filter(|note| holds(symbol, note))
             .collect();
-        trees(&symbol.children, &inside, depth + 1, lines);
+        trees(&symbol.children, &inside, depth + 1, compact, lines);
     }
-    lines.extend(loose.map(|note| note_label(note, depth)));
+    lines.extend(loose.map(|note| note_label(note, depth, compact)));
 }
 
-/// `SAFETY L42: the buffer was checked above`.
-fn note_label(note: &Note, depth: usize) -> String {
+/// `SAFETY L42: the buffer was checked above` (or `42 SAFETY: ...` in compact mode).
+fn note_label(note: &Note, depth: usize, compact: bool) -> String {
     let text = match note.text.is_empty() {
         true => String::new(),
         false => format!(": {}", shown(&note.text)),
     };
+    if compact {
+        return format!(
+            "{}{} {}{text}",
+            " ".repeat(depth),
+            note.line,
+            note.marker.label()
+        );
+    }
     format!(
         "{}{} L{}{text}",
         INDENT.repeat(depth),
         note.marker.label(),
         note.line
     )
+}
+
+/// `48f 95m 14i` for a type, `3m` for an `impl`.
+fn summary_compact(kind: SymbolKind, held: Members) -> String {
+    if kind == SymbolKind::Impl {
+        return format!("{}m", held.methods);
+    }
+    let injects = match held.injects {
+        0 => String::new(),
+        n => format!(" {n}i"),
+    };
+    format!("{}f {}m{injects}", held.fields, held.methods)
 }
 
 /// `48 fields, 95 methods, 14 injects` for a type, `3 methods` for an
@@ -341,6 +401,36 @@ fn summary(kind: SymbolKind, held: Members) -> String {
         n => format!(", {}", count(n, "inject")),
     };
     format!("{}, {methods}{injects}", count(held.fields, "field"))
+}
+
+/// `12-98 export @Component class OrdersPage` (one line number if start == end).
+fn symbol_label_compact(symbol: &Symbol) -> String {
+    let range = line_range(symbol.start_line, symbol.end_line);
+    let export = if symbol.exported { "export " } else { "" };
+    let decorator = symbol
+        .decorator
+        .as_ref()
+        .map(|d| format!("{} ", shown(d)))
+        .unwrap_or_default();
+    let kind = symbol.kind.label();
+    let what = match symbol.kind == SymbolKind::Constructor && symbol.name == kind {
+        true => kind.to_owned(),
+        false => format!("{kind} {}", shown(&symbol.name)),
+    };
+    let at = symbol
+        .name_line
+        .map(|line| format!(" @{line}"))
+        .unwrap_or_default();
+    format!("{range} {export}{decorator}{what}{at}")
+}
+
+/// `start-end`, or just `start` when both endpoints are equal.
+pub fn line_range(start: usize, end: usize) -> String {
+    if start == end {
+        start.to_string()
+    } else {
+        format!("{start}-{end}")
+    }
 }
 
 /// `@Component class OrdersPage L12-98`; a constructor is not named twice.

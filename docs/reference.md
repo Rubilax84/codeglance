@@ -4,7 +4,9 @@
 
 ## Usage stats
 
-`codeglance stats` counts how the latest sessions of the project in the
+See [Reading session counts](tools.md#reading-session-counts) for the labels used by `--compact`.
+
+`codeglance stats [--compact]` counts how the latest sessions of the project in the
 current directory looked code up, their subagents included: codeglance
 (by tool, MCP or command), grep (the tool, or `grep`/`rg`/`ag` starting a
 command in Bash that nothing pipes into), a language server, and files

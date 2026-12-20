@@ -39,6 +39,7 @@ fn main() {
             config_dir,
             days,
             json,
+            compact,
         } => cli::stats::print(
             &cli,
             *sessions,
@@ -46,6 +47,7 @@ fn main() {
             *days,
             *json,
             *adoption,
+            *compact,
         ),
         _ => cli::dispatch::run(cli),
     };

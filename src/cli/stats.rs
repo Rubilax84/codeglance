@@ -27,6 +27,7 @@ pub fn print(
     days: u64,
     json: bool,
     adoption: bool,
+    compact: bool,
 ) -> Result<()> {
     let dir = match &cli.repo {
         Some(dir) => dir.clone(),
@@ -60,9 +61,10 @@ pub fn print(
         }
         return Ok(());
     }
-    let report = match json {
-        true => codeglance::stats::report_json_of(&found),
-        false => codeglance::stats::report_of(&found),
+    let report = match (json, compact) {
+        (true, _) => codeglance::stats::report_json_of(&found),
+        (false, true) => codeglance::stats::report_compact_of(&found),
+        (false, false) => codeglance::stats::report_of(&found),
     };
     println!("{report}");
     Ok(())

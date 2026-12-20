@@ -13,7 +13,7 @@ use codeglance::fit::fit;
 use codeglance::lexical::DiskTerms;
 use codeglance::regions::DiskRegions;
 use codeglance::repo::{ONE_REPOSITORY, Root};
-use codeglance::review::{Review, pull_request};
+use codeglance::review::{self, Review, pull_request};
 use codeglance::search::{Search, progress::index_on_stderr};
 use codeglance::sessions;
 use codeglance::several::Answered;
@@ -47,11 +47,13 @@ pub fn run(cli: Cli) -> Result<()> {
         (Err(_), Command::Serve) => {
             return block_on(server::serve(Tools::nowhere(start), None, None, None, None));
         }
-        (Err(error), Command::File { path }) => {
-            println!(
-                "{}",
-                fit(&tools::outline_alone(&start.join(path)).ok_or(error)??)
-            );
+        (Err(error), Command::File { path, compact }) => {
+            let outline = if *compact {
+                tools::outline_alone_compact(&start.join(path))
+            } else {
+                tools::outline_alone(&start.join(path))
+            };
+            println!("{}", fit(&outline.ok_or(error)??));
             return Ok(());
         }
         (Err(error), _) => return Err(error),
@@ -110,7 +112,14 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Map { target, budget } => {
             Tools::standard(&root).map_project(&here.target(&target), budget.map(|b| b as usize))?
         }
-        Command::File { path } => Tools::standard(&root).map_file(&here.path(&path))?,
+        Command::File { path, compact } => {
+            let tools = Tools::standard(&root);
+            if compact {
+                tools::map_file_compact(&tools, &here.path(&path))?
+            } else {
+                tools.map_file(&here.path(&path))?
+            }
+        }
         Command::Find {
             names,
             target: given,
@@ -125,10 +134,19 @@ pub fn run(cli: Cli) -> Result<()> {
             let tools = Tools::standard(&root);
             return exit_with(tools.read_answered(names, target(given).as_deref())?);
         }
-        Command::Uses { names, depth } => {
+        Command::Uses {
+            names,
+            depth,
+            compact,
+        } => {
             let repository = root.repository().context(ONE_REPOSITORY)?;
             let review = Review::standard(repository.to_path_buf());
-            return exit_with(review.uses_of(names, depth)?);
+            let answered = if compact {
+                review::uses_of_compact(&review, names, depth)?
+            } else {
+                review.uses_of(names, depth)?
+            };
+            return exit_with(answered);
         }
         Command::Index { target: given } => index_on_stderr(&search()?, target(given).as_deref())?,
         Command::Search {
@@ -140,7 +158,8 @@ pub fn run(cli: Cli) -> Result<()> {
             pr,
             strict,
             depth,
-        } => return review(&root, diff, pr, strict, depth),
+            compact,
+        } => return review(&root, diff, pr, strict, depth, compact),
         Command::Board { name } => seat(&root, &name.resolve())?.look(board::now()),
         Command::Note { text, name } => seat(&root, &name.resolve())?.note(&text, board::now())?,
         Command::Claim {
@@ -196,6 +215,7 @@ fn review(
     pr: Option<u32>,
     strict: bool,
     depth: usize,
+    compact: bool,
 ) -> Result<()> {
     let repository = root.repository().context(ONE_REPOSITORY)?;
     let reference = match (diff, pr) {
@@ -203,7 +223,12 @@ fn review(
         (None, Some(number)) => pull_request::checked_out(repository, number)?,
         (None, None) => unreachable!("clap requires --diff or --pr"),
     };
-    let verdict = Review::standard(repository.to_path_buf()).verdict_at(&reference, depth)?;
+    let review = Review::standard(repository.to_path_buf());
+    let verdict = if compact {
+        review::verdict_at_compact(&review, &reference, depth)?
+    } else {
+        review.verdict_at(&reference, depth)?
+    };
     println!("{}", fit(&verdict.text));
     if strict && !verdict.breaches.is_empty() {
         for breach in &verdict.breaches {

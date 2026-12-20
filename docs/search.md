@@ -144,7 +144,9 @@ change should call `resolvePaymentStanding` instead.
 
 ## Review map
 
-`codeglance review --diff <ref>` walks a change the way a reviewer does:
+See [Reading uses and reviews](tools.md#reading-uses-and-reviews) for the labels used by `--compact`.
+
+`codeglance review --diff <ref> [--compact]` walks a change the way a reviewer does:
 for each function, method, class, type or const it adds or rewrites since
 `<ref>` (uncommitted edits and new files included, tests left out), where
 it is used and which tests name it. A definition no test names, or that

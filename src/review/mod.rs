@@ -29,7 +29,7 @@ pub use evidence::{Renamed, Uses};
 pub use grown::{Part, Shape};
 pub use limits::{Breach, MANY_DEPS, MANY_FIELDS, MANY_METHODS};
 pub use render::{FILES_SHOWN, LINES_SHOWN, ROWS_MAX};
-pub use symbol::{DEFINITIONS_MAX, USES_DEPTH};
+pub use symbol::{DEFINITIONS_MAX, USES_DEPTH, uses_of_compact};
 pub use uses::Place;
 
 use crate::cache::FileCache;
@@ -115,13 +115,7 @@ impl Review {
     /// pass over the repository and one more for each level of callers
     /// past the first.
     pub fn verdict_at(&self, reference: &str, depth: usize) -> Result<Verdict> {
-        let measured = self.measure(reference)?;
-        let reaches = self.chain(&measured, depth)?;
-        let text = render::review(&measured.rows, &reaches, &measured.shapes, reference);
-        Ok(Verdict {
-            text: measured.unsearched.after(text),
-            breaches: measured.shapes.iter().flat_map(limits::breaches).collect(),
-        })
+        verdict_at_with(self, reference, depth, false)
     }
 
     /// For each row, what it reaches through its callers `depth` levels up.
@@ -226,4 +220,28 @@ fn row(definition: &Definition, found: &Found, imports: &Imports, default_of: Op
         used,
         tests,
     }
+}
+
+/// Compact variant of [`Review::verdict_at`].
+pub fn verdict_at_compact(review: &Review, reference: &str, depth: usize) -> Result<Verdict> {
+    verdict_at_with(review, reference, depth, true)
+}
+
+fn verdict_at_with(
+    review: &Review,
+    reference: &str,
+    depth: usize,
+    compact: bool,
+) -> Result<Verdict> {
+    let measured = review.measure(reference)?;
+    let reaches = review.chain(&measured, depth)?;
+    let text = if compact {
+        render::review_compact(&measured.rows, &reaches, &measured.shapes, reference)
+    } else {
+        render::review(&measured.rows, &reaches, &measured.shapes, reference)
+    };
+    Ok(Verdict {
+        text: measured.unsearched.after(text),
+        breaches: measured.shapes.iter().flat_map(limits::breaches).collect(),
+    })
 }

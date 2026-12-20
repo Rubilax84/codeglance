@@ -90,17 +90,7 @@ impl Tools {
     }
 
     pub fn map_file(&self, path: &str) -> Result<String> {
-        let repo = self.scan()?;
-        match repo.resolve(path)? {
-            Target::File(path) => {
-                let outline = render::file_outline(&self.outlines.of(&repo, &path)?);
-                Ok(match self.outlines.missing(&path) {
-                    Some(missing) => format!("{outline}\n{missing}"),
-                    None => outline,
-                })
-            }
-            Target::Dir(_) => bail!("`{}` is a directory: map_project shows it", echoed(path)),
-        }
+        map_file_with(self, path, false)
     }
 
     /// Where each name in `names` is defined: a string split at spaces and
@@ -177,6 +167,30 @@ impl Tools {
     }
 }
 
+/// Compact variant of [`Tools::map_file`].
+pub fn map_file_compact(tools: &Tools, path: &str) -> Result<String> {
+    map_file_with(tools, path, true)
+}
+
+fn map_file_with(tools: &Tools, path: &str, compact: bool) -> Result<String> {
+    let repo = tools.scan()?;
+    match repo.resolve(path)? {
+        Target::File(path) => {
+            let parsed = tools.outlines.of(&repo, &path)?;
+            let outline = if compact {
+                render::file_outline_compact(&parsed)
+            } else {
+                render::file_outline(&parsed)
+            };
+            Ok(match tools.outlines.missing(&path) {
+                Some(missing) => format!("{outline}\n{missing}"),
+                None => outline,
+            })
+        }
+        Target::Dir(_) => bail!("`{}` is a directory: map_project shows it", echoed(path)),
+    }
+}
+
 /// Outlines kept only as long as the tools live, for every language.
 fn kept_in_memory() -> Outlines {
     Outlines::new(Box::<MemoryCache>::default(), Outliners::standard())
@@ -185,7 +199,20 @@ fn kept_in_memory() -> Outlines {
 /// The outline of `file` outside every repository, the file read alone
 /// and nothing kept on disk; `None` when it is not a regular file.
 pub fn outline_alone(file: &Path) -> Option<Result<String>> {
+    outline_alone_with(file, false)
+}
+
+/// Compact outline of `file` outside every repository.
+pub fn outline_alone_compact(file: &Path) -> Option<Result<String>> {
+    outline_alone_with(file, true)
+}
+
+fn outline_alone_with(file: &Path, compact: bool) -> Option<Result<String>> {
     let lone = LoneFile::at(file)?;
     let name = lone.name().to_owned();
-    Some(Tools::new(Box::new(lone), kept_in_memory()).map_file(&name))
+    Some(map_file_with(
+        &Tools::new(Box::new(lone), kept_in_memory()),
+        &name,
+        compact,
+    ))
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`--compact` for `file`, `uses`, `review` and `stats`** prints the same
+  facts in fewer words, for an agent that pays for every token: the paths,
+  line ranges, names, warnings and exit codes stay. Without it the output is
+  as before, and so are the MCP tools' answers, `stats --json` and
+  `stats --adoption`. `docs/tools.md` explains the short labels.
+
 ## 0.12.0 - 2026-12-20
 
 ### Added

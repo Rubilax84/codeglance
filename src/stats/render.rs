@@ -3,6 +3,8 @@
 
 use super::{Cost, Counts, Session, Totals};
 
+pub mod compact;
+
 const PERCENT: usize = 100;
 const KB: u64 = 1024;
 const MB: u64 = KB * KB;

@@ -23,6 +23,10 @@ const NOTE: &str = "Uses are names in code, found by name and not by type: a com
 (`new`, `run`) gathers other types' calls too. \"used\" is in its own file or one importing it, \
 \"by name\" with no import of it";
 
+/// Said once under every compact answer: uses are found by name.
+const NOTE_COMPACT: &str =
+    "uses: by name, not type; common names collide; used=same file/import, by-name=unimported";
+
 impl Review {
     /// For each name in `asked` (a string split as `several::Names` does, a list's
     /// elements each whole, `Class.method`
@@ -31,14 +35,17 @@ impl Review {
     /// most `CHAIN_DEPTH_MAX`). One pass over the code, and one more for each
     /// level past the first.
     pub fn uses_of(&self, asked: impl Into<Names>, depth: usize) -> Result<Answered> {
-        let repo = self.source.scan()?;
-        let code = lookup::code_files(&self.outlines, &repo, None)?;
-        several::answer(&asked.into(), |name| {
-            self.uses_one(&repo, name, &code, depth)
-        })
+        uses_of_with(self, asked, depth, false)
     }
 
-    fn uses_one(&self, repo: &Repo, asked: &str, code: &[String], depth: usize) -> Result<Answer> {
+    fn uses_one(
+        &self,
+        repo: &Repo,
+        asked: &str,
+        code: &[String],
+        depth: usize,
+        compact: bool,
+    ) -> Result<Answer> {
         let exact = lookup::exact(&self.outlines, repo, asked, code)?;
         let status = exact.status();
         let (kept, total, unsearched) = match exact {
@@ -52,9 +59,27 @@ impl Review {
         let (shown, hidden) = kept.split_at(kept.len().min(DEFINITIONS_MAX));
         let (rows, _) = rows_of(repo, &self.outlines, &self.regions, shown, Vec::new())?;
         let reaches = chain::reach(repo, &self.outlines, &self.regions, &rows, depth)?;
-        let text = answer(asked, total, (&rows, &reaches), hidden, depth);
+        let text = answer(asked, total, (&rows, &reaches), hidden, depth, compact);
         Ok(Answer::with(unsearched.after(text), status))
     }
+}
+
+/// Compact variant of [`Review::uses_of`].
+pub fn uses_of_compact(review: &Review, asked: impl Into<Names>, depth: usize) -> Result<Answered> {
+    uses_of_with(review, asked, depth, true)
+}
+
+fn uses_of_with(
+    review: &Review,
+    asked: impl Into<Names>,
+    depth: usize,
+    compact: bool,
+) -> Result<Answered> {
+    let repo = review.source.scan()?;
+    let code = lookup::code_files(&review.outlines, &repo, None)?;
+    several::answer(&asked.into(), |name| {
+        review.uses_one(&repo, name, &code, depth, compact)
+    })
 }
 
 /// The answer for `asked`: its definitions with their uses, what was left
@@ -65,31 +90,54 @@ fn answer(
     (rows, reaches): (&[super::Row], &[super::Reach]),
     hidden: &[Definition],
     depth: usize,
+    compact: bool,
 ) -> String {
     let mut lines = Vec::new();
     if total > 1 {
-        lines.push(format!(
-            "{total} definitions named `{}`, each with its own uses; `Class.method` takes one",
-            echoed(asked)
-        ));
+        lines.push(if compact {
+            format!("{total} defs `{}`; Class.method picks one", echoed(asked))
+        } else {
+            format!(
+                "{total} definitions named `{}`, each with its own uses; `Class.method` takes one",
+                echoed(asked)
+            )
+        });
     }
-    let (body, chained) = render::definitions(rows, reaches);
+    let (body, chained) = if compact {
+        render::definitions_compact(rows, reaches)
+    } else {
+        render::definitions(rows, reaches)
+    };
     lines.extend(body);
     if !hidden.is_empty() {
+        let more = if compact {
+            format!("+{} more, not followed:", hidden.len())
+        } else {
+            format!("… {} more of that name, not followed:", hidden.len())
+        };
         lines.push(format!(
-            "… {} more of that name, not followed:\n{}",
-            hidden.len(),
+            "{more}\n{}",
             crate::render::definitions(&hidden[0].name, hidden, hidden.len())
         ));
     }
     if depth > CHAIN_DEPTH_MAX {
-        lines.push(format!(
-            "callers followed {CHAIN_DEPTH_MAX} levels, the most"
-        ));
+        lines.push(if compact {
+            format!("callers capped at {CHAIN_DEPTH_MAX}")
+        } else {
+            format!("callers followed {CHAIN_DEPTH_MAX} levels, the most")
+        });
     }
     if chained {
-        lines.push(format!("{}.", render::CHAIN_NOTE));
+        lines.push(if compact {
+            format!("{}.", render::CHAIN_NOTE_COMPACT)
+        } else {
+            format!("{}.", render::CHAIN_NOTE)
+        });
     }
-    lines.push(format!("{NOTE}."));
+    lines.push(if compact {
+        format!("{NOTE_COMPACT}.")
+    } else {
+        format!("{NOTE}.")
+    });
     lines.join("\n")
 }

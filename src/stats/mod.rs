@@ -168,6 +168,12 @@ pub fn report_of(sessions: &[Session]) -> String {
     render::report(sessions)
 }
 
+/// Compact variant of [`report_of`]: one line per session and scope with
+/// concise labeled counts and units.
+pub fn report_compact_of(sessions: &[Session]) -> String {
+    render::compact::report(sessions)
+}
+
 /// The counts of `sessions`, of any agent, as one JSON object.
 pub fn report_json_of(sessions: &[Session]) -> String {
     json::report(sessions)

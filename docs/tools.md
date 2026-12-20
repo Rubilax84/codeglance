@@ -5,10 +5,10 @@
 ## The tools
 
 Every tool is also a CLI command that prints the same text:
-`codeglance projects`, `codeglance map <target>`, `codeglance file <path>`,
+`codeglance projects`, `codeglance map <target>`, `codeglance file <path> [--compact]`,
 `codeglance find <name>... [--in <target>]`,
 `codeglance read <name>... [--in <target>]`,
-`codeglance uses <name>... [--depth N]`, `codeglance dead [target]` (and `codeglance similar` and
+`codeglance uses <name>... [--depth N] [--compact]`, `codeglance dead [target]` (and `codeglance similar` and
 `codeglance review`, see [Similar code](search.md#similar-code) and
 [Review map](search.md#review-map); `codeglance stats`, see
 [Usage stats](reference.md#usage-stats); `codeglance board`, `note`, `claim` and
@@ -286,3 +286,38 @@ hashes the 7 MB library and loads it once (about 3 ms on an M-series Mac,
 ~0.2 s the first time macOS sees a newly installed file). A new language is
 an entry in `grammars.json`, `scripts/build-grammars.sh <language>` on each
 platform, and an outliner behind `outline::Loaded`.
+
+## Compact CLI output
+
+Use `--compact` on an individual command to shorten text while keeping the same paths, symbol names and exit codes. MCP replies keep their existing format. For `stats`, requesting `--json` or `--adoption` takes precedence over `--compact`.
+
+```sh
+codeglance file src/render.rs --compact
+codeglance uses Review --depth 2 --compact
+codeglance review --diff HEAD~1 --strict --compact
+codeglance stats --sessions 3 --compact
+```
+
+### Reading an outline
+
+In `12-18 export class Label @13 2f 1m`, the class spans lines 12 through 18 and its name appears on line 13. A single number denotes a one-line definition. The `export` marker records visibility. Member counts use `f` for fields, `m` for methods and `i` for injections.
+
+### Reading uses and reviews
+
+- `used 8 in 5f` means eight uses across five files. `+3f` means three more files were omitted. Within a file, `+3` means three more entries.
+- `used` covers the defining file and files that import the symbol. `used-by-name` flags a possible name collision. `used-as` shows an import alias. The same distinctions apply to tests.
+- `2^` marks a caller or test two levels up. These chains follow names and can include unrelated symbols. A cut count records branches skipped because a name was common or there were too many callers.
+- In a type summary, `4f 2d 3m 1t 50L/2f` means four fields, two dependencies, three methods and one trait across 50 lines in two files. Check stderr for strict limit violations.
+
+### Reading session counts
+
+| Label | Meaning |
+| --- | --- |
+| `cg`, `grep`, `b`, `lsp` | Codeglance, grep, grep inside Bash (included in grep), language server |
+| `rw`, `rr` | Whole-file reads and range reads |
+| `cost` | Weighted input-token equivalents, with `k` for thousands and `M` for millions |
+| `in`, `w5`, `w1`, `rd`, `out` | Input, five-minute and one-hour cache writes, cache reads and output tokens in the cost breakdown |
+| `reb`, `exp`, `cmp`, `chg` | Cache rebuilds and causes (expiration, compaction, change) |
+| `c`, `t`, `tr`, `lkp` | Calls, turns, transcripts and lookups |
+| `pre-edit` | Episode count, median and p90 turns before editing, median removable turns, median seconds and bytes read |
+| `arm` | Subagent group with lookup share, bytes read (`rd`) and turns, including per-subagent values |

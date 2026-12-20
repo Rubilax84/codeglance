@@ -6,6 +6,8 @@ use super::limits::breaches;
 use super::{Place, Reach, Renamed, Row, Shape, Uses};
 use std::collections::BTreeMap;
 
+mod compact;
+
 /// At most this many definitions are listed: a change past it is better
 /// reviewed in parts.
 pub const ROWS_MAX: usize = 100;
@@ -32,22 +34,66 @@ const BY_NAME: &str = "by name";
 const NONE_BY_ITS_NAME: &str = "none by its own name";
 const RENAMED: &str = "imported as";
 
+pub(super) const CHAIN_NOTE_COMPACT: &str =
+    "callers/tests-via: by name, approximate; common names skipped";
+const NOTE_COMPACT: &str = "uses: code identifiers only; used=same file/import, \
+by-name=unimported (may collide/DI); similar: codeglance similar --diff";
+
 pub fn review(rows: &[Row], reaches: &[Reach], shapes: &[Shape], reference: &str) -> String {
+    review_styled(rows, reaches, shapes, reference, false)
+}
+
+/// Compact review map preserving ordered literal path headers, line ranges,
+/// kinds, exact names, concise labels, certainty warnings, totals and omissions.
+pub fn review_compact(
+    rows: &[Row],
+    reaches: &[Reach],
+    shapes: &[Shape],
+    reference: &str,
+) -> String {
+    review_styled(rows, reaches, shapes, reference, true)
+}
+
+fn review_styled(
+    rows: &[Row],
+    reaches: &[Reach],
+    shapes: &[Shape],
+    reference: &str,
+    compact: bool,
+) -> String {
     if rows.is_empty() {
-        return format!("no definition in code (tests left out) changed since {reference}");
+        return if compact {
+            format!("no changed definitions (tests excluded) since {reference}")
+        } else {
+            format!("no definition in code (tests left out) changed since {reference}")
+        };
     }
-    let (mut lines, chained) = definitions(rows, reaches);
+    let (mut lines, chained) = definitions_styled(rows, reaches, compact);
     if rows.len() > ROWS_MAX {
-        lines.push(format!(
-            "… {} more definitions: review the change in parts",
-            rows.len() - ROWS_MAX
-        ));
+        let left = rows.len() - ROWS_MAX;
+        lines.push(if compact {
+            format!("+{left} more definitions (review in parts)")
+        } else {
+            format!("… {left} more definitions: review the change in parts")
+        });
     }
-    lines.extend(grown(shapes));
+    lines.extend(if compact {
+        compact::grown(shapes)
+    } else {
+        grown(shapes)
+    });
     if chained {
-        lines.push(format!("{CHAIN_NOTE}."));
+        lines.push(if compact {
+            format!("{CHAIN_NOTE_COMPACT}.")
+        } else {
+            format!("{CHAIN_NOTE}.")
+        });
     }
-    lines.push(format!("{NOTE} {reference}"));
+    lines.push(if compact {
+        format!("{NOTE_COMPACT} {reference}")
+    } else {
+        format!("{NOTE} {reference}")
+    });
     lines.join("\n")
 }
 
@@ -55,9 +101,18 @@ pub fn review(rows: &[Row], reaches: &[Reach], shapes: &[Shape], reference: &str
 /// the rows in a row: the definition, where it is used and tested, and
 /// what its callers reach; and whether any of them followed callers.
 pub(super) fn definitions(rows: &[Row], reaches: &[Reach]) -> (Vec<String>, bool) {
+    definitions_styled(rows, reaches, false)
+}
+
+pub(super) fn definitions_compact(rows: &[Row], reaches: &[Reach]) -> (Vec<String>, bool) {
+    definitions_styled(rows, reaches, true)
+}
+
+fn definitions_styled(rows: &[Row], reaches: &[Reach], compact: bool) -> (Vec<String>, bool) {
     let mut lines = Vec::new();
     let mut file = None;
     let mut chained = false;
+    let indent = if compact { " " } else { INDENT };
     for (at, row) in rows.iter().take(ROWS_MAX).enumerate() {
         let d = &row.definition;
         if file != Some(d.path.as_str()) {
@@ -68,16 +123,27 @@ pub(super) fn definitions(rows: &[Row], reaches: &[Reach]) -> (Vec<String>, bool
             Some(parent) => format!("{parent}.{}", d.name),
             None => d.name.clone(),
         };
-        lines.push(format!(
-            "{INDENT}{}-{}  {}  {name}",
-            d.line,
-            d.end_line,
-            d.kind.label()
-        ));
-        lines.extend(uses("used ", &row.used, "nowhere else"));
-        lines.extend(uses("tests", &row.tests, "none names it"));
+        if compact {
+            let range = crate::render::line_range(d.line, d.end_line);
+            lines.push(format!("{indent}{range} {} {name}", d.kind.label()));
+            lines.extend(compact::uses("used", &row.used));
+            lines.extend(compact::uses("tests", &row.tests));
+        } else {
+            lines.push(format!(
+                "{indent}{}-{}  {}  {name}",
+                d.line,
+                d.end_line,
+                d.kind.label()
+            ));
+            lines.extend(uses("used ", &row.used, "nowhere else"));
+            lines.extend(uses("tests", &row.tests, "none names it"));
+        }
         if let Some(reach) = reaches.get(at).filter(|reach| reach.beyond_direct()) {
-            lines.extend(reached(reach));
+            lines.extend(if compact {
+                compact::reached(reach)
+            } else {
+                reached(reach)
+            });
             chained = true;
         }
     }

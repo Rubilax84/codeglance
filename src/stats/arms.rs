@@ -102,6 +102,31 @@ impl Arms {
         lines
     }
 
+    /// One compact line per arm scope with labeled counts and units.
+    pub fn lines_compact(&self, size: impl Fn(u64) -> String) -> Vec<String> {
+        self.0
+            .iter()
+            .map(|(arm, totals)| {
+                let n = totals.subagents.max(1);
+                let share = totals
+                    .codeglance_percent()
+                    .map_or("no-lkp".to_owned(), |p| {
+                        format!("cg={p}%/{}lkp", totals.counts.lookups())
+                    });
+                format!(
+                    "arm {}: sub={} {share} rd={}/{}/sub rw={} turns={}/{}/sub",
+                    arm.name(),
+                    totals.subagents,
+                    size(totals.read_bytes()),
+                    size(totals.read_bytes() / n as u64),
+                    totals.counts.read_whole,
+                    totals.turns(),
+                    totals.turns() / n,
+                )
+            })
+            .collect()
+    }
+
     /// Each arm by name, with the same numbers as `lines`.
     pub fn json(&self) -> Value {
         let arms: serde_json::Map<String, Value> = self

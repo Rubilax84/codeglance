@@ -55,7 +55,12 @@ pub enum Command {
         budget: Option<u64>,
     },
     /// The outline of one file with line ranges.
-    File { path: String },
+    File {
+        path: String,
+        /// Shorter outline lines preserving line ranges, visibility, kind and exact name.
+        #[arg(long)]
+        compact: bool,
+    },
     /// Definitions no other file names and their own file only declares:
     /// by name, approximate (of the whole repository without a target).
     Dead { target: Option<String> },
@@ -93,6 +98,9 @@ pub enum Command {
                 .range(1..=review::CHAIN_DEPTH_MAX as u64)
         )]
         depth: usize,
+        /// Shorter output keeping paths, lines, kinds, exact names, warnings, totals and omissions.
+        #[arg(long)]
+        compact: bool,
     },
     /// Embed every file of the repository (or of a target) not embedded yet.
     Index { target: Option<String> },
@@ -151,6 +159,9 @@ pub enum Command {
                 .range(1..=review::CHAIN_DEPTH_MAX as u64)
         )]
         depth: usize,
+        /// Shorter output keeping paths, lines, kinds, exact names, warnings, totals and omissions.
+        #[arg(long)]
+        compact: bool,
     },
     /// How the latest sessions of the project in the current directory (and
     /// their subagents) looked things up: codeglance, grep, a language
@@ -195,6 +206,10 @@ pub enum Command {
         /// All the sessions together as one JSON object.
         #[arg(long)]
         json: bool,
+        /// Shorter text output: one line per session and scope with labeled counts and units.
+        /// Ignored with --json or --adoption.
+        #[arg(long)]
+        compact: bool,
     },
     /// The board the agents in this repository share: who is here, which
     /// files are claimed, what was noted in the latest day.
