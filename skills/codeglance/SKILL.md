@@ -58,6 +58,7 @@ Run both before reading the diff itself, so the reading is walked by symbol:
 codeglance similar --diff origin/main   # the ref the change is measured from
 codeglance review --diff origin/main
 codeglance review --pr 123              # an open PR/MR already checked out here (asks gh or glab)
+codeglance review --diff origin/main --compact   # the same facts in fewer characters; `file`, `uses` and `stats` take it too
 codeglance similar src/cart.rs          # every function of a file or folder, no ref needed
 ```
 
