@@ -4,10 +4,22 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from context_probe import QueryError, cold_runs, measure, session_case
+from context_probe import QueryError, cold_runs, history_cases, hook_runs, main, measure, session_case
 
 
 class Probe(unittest.TestCase):
+    def test_main_dispatches_cold_and_hook_with_both_sources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / ".git").mkdir()
+            for mode, runner in [(["--cold", "2"], "cold_runs"), (["--hook"], "hook_runs")]:
+                for source in [["--commits", "5"], ["--questions", "input.jsonl"]]:
+                    argv = ["probe", "--repo", temp, *mode, *source]
+                    with patch("sys.argv", argv), patch("context_probe.shutil.which", return_value="/bin/tool"), \
+                            patch("context_probe." + runner, return_value={"cases": 1}) as call, \
+                            patch("builtins.print"):
+                        main()
+                        call.assert_called_once()
+
     def test_cold_runs_limit_attempts_and_keep_failures_out_of_percentiles(self):
         base = dict(search_code=True, cases=1, answers=1, file_hits_at_3=1,
                     partial_index=0, failures=0, within_300ms=1, startup_ms=40)
@@ -39,6 +51,22 @@ class Probe(unittest.TestCase):
         self.assertEqual(report["failures"], 1)
         self.assertEqual(report["cold_p50_ms"], 101)
 
+    def test_history_excludes_documentation_only_commits(self):
+        raw = b"\x1edocs\n\nREADME.md\n\x1efix: parser error\n\nsrc/a.rs\nCHANGELOG.md\n"
+        with patch("context_probe.subprocess.check_output", return_value=raw):
+            self.assertEqual(list(history_cases(".", 2)), [("fix: parser error", {"src/a.rs"})])
+
+    def test_hook_runs_do_not_pass_prompts_on_argv_or_log_them(self):
+        import subprocess
+        answer = json.dumps({"hookSpecificOutput": {"additionalContext": "Locations\na.rs:1-4  parse"}})
+        responses = [subprocess.CompletedProcess([], 0, stdout=text.encode()) for text in (answer, "")]
+        with patch("context_probe.subprocess.run", side_effect=responses) as run:
+            report = hook_runs("tool", Path("/repo"), [("secret", {"a.rs"}), ("hello", set())], None)
+        self.assertEqual(run.call_args_list[0].args[0], ["tool", "hook"])
+        self.assertEqual(json.loads(run.call_args_list[0].kwargs["input"])["prompt"], "secret")
+        self.assertNotIn("secret", json.dumps(report))
+        self.assertEqual((report["answers"], report["silent"], report["file_hits_at_3"]), (1, 1, 1))
+
     def test_first_turn_stays_in_root(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -46,14 +74,15 @@ class Probe(unittest.TestCase):
                 return dict(type="tool_use", name="Read", input={"file_path": path})
             events = [
                 ("user", "question"),
-                ("assistant", [read("a.rs"), read("../other"), read("/outside")]),
+                ("assistant", [read("a.rs"), read("../other"), read("/outside"),
+                               dict(type="tool_use", name="Bash", input={"command":"cd src && cat main.rs"})]),
                 ("user", "next"),
                 ("assistant", [read("b.rs")]),
             ]
             file = root / "session.jsonl"
             file.write_text("".join(json.dumps(dict(cwd=temp, type=kind, message={"content": c}))
                                     + "\n" for kind, c in events))
-            self.assertEqual(session_case(file, root), ("question", {"a.rs"}))
+            self.assertEqual(session_case(file, root), ("question", {"a.rs", "src/main.rs"}))
             self.assertIsNone(session_case(file, root / "elsewhere"))
 
     def test_first_query_includes_startup_but_excludes_transcript_parsing(self):

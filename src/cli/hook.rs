@@ -55,7 +55,10 @@ pub fn run() {
     let Ok(event) = serde_json::from_str(&input) else {
         return;
     };
-    if let Some(answer) = hook::answer(&event) {
+    let started = std::time::Instant::now();
+    if let Some(answer) = hook::answer_with_context(&event, || {
+        hook::prompt_context::notice(&event, started, &std::env::current_exe().ok()?)
+    }) {
         println!("{answer}");
     }
 }

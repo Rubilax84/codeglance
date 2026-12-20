@@ -40,6 +40,8 @@ pub enum Command {
         #[arg(long, value_enum)]
         agent: Agent,
     },
+    /// Preview optional prompt context for a task on stdin. Requires an indexed repository.
+    Context,
     /// Serve the tools over MCP on stdio.
     Serve,
     /// List the projects (project.json files).

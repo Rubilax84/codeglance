@@ -34,6 +34,7 @@ mod hatch;
 mod orientation;
 mod outside_reach;
 mod own_claims;
+pub mod prompt_context;
 mod read_guard;
 mod roster;
 mod same_file;
@@ -84,6 +85,15 @@ pub(crate) use crate::home::home;
 
 /// The hook's answer to `event`, or `None` to let it go as it would.
 pub fn answer(event: &Value) -> Option<Value> {
+    answer_with_context(event, || None)
+}
+
+/// The command supplies optional, time-limited code locations. Keep other
+/// notices independent of search availability and skip it during compaction.
+pub fn answer_with_context(
+    event: &Value,
+    context: impl FnOnce() -> Option<String>,
+) -> Option<Value> {
     if agy::is_event(event) {
         return agy::answer(event);
     }
@@ -152,10 +162,25 @@ pub fn answer(event: &Value) -> Option<Value> {
                 read_guard::record_outlines(&sessions, event);
             }
             let same_file = SameFile::new(sessions).notice(event, SystemTime::now());
-            joined(name, [board, context_size, same_file])
+            prompt_notices(name, board, context_size, same_file, context)
         }
         _ => None,
     }
+}
+
+fn prompt_notices(
+    name: &str,
+    board: Option<String>,
+    size: Option<String>,
+    same: Option<String>,
+    context: impl FnOnce() -> Option<String>,
+) -> Option<Value> {
+    let locations = if name == USER_PROMPT_SUBMIT && size.is_none() {
+        context()
+    } else {
+        None
+    };
+    joined(name, [board, size, same, locations])
 }
 
 /// Why the `PreToolUse` event should not run, from any guard.
@@ -280,6 +305,37 @@ pub(crate) mod tests {
 
     fn note(text: &str) -> Option<Verdict> {
         Some(Verdict::Note(text.to_owned()))
+    }
+
+    #[test]
+    fn prompt_context_is_additive_and_skipped_on_other_events_and_compaction() {
+        let never = || panic!("unexpected search");
+        let board = || Some("board".to_owned());
+        assert_eq!(
+            prompt_notices(POST_TOOL_USE, board(), None, None, never),
+            context_output(POST_TOOL_USE, "board").into()
+        );
+        assert_eq!(
+            prompt_notices(
+                USER_PROMPT_SUBMIT,
+                None,
+                Some("compact".into()),
+                None,
+                never
+            ),
+            Some(context_output(USER_PROMPT_SUBMIT, "compact"))
+        );
+        assert_eq!(
+            prompt_notices(USER_PROMPT_SUBMIT, board(), None, None, || None),
+            joined(USER_PROMPT_SUBMIT, [board(), None, None])
+        );
+        assert_eq!(
+            prompt_notices(USER_PROMPT_SUBMIT, board(), None, None, || Some(
+                "code".into()
+            )),
+            Some(context_output(USER_PROMPT_SUBMIT, "board\n\ncode"))
+        );
+        assert!(answer_with_context(&json!({"hook_event_name":"Unknown"}), never).is_none());
     }
 
     #[test]

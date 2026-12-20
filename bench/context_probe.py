@@ -8,9 +8,30 @@ import re
 import select
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from contextlib import nullcontext
 from itertools import islice
+from cgbench.classify import spans
+
+
+SOURCE = {".rs", ".py", ".js", ".ts", ".jsx", ".tsx", ".go", ".cs"}
+
+
+def history_cases(root, count):
+    """Proxy only. Compare past subjects with changed source paths on today's tree."""
+    data = subprocess.check_output(
+        ["git", "log", "--no-merges", "--no-ext-diff", "--no-textconv", "--no-renames",
+         "--format=%x1e%s", "--name-only", "-n", str(count), "HEAD", "--"],
+        cwd=root, timeout=30,
+    ).decode(errors="replace")
+    for entry in data.split("\x1e"):
+        lines = entry.splitlines()
+        if not lines:
+            continue
+        expected = {p for p in lines[1:] if Path(p).suffix in SOURCE}
+        if expected and lines[0].strip():
+            yield lines[0], expected
 
 
 def cases(path, corpus):
@@ -30,7 +51,7 @@ def normalized(name):
 
 
 def session_case(path, root):
-    """Use only first-turn explicit file tools. Paths in the transcript are never opened."""
+    """Use first-turn file tools and recognized shell reads. Paths in the transcript are never opened."""
     root = normalized(root)
     question = None
     files = set()
@@ -47,17 +68,20 @@ def session_case(path, root):
             if not question or event.get("type") != "assistant" or not isinstance(content, list):
                 continue
             for tool in content:
-                if tool.get("type") != "tool_use" or tool.get("name") not in {
-                    "Read", "Edit", "Write", "MultiEdit", "mcp__codeglance__map_file"
-                }:
+                if not isinstance(tool, dict) or tool.get("type") != "tool_use":
                     continue
-                args = tool.get("input", {})
-                name = args.get("file_path") or args.get("path")
-                if isinstance(name, str) and ".." not in Path(name).parts:
-                    path_in_repo = normalized(root / name)
-                    if path_in_repo.suffix not in {".rs", ".py", ".js", ".ts", ".jsx", ".tsx", ".go", ".cs"}:
+                args = tool.get("input") or {}
+                if tool.get("name") == "Bash":
+                    names = [s.path for s in spans("Bash", args)]
+                elif tool.get("name") in {"Read", "Edit", "Write", "MultiEdit", "mcp__codeglance__map_file"}:
+                    names = [args.get("file_path") or args.get("path")]
+                else:
+                    continue
+                for name in names:
+                    if not isinstance(name, str) or ".." in Path(name).parts:
                         continue
-                    if path_in_repo.is_relative_to(root):
+                    path_in_repo = normalized(root / name)
+                    if path_in_repo.suffix in SOURCE and path_in_repo.is_relative_to(root):
                         files.add(str(path_in_repo.relative_to(root)))
     if files and question and len(question) <= 2048 and not question.startswith("<"):
         return question, files
@@ -205,6 +229,42 @@ def cold_runs(binary, root, questions, limit, details):
     return totals
 
 
+def hook_runs(binary, root, questions, details):
+    """Replay actual events. Fresh session IDs avoid suppressing independent tasks."""
+    report = dict(cases=0, answers=0, file_hits_at_3=0, failures=0,
+                  answers_within_300ms=0, silent=0)
+    latencies = []
+    for n, (task, expected) in enumerate(questions, 1):
+        report["cases"] += 1
+        event = dict(hook_event_name="UserPromptSubmit", cwd=str(root),
+                     prompt=task, session_id=str(uuid.uuid4()))
+        started = time.monotonic()
+        try:
+            result = subprocess.run(
+                [binary, "hook"], cwd=root, env=dict(os.environ, CODEGLANCE_AUTO_CONTEXT="1", CODEGLANCE_CONTEXT_REPLAY="1"),
+                input=json.dumps(event).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=2, check=True,
+            )
+            ms = (time.monotonic() - started) * 1000
+            text = json.loads(result.stdout or b"{}").get("hookSpecificOutput", {}).get("additionalContext", "")
+        except (subprocess.SubprocessError, json.JSONDecodeError):
+            report["failures"] += 1
+            continue
+        latencies.append(ms)
+        paths = re.findall(r"^(.+?):\d+-\d+  ", text, re.M)
+        hit = bool(expected.intersection(paths))
+        report["answers"] += bool(paths)
+        report["silent"] += not paths
+        report["answers_within_300ms"] += bool(paths) and ms <= 300
+        report["file_hits_at_3"] += hit
+        if details is not None:
+            print(json.dumps(dict(case=n, top3=paths, hit=hit, ms=round(ms))), file=details)
+    for pct in (50, 95):
+        if latencies:
+            report[f"hook_p{pct}_ms"] = round(sorted(latencies)[math.ceil(len(latencies)*pct/100)-1])
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", default="codeglance")
@@ -212,17 +272,29 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--questions", type=Path)
     source.add_argument("--sessions", type=Path, help="Claude project transcript directory")
+    source.add_argument("--commits", type=int, help="use subjects and source paths from N non-merge commits")
     parser.add_argument("--corpus", default="codeglance")
     parser.add_argument("--details", type=Path, help="new private JSONL file of ranked paths, no prompts")
-    parser.add_argument("--cold", type=int, metavar="N",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--hook", action="store_true", help="replay opt-in UserPromptSubmit, including startup")
+    mode.add_argument("--cold", type=int, metavar="N",
                         help="start a fresh server for each of the first N questions")
     args = parser.parse_args()
-    if args.cold is not None and (args.cold <= 0 or not (args.sessions or args.questions)):
+    has_source = args.sessions or args.questions or args.commits
+    if args.cold is not None and (args.cold <= 0 or not has_source):
         parser.error("--cold requires a positive count and a question source")
+    if args.commits is not None and args.commits <= 0:
+        parser.error("--commits requires a positive count")
+    if args.hook and not has_source:
+        parser.error("--hook requires a question source")
     root = args.repo.resolve()
     questions = ()
     if args.questions:
         questions = cases(args.questions, args.corpus)
+    if args.commits:
+        if not (root / ".git").exists():
+            parser.error("history replay requires a repository root")
+        questions = history_cases(root, args.commits)
     if args.sessions:
         if not (root / ".git").exists():
             parser.error("session replay requires a repository root")
@@ -237,10 +309,14 @@ def main():
         fd = os.open(args.details, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         output = os.fdopen(fd, "w")
     with output as details:
-        result = (cold_runs(binary, root, questions, args.cold, details) if args.cold
-                  else run_server(binary, root, questions, details))
+        if args.hook:
+            result = hook_runs(binary, root, questions, details)
+        elif args.cold:
+            result = cold_runs(binary, root, questions, args.cold, details)
+        else:
+            result = run_server(binary, root, questions, details)
         print(json.dumps(result))
-        if "aborted" in result or ((args.questions or args.sessions) and not result["cases"]):
+        if "aborted" in result or (has_source and not result["cases"]):
             raise SystemExit(1)
 
 

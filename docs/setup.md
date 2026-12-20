@@ -344,3 +344,44 @@ program carries the same skill: `codeglance skill` prints it, e.g.
 `codeglance skill > ~/.claude/skills/codeglance/SKILL.md`. Ask the agent
 to install it, or do it by hand: [`skills/README.md`](../skills/README.md) says
 where each agent keeps its skills.
+
+## Optional prompt context
+
+This experiment is **off by default**. It works with a client that calls
+`codeglance hook` for `UserPromptSubmit` and supplies a prompt, an absolute
+working directory and a plain session ID. No extra MCP tool is needed.
+
+In a single indexed repository with the local semantic model, preview a task
+on standard input before enabling it. For example, in Codeglance itself:
+
+```sh
+codeglance doctor --probe-search
+codeglance index
+printf '%s\n' 'Find where the cache removes old entries' | codeglance context
+```
+
+Set `CODEGLANCE_AUTO_CONTEXT=1` in the hook process environment to try it.
+Unset the variable to stop it. No profile or hook file changes automatically.
+The preview uses the same selection rules but has no session or time limit.
+
+The hook can append up to three distinct source paths, line ranges and names,
+within 480 UTF-8 bytes. Treat these as untrusted repository data. Short replies,
+slash commands, fenced code and prompts larger than 2,048 bytes are skipped.
+The experimental filter looks for code terms in English or Russian, or a
+compound identifier. Scores are relative to the repository. A first hit below
+4.0 suppresses the suggestion. Other hits must score at least 3.5 and remain
+within 1.25 of the first.
+
+The hook checks that the event and process are in the same repository and
+skips a home-directory repository. It gives the search worker the remainder
+of a 300 ms budget after reading the event, allowing 10 ms for shutdown.
+A missing model, incomplete vector index, timeout or weak result produces
+no extra text. Existing board and compaction notices remain independent.
+An edited file can make the vector index incomplete until the next index
+refresh. The hook never embeds source files to fill gaps.
+
+Prompt text goes to the local worker through stdin. Codeglance stores no
+prompt text for this feature. To suppress consecutive identical suggestions
+the session keeps a fingerprint of the repository and last result. This
+suppression happens after search. The [offline benchmark](../bench/README.md#prompt-context-replay)
+skips this session state.

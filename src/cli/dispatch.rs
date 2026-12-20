@@ -91,6 +91,7 @@ pub fn run(cli: Cli) -> Result<()> {
             ));
         }
         Command::Hook { .. }
+        | Command::Context
         | Command::Model
         | Command::Doctor { .. }
         | Command::AgyAllow { .. }

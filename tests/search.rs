@@ -442,3 +442,21 @@ fn the_standard_search_leaves_documents_out() {
     assert!(!answer.contains(".md"), "{answer}");
     assert_eq!(embedder.texts(), 4, "the four chunks of code only");
 }
+
+#[test]
+fn prompt_search_never_builds_missing_vectors_or_returns_partial_matches() {
+    let repo = shop();
+    let embedder = FakeEmbedder::new("fake");
+    let search = repo.search(embedder.clone(), memory(), PLENTY);
+    let task = "parse a hex color";
+    let cold = search.ranked_existing(task).unwrap();
+    assert!(cold.hits.is_empty() && cold.unindexed > 0);
+    assert_eq!(embedder.calls(), 0);
+    let expected = search
+        .ranked(task, None, codeglance::search::WEIGHTS)
+        .unwrap();
+    assert_eq!(search.ranked_existing(task).unwrap(), expected);
+    repo.write("libs/colors/src/parse.ts", "function changed() {}");
+    let partial = search.ranked_existing(task).unwrap();
+    assert!(partial.hits.is_empty() && partial.unindexed == 1);
+}

@@ -108,15 +108,33 @@ impl Search {
     /// the question is embedded, so loading the model on the first search
     /// does not use it up.
     pub fn ranked(&self, query: &str, target: Option<&str>, weights: Weights) -> Result<Ranked> {
+        self.rank(query, target, weights, true)
+    }
+
+    /// No document embedding during a prompt hook. A missing vector makes
+    /// the whole result unsuitable for a suggestion, even on a dirty tree.
+    pub fn ranked_existing(&self, query: &str) -> Result<Ranked> {
+        self.rank(query, None, WEIGHTS, false)
+    }
+
+    fn rank(
+        &self,
+        query: &str,
+        target: Option<&str>,
+        weights: Weights,
+        build: bool,
+    ) -> Result<Ranked> {
         let query = query.trim();
         if query.is_empty() {
             bail!("say what the code you are looking for does");
         }
         let repo = self.source.scan()?;
         let paths = self.paths(&repo, target)?;
-        let wanted = self.index.embed_query(query)?;
-        let question = query_terms(query);
-        let started = Instant::now();
+        let embedded = if build {
+            Some((self.index.embed_query(query)?, Instant::now()))
+        } else {
+            None
+        };
         let mut files = Vec::new();
         let mut missing = Vec::new();
         for path in paths {
@@ -125,6 +143,17 @@ impl Search {
                 None => missing.push(path),
             }
         }
+        if !build && (!missing.is_empty() || files.is_empty()) {
+            return Ok(Ranked {
+                hits: Vec::new(),
+                unindexed: missing.len(),
+            });
+        }
+        let (wanted, started) = match embedded {
+            Some(pair) => pair,
+            None => (self.index.embed_query(query)?, Instant::now()),
+        };
+        let question = query_terms(query);
         let mut unindexed = 0;
         for path in promise::promising_first(&repo, missing, query) {
             if started.elapsed() < self.budget {

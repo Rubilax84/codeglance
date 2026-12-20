@@ -217,3 +217,46 @@ the number of cases before comparing runs. Two consecutive timeouts stop
 replay. Omit `--cold 20` to reuse one server and measure warm latency.
 `--details FILE` creates a private file with result paths and case numbers.
 The report omits prompt text.
+
+## Prompt context replay
+
+With an indexed checkout, run the actual opt-in hook in a fresh process
+per task. The benchmark sets `CODEGLANCE_AUTO_CONTEXT=1` and
+`CODEGLANCE_CONTEXT_REPLAY=1` in that child only, bypassing the session
+fingerprint. No agent, remote model or network service is required.
+
+```sh
+python3 bench/context_probe.py --binary target/release/codeglance --hook --questions eval/questions.jsonl --corpus codeglance
+python3 bench/context_probe.py --binary target/release/codeglance --hook --commits 100
+```
+
+The first command uses reference files from the evaluation set. The second
+uses subjects from the latest 100 non-merge commits with the source paths
+they touched, skipping changes with no recognized source path. It searches
+the current checkout. This is a proxy for historical work, and the subject
+may already name the implementation. For local first-turn replays use
+`--sessions DIR` with an authorized Claude project directory. Only explicit
+source file tools and recognized shell reads are counted as reference paths.
+Shell commands in the transcript are parsed as data and never executed.
+
+Compare hits with answers for precision against reference files and answers
+with cases for coverage. A file match does not establish relevance. Hook
+latencies include silent calls. Silence can come from the input filter, the
+index, the model, a timeout or low scores. The benchmark counts process and
+protocol failures separately from silence. Empty selections exit nonzero.
+
+### Local release build baseline
+
+The initial hook replay used the working tree based on Codeglance
+`d3f7577` and the envai checkout at `0bdd470`. Both had local indexes.
+
+| Input | Cases | Answers | Top-three file hits | Silent |
+| --- | ---: | ---: | ---: | ---: |
+| Codeglance evaluation questions | 20 | 13 | 11 | 7 |
+| Codeglance commit subjects | 69 | 28 | 27 | 41 |
+| envai commit subjects | 53 | 10 | 8 | 43 |
+
+All answers arrived within 300 ms. The commit rows each start from 100
+non-merge commits. Only one recorded first turn qualified across both
+projects, and the hook stayed silent. This sample is too small to measure
+agent adoption or justify enabling the feature by default.

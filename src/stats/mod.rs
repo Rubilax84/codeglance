@@ -224,8 +224,8 @@ fn group(tool: &str) -> &'static str {
         "review" | "review_diff" | "similar" | "dead" | "dead_code" => "analysis",
         "board" | "claim" | "release" | "note" => "coordination",
         "?" => "unknown",
-        "serve" | "instructions" | "doctor" | "hook" | "agy-allow" | "model" | "grammar"
-        | "index" | "eval" | "stats" | "skill" | "recall" => "maintenance",
+        "serve" | "context" | "instructions" | "doctor" | "hook" | "agy-allow" | "model"
+        | "grammar" | "index" | "eval" | "stats" | "skill" | "recall" => "maintenance",
         _ => "other",
     }
 }

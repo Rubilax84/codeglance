@@ -4,6 +4,7 @@
 
 pub mod agy_allow;
 pub use codeglance::args;
+pub mod context;
 pub mod dispatch;
 pub mod doctor;
 pub mod eval;

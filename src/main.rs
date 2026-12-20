@@ -14,6 +14,7 @@ fn main() {
             Ok(())
         }
         Command::Hook { git: Some(hook) } => cli::hook::git(hook),
+        Command::Context => cli::context::preview(&cli),
         Command::Model => cli::model::install(),
         Command::Doctor { json, probe_search } => cli::doctor::run(&cli, *json, *probe_search),
         Command::Instructions { agent } => {
