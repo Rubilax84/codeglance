@@ -170,6 +170,7 @@ After it returns, look at how it looked things up:
 ```bash
 codeglance stats --sessions 5     # this project's latest sessions and their subagents
 codeglance stats --config-dir ~/.claude --days 3   # every project of one configuration
+codeglance stats --adoption       # what the lookups were for, as JSON
 ```
 
 `stats` counts the sessions of the project in the current directory and their
@@ -197,6 +198,7 @@ brief, or the two or three commands the task needs.
 
 ```bash
 codeglance doctor     # the repository served, the cache, the search model, the server and hooks per agent
+codeglance doctor --probe-search   # the same, and one query on the search model
 ```
 
 It only reads, uses no network and exits 1 when a check fails; its lines say
@@ -211,4 +213,5 @@ only when the user asks for exactly that: `codeglance model` (a 252 MB
 download), `codeglance grammar add|remove` (`grammar list` only reads),
 `codeglance hook install-git` (a pre-commit hook in the repository), and
 anything that registers or removes the MCP server or the hooks in an agent's
-configuration.
+configuration. So is `CODEGLANCE_AUTO_CONTEXT=1`, an experiment that adds
+likely code locations to a prompt.

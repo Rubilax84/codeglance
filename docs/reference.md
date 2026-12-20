@@ -53,6 +53,16 @@ figures a subagent. `--json` has them under `orientation_arms`, by arm:
 `subagents`, `lookups`, `codeglance_calls`, `read_bytes`,
 `whole_file_reads` and `turns`.
 
+`--adoption` prints, as JSON, what the lookups were for: `codeglance` has
+the calls by group (`definitions`, `implementations`, `uses`, `outlines`,
+`semantic`, `analysis`, `coordination`, `maintenance`), `definition_greps` the
+greps that plainly ask where a name is defined (`fn total`, `class Cart`),
+`ambiguous_greps` those for a bare name, which may want every use of it, and
+`excluded_greps` those for text. `definition_share` is codeglance's part of
+the lookups for a definition, and `null` when more than 30 in a hundred of the
+greps counted are ambiguous. With `--json` the same object is added to the
+full report under `adoption`.
+
 `--sessions N` sets how many (10 by default). Only counts are printed: no
 command, path or text from a transcript. A gigabyte of transcripts
 takes about a second.
@@ -201,6 +211,7 @@ is printed as the file's name or `other`.
 
 ```sh
 codeglance doctor          # one line a check; --json for scripts
+codeglance doctor --probe-search   # also runs one query on the local model
 ```
 
 One run says what is wrong and what to do: which repository the server

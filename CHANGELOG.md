@@ -1,9 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 - 2026-12-20
+
+### Added
+
+- **`codeglance stats --adoption`** reports, as JSON, what the lookups were
+  for: definitions, implementations, uses, outlines, searches and the board,
+  and how many greps plainly asked for a definition. With `--json` it is added
+  to the full report.
+- **`codeglance doctor --probe-search`** says whether `serve` offers
+  `search_code` here and runs one query on the local model.
+- **`codeglance instructions --agent claude|codex|agy`** prints a one-line
+  guide to looking code up, for an agent's instructions. It edits nothing.
+- **Optional prompt context, off by default.** With
+  `CODEGLANCE_AUTO_CONTEXT=1` the `UserPromptSubmit` hook adds up to three
+  likely code locations for a task about code, within 300 ms and 480 bytes,
+  from an index already built. `codeglance context` previews it on a task given
+  on stdin. The prompt stays on this machine and is not stored.
 
 ### Changed
 
+- **The server starts faster in a large cache:** a checkout's cache is scanned
+  for old entries once a day, not at every start.
+- **Started outside a repository, the server says how to go on** with the CLI
+  and `--repo`, and no longer asks the client to load its lookup tools at once.
+- `stats` names every command of the CLI. `uses`, `board`, `claim` and others
+  were counted as `cli ?`.
 - **The skill covers what the commands do today:** a refused large diff,
   several files read together and a refused commit, `similar <path>`, a claim
   of one definition, `CODEGLANCE_AS`, `hook install-git` as the user's to

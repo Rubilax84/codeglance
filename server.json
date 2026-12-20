@@ -8,12 +8,12 @@
     "source": "github",
     "id": "1482682498"
   },
-  "version": "0.11.2",
+  "version": "0.12.0",
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "codeglance",
-      "version": "0.11.2",
+      "version": "0.12.0",
       "packageArguments": [
         {
           "type": "positional",
