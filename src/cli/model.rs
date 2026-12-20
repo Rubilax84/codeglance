@@ -46,3 +46,11 @@ pub fn install() -> Result<()> {
     println!("model {said}: {}", location.model.display());
     Ok(())
 }
+
+/// Same availability decision for MCP startup and the optional doctor probe.
+pub fn server_search(
+    root: &codeglance::repo::Root,
+    model: Option<Arc<dyn Embedder>>,
+) -> Option<codeglance::search::Search> {
+    model.map(|model| codeglance::search::Search::standard(root, model))
+}

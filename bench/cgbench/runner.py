@@ -70,6 +70,19 @@ def run(plan: Plan) -> dict:
         meta["index"] = {"exit": code, "seconds": seconds}
     session = str(uuid.uuid4())
     args = claude_args(plan, settings, mcp, session)
+    # This isolates wording. The benchmark disables project/user settings, so it
+    # cannot test discovery of the managed CLAUDE.md in a live profile.
+    meta["navigation_guide"] = False
+    if plan.arm == "on" and os.environ.get("CGBENCH_NAVIGATION") == "1":
+        guide = subprocess.check_output(
+            [str(plan.binary), "instructions", "--agent", "claude"],
+            text=True, timeout=5,
+        ).strip()
+        if not guide or "\n" in guide or len(guide) > 1024:
+            raise ValueError("expected one bounded navigation guide")
+        args.extend(["--append-system-prompt", guide])
+        meta["navigation_guide"] = True
+        meta["guide_channel"] = "append-system-prompt"
     prompt = plan.out / "prompt.txt"
     prompt.write_text(plan.task.prompt + "\n")
     with prompt.open("rb") as stdin, (plan.out / "stream.jsonl").open("wb") as out, \

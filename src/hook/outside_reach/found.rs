@@ -4,11 +4,11 @@
 //! reads, the same thresholds, the same patterns; the repository's files
 //! are counted for their lines and never parsed.
 
-use super::search::search;
 use crate::hook::read_guard::{LONG_FILE_LINES, SourceRead, file_reads, repository_of};
 use crate::hook::{BASH_TOOL, home};
 use crate::outline::Outliners;
 use crate::roots::Reach;
+use crate::shell::grep::search;
 use crate::shown::echoed;
 use crate::shown_path::shown_path;
 use serde_json::Value;

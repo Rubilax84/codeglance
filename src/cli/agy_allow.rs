@@ -3,10 +3,7 @@
 //! settings. It needs no repository: only the tools' own annotations.
 
 use anyhow::Result;
-use codeglance::server::{SERVER_NAME, allow_rules};
-
-/// The name the rules are written for when `--server` is not given.
-pub const DEFAULT_SERVER: &str = SERVER_NAME;
+use codeglance::server::allow_rules;
 
 pub fn print(server: &str, board: bool) -> Result<()> {
     println!("{}", serde_json::to_string(&allow_rules(server, board)?)?);

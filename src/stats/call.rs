@@ -13,10 +13,32 @@ use serde_json::Value;
 
 const MCP_PREFIX: &str = "mcp__codeglance__";
 const PROGRAM: &str = "codeglance";
-const SUBCOMMANDS: &[&str] = &[
-    "serve", "projects", "map", "file", "find", "read", "index", "search", "similar", "review",
-    "hook", "recall", "stats",
-];
+/// Parse only the prefix. Even an incomplete lookup has a known intent.
+/// Skip global option values before matching a command (a repo may be called "read").
+fn subcommand(words: &[String]) -> &str {
+    use clap::CommandFactory;
+    static CLI: std::sync::LazyLock<clap::Command> =
+        std::sync::LazyLock::new(crate::args::Cli::command);
+    let mut args = words.iter();
+    while let Some(word) = args.next() {
+        if let Some(flag) = word.strip_prefix("--") {
+            let (name, value) = flag
+                .split_once('=')
+                .map_or((flag, false), |(k, _)| (k, true));
+            let Some(arg) = CLI.get_arguments().find(|a| a.get_long() == Some(name)) else {
+                return "?";
+            };
+            if arg.get_action().takes_values() && !value {
+                args.next();
+            }
+        } else {
+            return CLI
+                .find_subcommand(word.as_str())
+                .map_or("?", |cmd| cmd.get_name());
+        }
+    }
+    "?"
+}
 /// What the Read tool shows as an image or as pages rather than as lines.
 const PICTURES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf"];
 
@@ -101,19 +123,10 @@ fn shell(command: &str) -> Call {
             .first()
             .is_some_and(|word| shell::program(word) == PROGRAM)
         {
-            let sub = words[1..]
-                .iter()
-                .find(|word| SUBCOMMANDS.contains(&word.as_str()));
-            return Call::Codeglance(format!("cli {}", sub.map_or("?", |s| s.as_str())));
+            return Call::Codeglance(format!("cli {}", subcommand(&words[1..])));
         }
     }
-    let searched = segments.iter().any(|segment| {
-        !segment.piped
-            && program_of(segment)
-                .first()
-                .is_some_and(|word| GREPS.contains(&shell::program(word)))
-            && grep_target::searches_code(segment)
-    });
+    let searched = segments.iter().any(searches_code);
     if searched {
         return Call::GrepInBash;
     }
@@ -122,6 +135,73 @@ fn shell(command: &str) -> Call {
         Some(_) => Call::ReadWhole,
         None => Call::Other(other::bash_group(&segments).to_owned()),
     }
+}
+
+fn searches_code(segment: &Segment) -> bool {
+    !segment.piped
+        && shell::command(&shell::words(&segment.text))
+            .first()
+            .is_some_and(|word| GREPS.contains(&shell::program(word)))
+        && grep_target::searches_code(segment)
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Intent {
+    Definition,
+    Ambiguous,
+    Other,
+}
+
+fn intent(pattern: &str) -> Intent {
+    if shell::pattern::wanted(pattern).is_some() {
+        Intent::Definition
+    } else {
+        let name = pattern
+            .trim_start_matches(r"\b")
+            .trim_start_matches(r"\<")
+            .trim_end_matches(r"\b")
+            .trim_end_matches(r"\>");
+        let identifier = |s: &str| {
+            s.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '$'))
+                && s.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$'))
+        };
+        if name
+            .replace(r"\.", ".")
+            .split("::")
+            .flat_map(|part| part.split('.'))
+            .all(identifier)
+        {
+            Intent::Ambiguous
+        } else {
+            Intent::Other
+        }
+    }
+}
+
+pub(super) fn grep_intent(input: &Value, bash: bool) -> Intent {
+    if !bash {
+        if input["path"]
+            .as_str()
+            .is_some_and(|p| !grep_target::may_hold_source(p))
+        {
+            return Intent::Other;
+        }
+        return intent(input["pattern"].as_str().unwrap_or_default());
+    }
+    let segments = shell::segments(input["command"].as_str().unwrap_or_default());
+    // One shell call is one observation. An explicit definition wins.
+    let mut result = Intent::Other;
+    for segment in segments.iter().filter(|s| searches_code(s)) {
+        if let Some((pattern, _)) = shell::grep::query(segment) {
+            match intent(&pattern) {
+                Intent::Definition => return Intent::Definition,
+                Intent::Ambiguous => result = Intent::Ambiguous,
+                Intent::Other => (),
+            }
+        }
+    }
+    result
 }
 
 #[cfg(test)]
@@ -188,6 +268,66 @@ mod tests {
         assert_eq!(
             classify("Bash", &json!({})),
             Call::Other(other::OTHER.into())
+        );
+    }
+
+    #[test]
+    fn compound_searches_and_bounded_names() {
+        for cmd in [
+            "rg 'fn total' src && rg 'class Cart' src",
+            "rg TODO src; rg 'fn total' src",
+        ] {
+            assert_eq!(
+                grep_intent(&json!({"command":cmd}), true),
+                Intent::Definition
+            );
+        }
+        for p in [
+            r"\bCart\b",
+            r"\<Cart\>",
+            "Cart::new",
+            r"cart\.total",
+            "cart.total",
+        ] {
+            assert_eq!(intent(p), Intent::Ambiguous);
+        }
+    }
+
+    #[test]
+    fn intent_keeps_text_and_identifiers_apart() {
+        for (p, expected) in [
+            ("Cart", Intent::Ambiguous),
+            ("class Cart", Intent::Definition),
+            ("some text", Intent::Other),
+            ("Cart|Order", Intent::Other),
+        ] {
+            assert_eq!(grep_intent(&json!({"pattern":p}), false), expected);
+            assert_eq!(
+                grep_intent(&json!({"command":format!("rg -n '{p}' src")}), true),
+                expected
+            );
+        }
+        assert_eq!(
+            grep_intent(&json!({"pattern":"class Cart","path":"test.log"}), false),
+            Intent::Other
+        );
+    }
+
+    #[test]
+    fn all_commands_and_global_values() {
+        use clap::CommandFactory;
+        for cmd in crate::args::Cli::command().get_subcommands() {
+            let name = cmd.get_name();
+            assert_eq!(
+                bash(&format!(
+                    "codeglance --repo read --model=find --tokenizer uses {name}"
+                )),
+                Call::Codeglance(format!("cli {name}"))
+            );
+        }
+        assert_eq!(
+            bash("codeglance bogus find"),
+            Call::Codeglance("cli ?".into())
         );
     }
 

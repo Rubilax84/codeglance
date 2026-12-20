@@ -26,13 +26,14 @@ pub fn print(
     config_dir: Option<&Path>,
     days: u64,
     json: bool,
+    adoption: bool,
 ) -> Result<()> {
     let dir = match &cli.repo {
         Some(dir) => dir.clone(),
         None => std::env::current_dir()?,
     };
     let home = codeglance::home::home();
-    let say = |line: String| match json {
+    let say = |line: String| match json || adoption {
         true => eprintln!("{line}"),
         false => println!("{line}"),
     };
@@ -47,6 +48,18 @@ pub fn print(
         }
         None => of_claude_and_codex(&dir, sessions, config_dir, days, home.as_deref(), say)?,
     };
+    if adoption {
+        let summary = codeglance::stats::adoption(&found);
+        if json {
+            let mut report: serde_json::Value =
+                serde_json::from_str(&codeglance::stats::report_json_of(&found))?;
+            report["adoption"] = summary;
+            println!("{report}");
+        } else {
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+        }
+        return Ok(());
+    }
     let report = match json {
         true => codeglance::stats::report_json_of(&found),
         false => codeglance::stats::report_of(&found),

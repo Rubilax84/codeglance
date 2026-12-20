@@ -26,6 +26,10 @@
 //! tool: who is here, what each claimed and the notes they leave; and
 //! `git_hook` holds a commit to those claims, as git's pre-commit hook.
 
+/// Shared with the binary so transcript classification can use the same clap schema.
+#[doc(hidden)]
+#[path = "cli/args.rs"]
+pub mod args;
 pub mod atomic;
 pub mod board;
 pub mod body;

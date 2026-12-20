@@ -159,8 +159,8 @@ fn count(
             classified.push((*block, call));
         }
         tracker.on_assistant(&event, &classified, &mut counts.episodes);
-        for (_, call) in classified {
-            counts.add(call);
+        for (block, call) in classified {
+            counts.add_input(call, &block["input"]);
         }
         let at: String = event["timestamp"]
             .as_str()

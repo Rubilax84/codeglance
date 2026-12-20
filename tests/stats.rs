@@ -262,6 +262,8 @@ fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
     assert_eq!(
         found.counts,
         Counts {
+            definition_greps: 0,
+            excluded_greps: 0,
             codeglance,
             grep: 1,
             grep_in_bash: 1,
@@ -1712,4 +1714,41 @@ fn a_profile_without_this_folder_s_sessions_names_another_that_has_them() {
         !said.contains("has sessions of this folder"),
         "no other profile has any: {said}"
     );
+}
+
+#[test]
+fn adoption_separates_coordination_and_withholds_uncertain_shares() {
+    let config = Config::new();
+    let path = config.write(
+        "ad0f7100.jsonl",
+        &[calls(
+            "2026-12-01T10:00:00Z",
+            &[
+                (
+                    "Bash",
+                    json!({"command":"codeglance --repo find uses Cart"}),
+                ),
+                ("Bash", json!({"command":"codeglance claim src/cart.rs"})),
+                ("mcp__codeglance__find_symbol", json!({"name":"Cart"})),
+                ("Grep", json!({"pattern":"class Cart"})),
+                ("Bash", json!({"command":"rg 'fn total' src"})),
+                ("Grep", json!({"pattern":"Cart"})),
+            ],
+        )],
+    );
+    let mut s = session(&path, Window::Whole, None).unwrap();
+    let summary =
+        |s: &codeglance::stats::Session| codeglance::stats::adoption(std::slice::from_ref(s));
+    let a = summary(&s);
+    assert_eq!(a["codeglance"]["coordination"], 1);
+    assert_eq!(a["codeglance"]["uses"], 1);
+    assert_eq!(a["definition_greps"], 2);
+    assert_eq!(a["ambiguous_greps"], 1);
+    assert!(a["definition_share"].is_null());
+    assert_eq!(a["ambiguous_fraction"], 1.0 / 3.0);
+    s.counts.grep -= 1;
+    assert_eq!(summary(&s)["definition_share"], 1.0 / 3.0);
+    s.counts.grep += 1;
+    assert!(summary(&s)["definition_share"].is_null());
+    assert!(codeglance::stats::adoption(&[])["definition_share"].is_null());
 }

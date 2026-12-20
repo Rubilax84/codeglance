@@ -186,7 +186,7 @@ fn count_call(
         return false;
     }
     ledger.ask(Some(id), name, input, &call, counts);
-    counts.add(call);
+    counts.add_input(call, input);
     true
 }
 

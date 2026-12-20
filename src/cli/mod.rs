@@ -3,7 +3,7 @@
 //! commands that look at a repository (`dispatch`).
 
 pub mod agy_allow;
-pub mod args;
+pub use codeglance::args;
 pub mod dispatch;
 pub mod doctor;
 pub mod eval;

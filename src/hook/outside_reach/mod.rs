@@ -12,8 +12,6 @@
 //! for `stats`. A call with no session's folder to count in gets none.
 
 pub(super) mod found;
-mod pattern;
-mod search;
 mod throttle;
 
 use super::board_memory::Memory;

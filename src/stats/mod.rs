@@ -54,6 +54,8 @@ use std::path::{Path, PathBuf};
 pub struct Counts {
     /// By tool or command.
     pub codeglance: BTreeMap<String, usize>,
+    pub definition_greps: usize,
+    pub excluded_greps: usize,
     pub grep: usize,
     pub grep_in_bash: usize,
     pub lsp: usize,
@@ -70,6 +72,17 @@ pub struct Counts {
 
 impl Counts {
     pub fn add(&mut self, call: Call) {
+        self.add_input(call, &serde_json::Value::Null)
+    }
+
+    fn add_input(&mut self, call: Call, input: &serde_json::Value) {
+        if !input.is_null() && matches!(call, Call::Grep | Call::GrepInBash) {
+            match call::grep_intent(input, matches!(call, Call::GrepInBash)) {
+                call::Intent::Definition => self.definition_greps += 1,
+                call::Intent::Other => self.excluded_greps += 1,
+                call::Intent::Ambiguous => (),
+            }
+        }
         match call {
             Call::Codeglance(tool) => *self.codeglance.entry(tool).or_default() += 1,
             Call::Grep => self.grep += 1,
@@ -89,6 +102,8 @@ impl Counts {
         for (tool, count) in &other.codeglance {
             *self.codeglance.entry(tool.clone()).or_default() += count;
         }
+        self.definition_greps += other.definition_greps;
+        self.excluded_greps += other.excluded_greps;
         self.grep += other.grep;
         self.grep_in_bash += other.grep_in_bash;
         self.lsp += other.lsp;
@@ -175,4 +190,56 @@ pub fn newest_first(first: Vec<Session>, second: Vec<Session>) -> Vec<Session> {
     merged.extend(first);
     merged.extend(second);
     merged
+}
+
+/// Counts only. A bare identifier may ask for every match, so keep it separate.
+pub fn adoption(sessions: &[Session]) -> serde_json::Value {
+    let counts = Totals::of(sessions).counts;
+    let mut groups = BTreeMap::<&str, usize>::new();
+    for (tool, n) in &counts.codeglance {
+        let key = group(tool);
+        *groups.entry(key).or_default() += n;
+    }
+    let definitions = groups.get("definitions").copied().unwrap_or(0);
+    let total = counts.greps().saturating_sub(counts.excluded_greps);
+    let unknown = total.saturating_sub(counts.definition_greps);
+    serde_json::json!({
+        "codeglance": groups,
+        "excluded_greps": counts.excluded_greps,
+        "definition_greps": counts.definition_greps,
+        "ambiguous_greps": unknown,
+        "ambiguous_fraction": (total > 0).then(|| unknown as f64 / total as f64),
+        "definition_share": (total > 0 && unknown * 10 <= total * 3)
+            .then(|| definitions as f64 / (definitions + counts.definition_greps) as f64),
+    })
+}
+
+fn group(tool: &str) -> &'static str {
+    match tool.strip_prefix("cli ").unwrap_or(tool) {
+        "find" | "find_symbol" => "definitions",
+        "read" | "read_symbol" => "implementations",
+        "uses" | "find_uses" => "uses",
+        "file" | "map_file" | "map" | "map_project" | "projects" | "list_projects" => "outlines",
+        "search" | "search_code" => "semantic",
+        "review" | "review_diff" | "similar" | "dead" | "dead_code" => "analysis",
+        "board" | "claim" | "release" | "note" => "coordination",
+        "?" => "unknown",
+        "serve" | "instructions" | "doctor" | "hook" | "agy-allow" | "model" | "grammar"
+        | "index" | "eval" | "stats" | "skill" | "recall" => "maintenance",
+        _ => "other",
+    }
+}
+
+#[test]
+fn every_navigation_and_management_command_has_a_group() {
+    use clap::CommandFactory;
+    for command in crate::args::Cli::command().get_subcommands() {
+        assert_ne!(group(command.get_name()), "other", "{}", command.get_name());
+    }
+    for name in crate::server::read_only_tools()
+        .into_iter()
+        .chain(crate::server::board_tools())
+    {
+        assert_ne!(group(&name), "other", "{name}");
+    }
 }

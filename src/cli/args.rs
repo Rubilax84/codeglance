@@ -1,10 +1,10 @@
 //! What the command line says: the options every command takes and the
 //! commands, as clap reads them.
 
+use crate::eval::question::Splits;
+use crate::git_hook::AS_ENV;
+use crate::{grammar, review};
 use clap::{ArgGroup, Args, Parser, Subcommand};
-use codeglance::eval::question::Splits;
-use codeglance::git_hook::AS_ENV;
-use codeglance::{grammar, review};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -35,6 +35,11 @@ With several names the worst of them is the status: 1, else 3, else 4, else 0.";
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Print a short navigation guide for an agent. Does not edit settings.
+    Instructions {
+        #[arg(long, value_enum)]
+        agent: Agent,
+    },
     /// Serve the tools over MCP on stdio.
     Serve,
     /// List the projects (project.json files).
@@ -157,6 +162,9 @@ pub enum Command {
     /// 5m cache write x1.25, 1h write x2, read x0.1, output x5), and the
     /// responses that rebuilt the cache. Only counts are printed.
     Stats {
+        /// Report navigation, coordination and ambiguous searches as JSON. With --json, add them to the full report.
+        #[arg(long)]
+        adoption: bool,
         /// How many of the project's latest sessions to count (default 10);
         /// with --config-dir, of the project's sessions in that profile.
         #[arg(
@@ -224,6 +232,9 @@ pub enum Command {
     /// registered in Claude Code, Codex and Antigravity, and this version.
     /// Read only, no network; exits 1 when a check fails.
     Doctor {
+        /// Test server search availability and run one local model query.
+        #[arg(long)]
+        probe_search: bool,
         /// The report as one JSON object.
         #[arg(long)]
         json: bool,
@@ -233,7 +244,7 @@ pub enum Command {
     /// launcher to allow. Needs no repository.
     AgyAllow {
         /// The name the server is registered under in the agent.
-        #[arg(long, value_name = "NAME", default_value = super::agy_allow::DEFAULT_SERVER)]
+        #[arg(long, value_name = "NAME", default_value = crate::server::SERVER_NAME)]
         server: String,
         /// Also the board's tools (board, claim, note, release): they write
         /// to the board only. An agent nobody watches stops at its first
@@ -277,7 +288,7 @@ pub enum Command {
         set: PathBuf,
         /// The questions to ask, a file in the set's folder
         /// (identifier_questions.jsonl: queries that name the code).
-        #[arg(long, value_name = "FILE", default_value = codeglance::eval::QUESTIONS_FILE)]
+        #[arg(long, value_name = "FILE", default_value = crate::eval::QUESTIONS_FILE)]
         questions: PathBuf,
         /// Which questions to ask.
         #[arg(long, value_enum, default_value_t = Splits::All)]
@@ -347,5 +358,43 @@ impl SeatName {
                     .filter(|name| !name.trim().is_empty())
             })
             .unwrap_or_else(|| CLI_SEAT.to_owned())
+    }
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum Agent {
+    Claude,
+    Codex,
+    #[value(alias = "antigravity")]
+    Agy,
+}
+
+impl Agent {
+    pub fn guide(self) -> &'static str {
+        match self {
+            Self::Claude => {
+                "For implementations use read_symbol with names batched together. Use grep for literal text and exhaustive matches."
+            }
+            Self::Codex | Self::Agy => {
+                "For definitions use `codeglance find NAME`, for source `codeglance read A B`, for possible callers and tests `codeglance uses NAME`. Outline files with `codeglance file PATH` and directories with `codeglance map DIR --budget 800`. Search by meaning with `codeglance search QUERY` when available. Use rg for literal text, logs and exhaustive matches. Fall back to standard tools if needed."
+            }
+        }
+    }
+}
+
+#[test]
+fn guidance_matches_the_envai_contract() {
+    for name in ["claude", "codex", "agy", "antigravity"] {
+        let cli = Cli::try_parse_from(["codeglance", "instructions", "--agent", name]).unwrap();
+        let Command::Instructions { agent } = cli.command else {
+            panic!()
+        };
+        let text = agent.guide();
+        assert!(
+            text.starts_with("For ")
+                && text.len() < 500
+                && text.is_ascii()
+                && !text.contains(['<', '>', '\n'])
+        );
     }
 }

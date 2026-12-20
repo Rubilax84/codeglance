@@ -76,9 +76,7 @@ pub fn run(cli: Cli) -> Result<()> {
                 .repository()
                 .map(|repository| Review::standard(repository.to_path_buf()));
             let embedder = embedder(&model, &tokenizer);
-            let search = embedder
-                .clone()
-                .map(|embedder| Search::standard(&root, embedder));
+            let search = super::model::server_search(&root, embedder.clone());
             return block_on(server::serve(
                 Tools::standard(&root),
                 search,
@@ -91,6 +89,7 @@ pub fn run(cli: Cli) -> Result<()> {
         | Command::Model
         | Command::Doctor { .. }
         | Command::AgyAllow { .. }
+        | Command::Instructions { .. }
         | Command::Skill
         | Command::Grammar { .. }
         | Command::Eval { .. }

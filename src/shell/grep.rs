@@ -66,6 +66,15 @@ pub fn search(command: &str, home: Option<&Path>) -> Option<Search> {
 }
 
 fn grep_of(segment: &Segment, dir: PathBuf) -> Option<Search> {
+    let (pattern, paths) = query(segment)?;
+    Some(Search {
+        wanted: wanted(&pattern)?,
+        dir,
+        paths,
+    })
+}
+
+pub(crate) fn query(segment: &Segment) -> Option<(String, Vec<String>)> {
     let words = shell::words(&segment.text);
     let (valued, args) = match shell::command(&words) {
         [program, args @ ..] if GREPS.contains(&shell::program(program)) => {
@@ -82,11 +91,7 @@ fn grep_of(segment: &Segment, dir: PathBuf) -> Option<Search> {
         [one] => one.clone(),
         _ => return None,
     };
-    Some(Search {
-        wanted: wanted(&pattern)?,
-        dir,
-        paths: positional,
-    })
+    Some((pattern, positional))
 }
 
 fn valued_of(program: &str) -> &'static str {

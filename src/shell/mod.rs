@@ -5,6 +5,8 @@
 //! than guessed.
 
 mod dirs;
+pub(crate) mod grep;
+pub(crate) mod pattern;
 mod reads;
 mod segments;
 mod words;

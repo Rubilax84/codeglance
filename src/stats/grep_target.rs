@@ -100,7 +100,7 @@ fn paths(program: &str, args: &[String]) -> Vec<String> {
 
 /// Whether a path may be, or hold, source: a folder or a file of code; not
 /// a file of another kind, nor anything under a scratch folder.
-fn may_hold_source(path: &str) -> bool {
+pub(super) fn may_hold_source(path: &str) -> bool {
     if SCRATCH_DIRS.iter().any(|dir| path.contains(dir)) {
         return false;
     }

@@ -15,7 +15,11 @@ fn main() {
         }
         Command::Hook { git: Some(hook) } => cli::hook::git(hook),
         Command::Model => cli::model::install(),
-        Command::Doctor { json } => cli::doctor::run(&cli, *json),
+        Command::Doctor { json, probe_search } => cli::doctor::run(&cli, *json, *probe_search),
+        Command::Instructions { agent } => {
+            println!("{}", agent.guide());
+            Ok(())
+        }
         Command::AgyAllow { server, board } => cli::agy_allow::print(server, *board),
         Command::Skill => cli::skill::print(),
         Command::Recall { args } => cli::recall::forward(args),
@@ -29,11 +33,19 @@ fn main() {
             json,
         } => cli::eval::print(&cli, corpora, set, questions, *split, cache, *json),
         Command::Stats {
+            adoption,
             sessions,
             config_dir,
             days,
             json,
-        } => cli::stats::print(&cli, *sessions, config_dir.as_deref(), *days, *json),
+        } => cli::stats::print(
+            &cli,
+            *sessions,
+            config_dir.as_deref(),
+            *days,
+            *json,
+            *adoption,
+        ),
         _ => cli::dispatch::run(cli),
     };
     if let Err(error) = result {
