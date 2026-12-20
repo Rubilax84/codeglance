@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- **The skill covers what the commands do today:** a refused large diff,
+  several files read together and a refused commit, `similar <path>`, a claim
+  of one definition, `CODEGLANCE_AS`, `hook install-git` as the user's to
+  decide, the limit of 8 names and exit status 1, and calls ready to run in a
+  subagent's brief.
+
 ### Fixed
 
 - `scripts/build-binaries.sh` keeps the builder's home folder out of the
