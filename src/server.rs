@@ -93,9 +93,11 @@ impl Server {
         if seats.is_some() {
             tool_router.merge(Self::board_router());
         }
-        for name in ALWAYS_LOADED {
-            if let Some(route) = tool_router.map.get_mut(name) {
-                mark_always_loaded(&mut route.attr);
+        if roots.has_root() {
+            for name in ALWAYS_LOADED {
+                if let Some(route) = tool_router.map.get_mut(name) {
+                    mark_always_loaded(&mut route.attr);
+                }
             }
         }
         tool_router.merge(Self::review_router());
@@ -130,7 +132,11 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(SERVER_NAME, env!("CARGO_PKG_VERSION")))
-            .with_instructions(instructions(self.searches, self.seats.is_some()))
+            .with_instructions(if self.roots.has_root() {
+                instructions(self.searches, self.seats.is_some())
+            } else {
+                "This MCP server has no repository. For a known project use the CLI in its folder: `codeglance read NAME`, `codeglance uses NAME`, or `codeglance search QUERY`. From another directory use `codeglance --repo DIR find NAME`. Start the session inside the project to enable MCP navigation.".to_owned()
+            })
     }
 
     /// The tool router's call; an argument that does not fit is answered

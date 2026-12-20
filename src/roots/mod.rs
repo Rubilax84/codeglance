@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 pub const CAP: usize = 4;
 /// Why `repo` names nothing when the server stands in no repository.
 const NOWHERE: &str = "`repo` names a repository under the folder the server serves, and this \
-server serves none";
+server serves none. For a known project use `codeglance --repo DIR find NAME`";
 
 /// What one call is answered with: the tools, the search when there is a
 /// model, and, for a repository other than the served one, where it is.
@@ -132,6 +132,10 @@ impl Roots {
         self
     }
 
+    pub(crate) fn has_root(&self) -> bool {
+        self.reach.is_some()
+    }
+
     /// Whether the served repository can be searched.
     pub fn searches(&self) -> bool {
         self.served.search.is_some()
@@ -144,6 +148,10 @@ impl Roots {
         let Some(repo) = repo else {
             return Ok(self.served.clone());
         };
+        // Without a served root, reject before resolving any client-supplied path.
+        if !self.has_root() {
+            bail!(NOWHERE);
+        }
         self.chosen_for(Root::find(&canonical_absolute(repo)?)?, repo)
     }
 

@@ -153,7 +153,7 @@ impl NoRepository {
 impl RepoSource for NoRepository {
     fn scan(&self) -> Result<Repo> {
         bail!(
-            "{}: start the agent inside a git repository, or in a folder of them",
+            "{}: start the agent inside a git repository, or in a folder of them. For a known project use `codeglance --repo DIR find NAME`",
             not_here(&self.start)
         )
     }

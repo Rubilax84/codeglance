@@ -521,7 +521,12 @@ fn outside_every_repository_the_tools_say_where_they_stand() {
     let nowhere = tempfile::tempdir().unwrap();
     let dir = nowhere.path().canonicalize().unwrap();
     let mut client = Client::outside(&dir);
-    client.initialize();
+    let instructions = client.initialize();
+    assert!(instructions.contains("codeglance --repo DIR find NAME"));
+    assert!(!instructions.contains("Prefer these tools"));
+    assert!(client.always_loaded(9).is_empty());
+    let (failed, said) = client.call(10, "find_symbol", json!({"repo":dir,"name":"Cart"}));
+    assert!(failed && said.contains("codeglance --repo DIR"), "{said}");
     let tools = client.tool_names(2);
     assert_eq!(
         tools,
@@ -551,7 +556,7 @@ fn outside_every_repository_the_tools_say_where_they_stand() {
             said,
             format!(
                 "`{}` is not inside a git repository, and no directory right under it is one: \
-                 start the agent inside a git repository, or in a folder of them",
+                 start the agent inside a git repository, or in a folder of them. For a known project use `codeglance --repo DIR find NAME`",
                 dir.display()
             ),
             "{tool}"

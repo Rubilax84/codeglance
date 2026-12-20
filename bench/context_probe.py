@@ -95,7 +95,11 @@ def measure(proc, questions, started=None, details=None):
               "always_load": [t["name"] for t in tools if t.get("_meta", {}).get("anthropic/alwaysLoad")],
               "cases": 0, "answers": 0, "file_hits_at_3": 0, "within_300ms": 0,
               "failures": 0, "partial_index": 0}
+    # Exclude time spent reading the evaluation dataset from server startup.
+    startup = time.monotonic() - started if started is not None else 0
     warm = []
+    first = True
+    timeouts = 0
     if not report["search_code"]:
         return report
     for seq, (question, expected) in enumerate(questions, 3):
@@ -103,14 +107,25 @@ def measure(proc, questions, started=None, details=None):
         report["cases"] += 1
         try:
             reply = rpc(proc, seq, "tools/call", dict(name="search_code", arguments={"query": question}))
+        except TimeoutError:
+            report["failures"] += 1
+            timeouts += 1
+            if timeouts >= 2:
+                report["aborted"] = "consecutive timeouts"
+                break
+            continue
         except QueryError:
+            timeouts = 0
             report["failures"] += 1
             continue
+        timeouts = 0
         end = time.monotonic()
         ms = (end - start) * 1000
-        if seq == 3 and started is not None:
-            report["startup_and_first_ms"] = round((end - started) * 1000)
-        elif seq > 3:
+        if first:
+            ms += startup * 1000
+            first = False
+            report["startup_and_first_ms"] = round(ms)
+        else:
             warm.append(ms)
         report["within_300ms"] += ms <= 300
         lines = reply["content"][0]["text"]
