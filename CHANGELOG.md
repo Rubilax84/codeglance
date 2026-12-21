@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.15.0 - 2026-12-21
+
+### Added
+
+- **`search --task`** (MCP: `search_code` with `task: true`) adds to the
+  search context short excerpts of the first direct test, one related type
+  and up to two helpers, within 2,000 source characters.
+- **Architecture map:** `map DIR --architecture` (MCP: `map_project` with
+  `architecture: true`) groups files by directory with a likely entry file,
+  representative exports and the directories each one uses. The MCP server
+  updates it incrementally between requests.
+- **Session history:** `map_project` with `session: true` lists recent reads
+  and the worktree's changes, and can record a short `decision` note. It is
+  kept in memory for the connection only.
+- **Check after an edit:** `review --diff HEAD --completeness` (MCP:
+  `review_diff` with `completeness: true`) lists unchanged callers,
+  implementations of changed contracts and tests that were not touched.
+- **Background indexing in MCP:** after a code search the server picks up
+  edited files every three seconds. `CODEGLANCE_BACKGROUND_INDEX=0` turns
+  it off.
+
+### Changed
+
+- **MCP remembers code it already returned** for ten minutes per repository
+  and connection: `read_symbol` and search context answer `Unchanged`
+  without `seen`. Pass `seen: []` to get the source again.
+- **Search context goes deeper:** it follows up to two dependencies a level
+  further (`Via`), names implementations and subclasses of a type it
+  depends on, the nearby project config and a test that matches by file
+  name. Long declarations show the lines that match the query.
+- **Better ranking for descriptions:** up to 64 candidates are weighed by
+  behavioral signals (a conditional throw, a branch, a call), a declaration
+  whose name matches the question moves ahead of a helper it uses, and
+  programming synonyms and acronyms such as JWT count as matches.
+
 ## 0.14.0 - 2026-12-21
 
 ### Added
