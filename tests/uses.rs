@@ -602,3 +602,185 @@ fn impact_follows_a_trait_to_its_local_implementation_and_python_subclasses() {
         assert!(text.contains(edge) && text.contains(consumer), "{text}");
     }
 }
+
+/// The answer's `used` and `tests` lines.
+fn found_for(repo: &TempRepo, name: &str) -> String {
+    let (_, text) = uses(repo, name, 1);
+    text.lines()
+        .map(str::trim)
+        .filter(|line| ["used", "tests"].iter().any(|k| line.starts_with(k)))
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `Cart` is declared in `src/cart/mod.rs`; `total` is in an `impl` of a
+/// child module's file.
+fn child_impl(extra: &[(&str, &str)]) -> TempRepo {
+    let repo = TempRepo::new();
+    repo.write("Cargo.toml", "[package]\nname = \"shop\"\n")
+        .write("src/lib.rs", "pub mod cart;\npub mod till;\n")
+        .write(
+            "src/cart/mod.rs",
+            "mod sum;\npub struct Cart;\nimpl Cart {\n    pub fn own(&self) {}\n}\npub const MOST: u32 = 9;\n",
+        )
+        .write(
+            "src/cart/sum.rs",
+            "use super::Cart;\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        1\n    }\n}\n",
+        );
+    for (path, text) in extra {
+        repo.write(path, text);
+    }
+    repo.commit();
+    repo
+}
+
+const TILL: (&str, &str) = (
+    "src/till.rs",
+    "use crate::cart::Cart;\npub fn pay(cart: &Cart) -> u32 {\n    cart.own();\n    cart.total()\n}\n",
+);
+
+#[test]
+fn a_method_called_on_a_value_is_found_when_asked_by_name() {
+    let repo = child_impl(&[
+        TILL,
+        (
+            "ts/shop.ts",
+            "export class Shop {\n  open() {\n    return 1;\n  }\n}\n",
+        ),
+        (
+            "ts/go.ts",
+            "import { Shop } from './shop';\nexport function go(s: Shop) {\n  return s.open();\n}\n",
+        ),
+        ("ts/door.ts", "export function door(d) {\n  d.open();\n}\n"),
+    ]);
+    let own = found_for(&repo, "Cart.own");
+    assert!(own.contains("src/till.rs:3 pay"), "{own}");
+    let open = found_for(&repo, "Shop.open");
+    assert!(open.contains("ts/go.ts:3 go"), "{open}");
+    assert!(!open.contains("door"), "another type's open: {open}");
+}
+
+#[test]
+fn a_method_in_a_child_module_s_impl_is_used_where_its_type_is_imported() {
+    let repo = child_impl(&[
+        TILL,
+        (
+            "tests/pay.rs",
+            "use shop::cart::Cart;\n#[test]\nfn pays() {\n    Cart.total();\n    let c = Cart;\n    c.total();\n}\n",
+        ),
+        ("src/stats.rs", "fn on(x: &Thing) {\n    x.total();\n}\n"),
+        (
+            "src/named.rs",
+            "struct Bill;\nimpl Bill {\n    fn total(&self) {}\n}\nfn on(b: &Bill) {\n    b.total();\n}\n",
+        ),
+    ]);
+    let total = found_for(&repo, "Cart.total");
+    let used = total.lines().next().unwrap();
+    assert!(used.contains("src/till.rs:4 pay"), "{total}");
+    assert!(total.contains("tests/pay.rs:4 pays, 6"), "{total}");
+    assert!(
+        !total.contains("by name"),
+        "all are imports of the type: {total}"
+    );
+    assert!(!total.contains("stats.rs"), "no Cart there: {total}");
+    assert!(!total.contains("named.rs"), "Bill's own total: {total}");
+}
+
+#[test]
+fn a_value_s_method_in_a_file_that_imports_the_module_but_not_the_type_is_a_name_only() {
+    let repo = child_impl(&[(
+        "src/held.rs",
+        "use crate::cart::MOST;\nfn on(x: &Held) -> u32 {\n    total();\n    Sum::total();\n    x.cart.total() + MOST\n}\n",
+    )]);
+    let total = found_for(&repo, "Cart.total");
+    assert!(
+        total.contains("by name") && total.contains("src/held.rs:5 on"),
+        "{total}"
+    );
+    assert!(
+        !total.contains(":3") && !total.contains(":4"),
+        "bare or through a path: {total}"
+    );
+}
+
+#[test]
+fn an_impl_that_reaches_two_types_of_its_name_confirms_neither() {
+    let repo = child_impl(&[
+        TILL,
+        ("src/zone.rs", "pub struct Cart;\n"),
+        (
+            "src/cart/sum.rs",
+            "use super::Cart;\nuse crate::zone;\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        1\n    }\n}\n",
+        ),
+    ]);
+    let total = found_for(&repo, "Cart.total");
+    assert!(
+        total.contains("by name") && total.contains("src/till.rs:4 pay"),
+        "{total}"
+    );
+}
+
+#[test]
+fn a_class_declared_beside_its_method_is_not_reached_through_another_of_its_name() {
+    let repo = TempRepo::new();
+    repo.write(
+        "base.ts",
+        "export class Cart {\n  size() {\n    return 0;\n  }\n}\n",
+    )
+    .write(
+        "cart.ts",
+        "import { Cart as Base } from './base';\nexport class Cart extends Base {\n  total() {\n    return 1;\n  }\n}\n",
+    )
+    .write(
+        "pay.ts",
+        "import { Cart } from './base';\nexport function pay(c: Cart) {\n  return c.total();\n}\n",
+    )
+    .commit();
+    let total = found_for(&repo, "Cart.total");
+    assert!(total.contains("used by name 1: pay.ts:3 pay"), "{total}");
+}
+
+#[test]
+fn a_type_of_the_same_name_the_impl_does_not_reach_is_not_its_home() {
+    let repo = child_impl(&[
+        TILL,
+        ("src/basket.rs", "pub struct Cart;\n"),
+        (
+            "src/other.rs",
+            "use crate::basket::Cart;\nfn on(c: &Cart) {\n    c.total();\n}\n",
+        ),
+    ]);
+    let total = found_for(&repo, "Cart.total");
+    let by_name = total
+        .lines()
+        .find(|line| line.starts_with("used by name"))
+        .unwrap_or("");
+    assert!(by_name.contains("src/other.rs:3 on"), "{total}");
+    assert!(
+        !by_name.contains("till.rs"),
+        "till.rs imports its home: {total}"
+    );
+}
+
+#[test]
+fn completeness_and_impact_link_the_tests_of_a_method_in_a_child_module_s_impl() {
+    let repo = child_impl(&[(
+        "tests/pay.rs",
+        "use shop::cart::Cart;\n#[test]\nfn pays() {\n    let c = Cart;\n    c.total();\n}\n",
+    )]);
+    let (_, before) = {
+        let answered = review(&repo).impact_of("Cart.total", 2, false).unwrap();
+        (answered.status, answered.text)
+    };
+    assert!(before.contains("tests/pay.rs"), "{before}");
+    repo.write(
+        "src/cart/sum.rs",
+        "use super::Cart;\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        2\n    }\n}\n",
+    );
+    let text = review(&repo).completeness("HEAD", 2, false).unwrap().text;
+    assert!(
+        text.contains("Run test (unchanged)  tests/pay.rs"),
+        "{text}"
+    );
+}

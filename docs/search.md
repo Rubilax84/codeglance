@@ -322,7 +322,8 @@ this step.
   the repository's cache folder under `vectors-v1/` as f16, and the word counts of
   every chunk in `terms-v1/` (counted without the model, so never left
   for later); both are ranked by brute force (no approximate index). The
-  compiled model is kept beside the `.mlpackage` as `.mlmodelc`. The
+  compiled model is kept beside the `.mlpackage` as `.mlmodelc`, with a
+  `.lock` by which processes compile and load it in turns. The
   question is never written anywhere.
   When building a file with multiple chunks, the disk cache also keeps a
   checksummed `.rows` file keyed by path hash and model/chunker version.
@@ -412,8 +413,11 @@ a string, an import, an object key or a local binding, and not in a file
 that declares its own symbol of the name without importing the defining
 one. A method needs its type (`Type::m`, `Type.m`, `Self::m` in its
 `impl`, or a call on a value in a file that names the type), so `Arc::new`
-is not a use of `Session::new`. Uses in the defining file or a file that
-imports it are listed as `used`; the rest, which may be another symbol of
+is not a use of `Session::new`. A Rust method in an `impl` away from its
+type (`src/cart/sum.rs` for a `Cart` of `src/cart/mod.rs`) is imported with
+the type. A call on a value in a file that imports the module but never
+names the type (`self.cart.total()`) is a name only. Uses in the defining
+file or a file that imports it are listed as `used`; the rest, which may be another symbol of
 the name or a use the import rules cannot follow, after them as `used by
 name`. An import that renames it (`from shop import helper as h`,
 `import { total as sum }`, `use shop::total as sum`) is not followed: it is

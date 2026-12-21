@@ -205,7 +205,7 @@ fn rows_of(
     let defaults = default_exports(repo, definitions);
     let names: BTreeSet<&str> = definitions
         .iter()
-        .map(|d| d.name.as_str())
+        .flat_map(evidence::names_judged)
         .chain(also)
         .chain(defaults.iter().flatten().copied())
         .collect();

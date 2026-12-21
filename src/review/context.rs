@@ -1,5 +1,6 @@
 //! Bounded dependencies around the first search result. Reuse review's import and
 //! shadowing checks. Walk the same bounded routes as pre-edit impact.
+use super::evidence::names_judged;
 use super::{Imports, impact, row, rows_of, uses};
 use crate::body::{Body, Wanted};
 use crate::cache_dir::CacheDir;
@@ -165,6 +166,10 @@ fn dependencies(
             }
         }
     }
+    // A method called on a value is judged by its type too, which the body
+    // may never name.
+    let judged = by_name.values().flatten().flat_map(names_judged).collect();
+    let found = uses::find_in(repo, outlines, regions, &judged, [root.path.as_str()])?;
     let mut links = BTreeMap::new();
     for candidates in by_name.values() {
         let mut rows: Vec<_> = candidates

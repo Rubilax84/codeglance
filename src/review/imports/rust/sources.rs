@@ -12,6 +12,7 @@ const PACKAGE_TABLE: &str = "[package]";
 const NAME_KEY: &str = "name";
 /// What starts a `use` that passes its names on: `pub use`, `pub(crate) use`.
 const PUBLIC: &str = "pub";
+const USE: &str = "use";
 
 pub(super) struct Sources<'a> {
     repo: &'a Repo,
@@ -72,12 +73,26 @@ impl<'a> Sources<'a> {
             .imports
             .iter()
             .filter_map(|range| text.get(range.clone()))
-            .filter(|statement| statement.starts_with(PUBLIC))
+            .filter(|statement| is_public_use(statement))
             .flat_map(|statement| statement.split(|c: char| !c.is_alphanumeric() && c != '_'))
             .filter(|word| !word.is_empty())
             .map(str::to_owned)
             .collect()
     }
+}
+
+/// Whether an import statement is a `use` that passes its names on. A
+/// `pub mod cart;` declares a module and passes on nothing of it.
+fn is_public_use(statement: &str) -> bool {
+    let Some(rest) = statement.strip_prefix(PUBLIC) else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let item = match rest.strip_prefix('(') {
+        Some(scope) => scope.split_once(')').map_or("", |(_, item)| item),
+        None => rest,
+    };
+    item.split_whitespace().next() == Some(USE)
 }
 
 /// `name` of a manifest's `[package]` table, `-` written `_`.
@@ -102,6 +117,17 @@ fn package_name(manifest: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_public_use_passes_names_on_and_a_public_module_or_a_private_use_does_not() {
+        assert!(is_public_use("pub use cart::total;"));
+        assert!(is_public_use("pub(crate) use cart::total;"));
+        assert!(is_public_use("pub(in crate::shop)\n    use cart::total;"));
+        assert!(!is_public_use("pub mod cart;"));
+        assert!(!is_public_use("pub(crate) mod cart;"));
+        assert!(!is_public_use("use cart::total;"));
+        assert!(!is_public_use("pub(crate"));
+    }
 
     #[test]
     fn a_package_s_name_is_read_from_its_table_only() {

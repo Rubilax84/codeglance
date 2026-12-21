@@ -910,3 +910,17 @@ fn a_task_includes_numbered_source_for_confirmed_helpers_types_and_tests() {
             .contains("return p * 100")
     );
 }
+
+#[test]
+fn context_depends_on_a_method_called_on_a_value_whose_type_the_body_never_names() {
+    let repo = TempRepo::new();
+    repo.write("cart.ts", "export class Cart {\n  total() { return 1; }\n}\nexport function make() { return new Cart(); }\n")
+        .write("pay.ts", "import { Cart, make } from './cart';\nexport const kept: Cart[] = [];\nexport function checkout() {\n  const held = make();\n  return held.total();\n}\n")
+        .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let answer = search.with_context("checkout", Some("pay.ts")).unwrap();
+    assert!(
+        answer.contains("Depends on  cart.ts:2 Cart.total"),
+        "{answer}"
+    );
+}

@@ -6,7 +6,10 @@
 //! type's `impl`) or on a value in a file that names the type, never by a
 //! path through another (`Arc::new`) nor bare. What is left is a use when
 //! its file is the definition's or imports it, and a name only otherwise:
-//! an injected service or a dynamic call stays listed, after the uses.
+//! an injected service or a dynamic call stays listed, after the uses. A
+//! method in an `impl` away from its type is imported with the type
+//! (`home_of`); on a value in a file that imports the module and never
+//! names the type (`self.cart.total()`) it is a name only.
 
 use super::access::Access;
 use super::grown::own_type;
@@ -80,10 +83,21 @@ impl Uses {
     }
 }
 
-/// The uses of `definition` among the places its name stands in `found`,
-/// its own lines, the import statements and the bindings left out; a line
-/// once. `default_of` is the word its module is imported by when it is
-/// that module's default export.
+/// The names to look up for `uses` to judge `definition`: its own, and its
+/// type's, without which no call on a value is a use.
+pub(super) fn names_judged(definition: &Definition) -> impl Iterator<Item = &str> {
+    std::iter::once(definition.name.as_str()).chain(owner_of(definition))
+}
+
+/// The type a member belongs to: `Cart` of a method in `impl Sum for Cart`.
+fn owner_of(definition: &Definition) -> Option<&str> {
+    definition.parent.as_deref().map(own_type)
+}
+
+/// The uses of `definition` among the places the names it is judged by
+/// (`names_judged`) stand in `found`, its own lines, the import statements
+/// and the bindings left out; a line once. `default_of` is the word its
+/// module is imported by when it is that module's default export.
 pub fn uses(
     definition: &Definition,
     found: &Found,
@@ -93,6 +107,7 @@ pub fn uses(
     let mut uses = Uses::default();
     let mut seen: BTreeSet<(&str, usize)> = BTreeSet::new();
     let hits = found.hits.get(&definition.name).into_iter().flatten();
+    let home = home_of(definition, found, imports);
     uses.renamed = renamed(definition, hits.clone(), found, imports);
     if let Some(module) = default_of {
         uses.renamed
@@ -102,7 +117,7 @@ pub fn uses(
         let Some(facts) = found.files.get(&hit.place.path) else {
             continue;
         };
-        let Some(confirmed) = judge(definition, hit, facts, found, imports) else {
+        let Some(confirmed) = judge(definition, hit, facts, found, imports, home) else {
             continue;
         };
         if !seen.insert((&hit.place.path, hit.place.line)) {
@@ -168,6 +183,23 @@ fn imported_as_default(
         .collect()
 }
 
+/// The file that declares the type of a member written away from it, in a
+/// child module's `impl`: the one file declaring the name that the
+/// member's own file imports. None when its own file declares the type, or
+/// when two files answer.
+fn home_of<'f>(definition: &Definition, found: &'f Found, imports: &Imports) -> Option<&'f str> {
+    let owner = owner_of(definition)?;
+    let own = found.files.get(&definition.path)?;
+    if own.declares.contains_key(owner) {
+        return None;
+    }
+    let mut homes = found.files.iter().filter(|(path, facts)| {
+        facts.declares.contains_key(owner) && imports.imports(&definition.path, own, path)
+    });
+    let (home, _) = homes.next()?;
+    homes.next().is_none().then_some(home.as_str())
+}
+
 /// `Some(true)` for a use, `Some(false)` for a name only, `None` for
 /// another symbol's place. A file no grammar read has names only.
 fn judge(
@@ -176,6 +208,7 @@ fn judge(
     facts: &Facts,
     found: &Found,
     imports: &Imports,
+    home: Option<&str>,
 ) -> Option<bool> {
     if !facts.exact {
         return Some(false);
@@ -188,14 +221,18 @@ fn judge(
     if declared.is_some_and(|lines| lines.contains(&hit.place.line)) {
         return None;
     }
-    let imported = path == definition.path || imports.imports(path, facts, &definition.path);
-    let reached = match &definition.parent {
-        Some(parent) => member_reached(own_type(parent), definition, hit, found),
-        None => top_reached(hit, facts, imported),
-    };
-    let shadowed = definition.parent.is_none()
-        && (declared.is_some() || facts.binds.contains(&definition.name));
-    (reached && !(shadowed && !imported)).then_some(imported)
+    let imported = std::iter::once(definition.path.as_str())
+        .chain(home)
+        .any(|module| path == module || imports.imports(path, facts, module));
+    if let Some(owner) = owner_of(definition) {
+        if member_reached(owner, definition, hit, found) {
+            return Some(imported);
+        }
+        let on_value = matches!(hit.access, Access::Member(_));
+        return (on_value && imported).then_some(false);
+    }
+    let shadowed = declared.is_some() || facts.binds.contains(&definition.name);
+    (top_reached(hit, facts, imported) && !(shadowed && !imported)).then_some(imported)
 }
 
 /// A top-level definition is reached bare, by a path, or as a member of a

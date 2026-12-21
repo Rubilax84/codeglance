@@ -100,3 +100,32 @@ fn a_crate_root_is_reached_by_crate_inside_and_by_the_package_s_name_outside() {
         "a binary's crate:: is its own; other.rs names nothing"
     );
 }
+
+#[test]
+fn a_public_module_declared_at_the_root_is_not_imported_by_every_file_that_names_the_crate() {
+    let repo = changed(
+        &[
+            (
+                "src/lib.rs",
+                "pub mod cart;\npub mod basket;\npub mod other;\n",
+            ),
+            ("src/cart.rs", "pub fn count() -> u32 {\n    1\n}\n"),
+            ("src/basket.rs", "pub fn count() -> u32 {\n    1\n}\n"),
+            (
+                "src/other.rs",
+                "use crate::basket;\nfn on() {\n    basket::count();\n}\n",
+            ),
+            (
+                "src/till.rs",
+                "use crate::cart;\nfn on() {\n    cart::count();\n}\n",
+            ),
+        ],
+        "src/cart.rs",
+        "pub fn count() -> u32 {\n    2\n}\n",
+    );
+    assert_eq!(
+        uses_of(&repo, "count"),
+        "src/till.rs:3 | src/other.rs:3 / tests - | -",
+        "other.rs imports basket's count, not cart's"
+    );
+}
