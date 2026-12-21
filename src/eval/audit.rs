@@ -61,7 +61,7 @@ fn measure(
     model: Option<&dyn Embedder>,
 ) -> Result<Value> {
     let start = Instant::now();
-    let ranked = search.rank(&q.q, None, WEIGHTS, false, DEPTH)?;
+    let ranked = search.rank(repo, &q.q, None, WEIGHTS, false, DEPTH)?;
     let search_us = start.elapsed().as_micros();
     ensure!(
         ranked.unindexed == 0,

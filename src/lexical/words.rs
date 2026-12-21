@@ -57,7 +57,7 @@ fn class(c: char) -> Class {
 }
 
 /// `parseHTTPRequest2` -> `parse`, `HTTP`, `Request`, `2`.
-fn parts(run: &str) -> Vec<&str> {
+pub(crate) fn parts(run: &str) -> Vec<&str> {
     let chars: Vec<(usize, char)> = run.char_indices().collect();
     let mut out = Vec::new();
     let mut start = 0;

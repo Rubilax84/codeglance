@@ -10,6 +10,7 @@ mod prior;
 pub mod progress;
 mod promise;
 mod rank;
+pub(crate) mod rerank;
 
 pub use fuse::{COSINE_ALONE, Signals, WEIGHTS, Weights, fuse};
 pub use hybrid::{Indexed, hits};
@@ -106,22 +107,39 @@ impl Search {
         Ok(render::search_hits(&ranked.hits, ranked.unindexed))
     }
 
+    /// The first match and a bounded graph from the same repository scan.
+    pub fn with_context(&self, query: &str, target: Option<&str>) -> Result<String> {
+        let repo = self.source.scan()?;
+        let ranked = self.rank(&repo, query, target, WEIGHTS, true, TOP)?;
+        let mut answer =
+            render::search_hits(&ranked.hits[..ranked.hits.len().min(3)], ranked.unindexed);
+        if let Some(hit) = ranked.hits.first() {
+            answer.push_str("\n\n");
+            answer.push_str(
+                &crate::review::context::render(&repo, &self.index.outlines, hit)
+                    .unwrap_or_else(|_| "Context unavailable for this match".to_owned()),
+            );
+        }
+        Ok(answer)
+    }
+
     /// The best chunks for `query` under `weights`, the formula
     /// (`WEIGHTS`) or another arm of an evaluation. The budget starts once
     /// the question is embedded, so loading the model on the first search
     /// does not use it up.
     pub fn ranked(&self, query: &str, target: Option<&str>, weights: Weights) -> Result<Ranked> {
-        self.rank(query, target, weights, true, TOP)
+        self.rank(&self.source.scan()?, query, target, weights, true, TOP)
     }
 
     /// No document embedding during a prompt hook. A missing vector makes
     /// the whole result unsuitable for a suggestion, even on a dirty tree.
     pub fn ranked_existing(&self, query: &str) -> Result<Ranked> {
-        self.rank(query, None, WEIGHTS, false, TOP)
+        self.rank(&self.source.scan()?, query, None, WEIGHTS, false, TOP)
     }
 
     pub(crate) fn rank(
         &self,
+        repo: &Repo,
         query: &str,
         target: Option<&str>,
         weights: Weights,
@@ -132,8 +150,7 @@ impl Search {
         if query.is_empty() {
             bail!("say what the code you are looking for does");
         }
-        let repo = self.source.scan()?;
-        let paths = self.paths(&repo, target)?;
+        let paths = self.paths(repo, target)?;
         let embedded = if build {
             Some((self.index.embed_query(query)?, Instant::now()))
         } else {
@@ -142,7 +159,7 @@ impl Search {
         let mut files = Vec::new();
         let mut missing = Vec::new();
         for path in paths {
-            match self.index.cached(&repo, &path)? {
+            match self.index.cached(repo, &path)? {
                 Some(vectors) => files.push((path, vectors)),
                 None => missing.push(path),
             }
@@ -159,9 +176,9 @@ impl Search {
         };
         let question = query_terms(query);
         let mut unindexed = 0;
-        for path in promise::promising_first(&repo, missing, query) {
+        for path in promise::promising_first(repo, missing, query) {
             if started.elapsed() < self.budget {
-                let vectors = self.index.build(&repo, &path)?;
+                let vectors = self.index.build(repo, &path)?;
                 files.push((path, vectors));
             } else {
                 unindexed += 1;
@@ -170,7 +187,7 @@ impl Search {
         let indexed = files
             .into_iter()
             .map(|(path, vectors)| {
-                let terms = self.lexicon.terms(&repo, &path, vectors.spans().len())?;
+                let terms = self.lexicon.terms(repo, &path, vectors.spans().len())?;
                 Ok(Indexed {
                     path,
                     vectors,
@@ -178,7 +195,11 @@ impl Search {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let hits = hybrid::rank_chunks(&wanted, &question, &indexed, weights, limit, query);
+        let mut hits = hybrid::rank_chunks(&wanted, &question, &indexed, weights, limit, query);
+        if weights == WEIGHTS && query.split_whitespace().nth(5).is_some() {
+            // A failed second embedding leaves the complete first pass intact.
+            let _ = rerank::refine(|q| self.index.embed_query(q), query, &indexed, &mut hits);
+        }
         Ok(Ranked { hits, unindexed })
     }
 

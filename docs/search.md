@@ -25,6 +25,26 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
 ...
 ```
 
+For implementation work, request the first match and its context in one call.
+
+```sh
+codeglance search --context "save the order in the database"
+```
+
+The MCP equivalent is `search_code` with
+`{"query":"save the order in the database","context":true}`.
+The response includes three locations at most and an excerpt of the first
+declaration (up to 40 lines and 2,800 source characters). The target limits
+the ranked matches. Links can cross that target within the repository.
+
+Codeglance checks the declaration's references against local and imported
+definitions. It lists up to five dependencies, five uses and five test
+locations, including tests reached through a direct caller. The first 120
+source lines supply candidate dependency names. Import evidence and local
+bindings help filter unrelated matches. Dynamic dispatch, aliases and
+ambiguous names can leave gaps. These links are navigation hints.
+The extra repository scans run only when context is requested.
+
 - **Set-up (macOS only):** download the ready Core ML model once (252 MB);
   it is checked against its SHA-256 before anything is unpacked, and put
   where codeglance looks by default:
@@ -92,6 +112,14 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   declaration adds 0.6 to matches of that kind. For example, “maximum
   number of clients per worker” favors constants, while “check the
   maximum number of clients” does not.
+  A second semantic pass can resolve close results for descriptions
+  starting with a recognized operation such as `throw`, `convert` or
+  `decode`. It runs only when the leader's name lacks a matching verb
+  and a challenger within 0.6 points names that operation. The local
+  model embeds a short description of the operation and compares it to
+  existing chunk vectors. A matching challenger gains six times its
+  positive cosine advantage, capped at 0.6. A failed second embedding
+  leaves the original ranking intact.
   When the entire query names a declaration, the declaration gains 4
   for an exact name or 3.5 if it matches after ignoring spaces, underscores
   and ASCII case. For example, `saveOrder()`, `save_order` and `save order`
@@ -126,6 +154,9 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   Adding the declaration preference raised first place from 67 to 70 of
   120 (58%), with 37 of 60 on tune and 33 of 60 on held. Top-ten accuracy
   stayed at 88% and MRR rose from 0.65 to 0.67.
+  Operation reranking raised first place to 73 of 120 (61%) and MRR
+  to 0.68. All three gains came from httpx on tune. Held stayed at
+  33 of 60, name queries at 22 of 30 and top-ten hits at 106 of 120.
 - **The CLI:** `codeglance index [target]` embeds whatever is not embedded
   yet (progress on stderr, then files, chunks and seconds);
   `codeglance search <query> [--target <target>]` prints what the tool

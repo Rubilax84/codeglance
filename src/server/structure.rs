@@ -64,6 +64,9 @@ pub struct ReadSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SearchCodeArgs {
+    /// Include the top implementation, dependencies, uses and tests across this repository.
+    #[serde(default)]
+    pub context: bool,
     /// Describe the behavior in English, e.g. "retry a failed upload". Preserve exact identifiers, paths and literals.
     pub query: String,
     /// Optional: project, alias, directory or file to search in.
@@ -148,7 +151,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Describe the behavior in English to find code by meaning. Returns up to 10 locations with scores.",
+        description = "Describe the behavior in English to find code by meaning. Returns up to 10 locations, or 3 with context=true for code and related symbols.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -167,9 +170,14 @@ impl Server {
         let Some(search) = chosen.search.clone() else {
             return reply(Err(anyhow!(crate::embed::SETUP)));
         };
-        let answer =
-            tokio::task::spawn_blocking(move || search.search(&args.query, args.target.as_deref()))
-                .await;
+        let answer = tokio::task::spawn_blocking(move || {
+            if args.context {
+                search.with_context(&args.query, args.target.as_deref())
+            } else {
+                search.search(&args.query, args.target.as_deref())
+            }
+        })
+        .await;
         reply(
             chosen
                 .named(answer.unwrap_or_else(|_| Err(anyhow!("the search stopped unexpectedly")))),

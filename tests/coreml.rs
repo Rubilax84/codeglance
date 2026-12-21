@@ -124,9 +124,58 @@ fn the_cli_indexes_then_searches_a_repository_with_the_real_model() {
         String::from_utf8(out.stdout).unwrap()
     };
     assert!(run(&["index"]).starts_with("2 files, 2 chunks (2 files embedded now) in "));
+    let context = run(&[
+        "search",
+        "--context",
+        "total price of an order with shipping",
+    ]);
+    assert!(
+        context.contains("Implementation") && context.contains("return items.reduce"),
+        "{context}"
+    );
     let answer = run(&["search", "total price of an order with shipping"]);
     assert!(
         answer.starts_with("order.ts:1-3  function  orderTotal  "),
         "{answer}"
     );
+}
+
+#[test]
+fn mcp_and_cli_assemble_the_same_graph_for_a_search() {
+    use serde_json::json;
+    use support::{TempRepo, mcp_client::Client};
+    let Some(model) = ModelLocation::find(None, None) else {
+        return;
+    };
+    let repo = TempRepo::new();
+    repo.write("order.ts", &format!("export {ORDER_TOTAL}\n"))
+        .write(
+            "order.test.ts",
+            "import { orderTotal } from './order';\norderTotal([], 1);\n",
+        )
+        .commit();
+    let query = "total price of an order with shipping";
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["search", "--context", query, "--target", "order.ts"])
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut client = Client::with_model(&repo, &model.model);
+    client.initialize();
+    let (failed, text) = client.call(
+        3,
+        "search_code",
+        json!({"query":query,"context":true,"target":"order.ts"}),
+    );
+    assert!(!failed && text.contains("Test  order.test.ts:2"), "{text}");
+    assert_eq!(
+        text.trim_end(),
+        String::from_utf8(out.stdout).unwrap().trim_end()
+    );
+    client.finish();
 }

@@ -14,6 +14,7 @@ mod alias;
 mod by_lines;
 mod chain;
 mod changed;
+pub(crate) mod context;
 mod default_import;
 mod evidence;
 mod grown;

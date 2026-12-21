@@ -316,6 +316,10 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
         .iter()
         .find(|tool| tool["name"] == "search_code")
         .unwrap();
+    assert_eq!(
+        search["inputSchema"]["properties"]["context"]["type"],
+        "boolean"
+    );
     let query = &search["inputSchema"]["properties"]["query"]["description"];
     assert!(query.as_str().unwrap().contains("in English"), "{query}");
     assert_eq!(

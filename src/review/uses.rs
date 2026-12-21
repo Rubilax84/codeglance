@@ -96,14 +96,24 @@ pub fn find(
     regions: &CodeRegions,
     names: &BTreeSet<&str>,
 ) -> Result<Found> {
-    let mut found = Found::default();
-    if names.is_empty() {
-        return Ok(found);
-    }
     let code = repo
         .files()
         .map(|(path, _)| path)
         .filter(|path| outlines.defines(path));
+    find_in(repo, outlines, regions, names, code)
+}
+
+pub(super) fn find_in<'a>(
+    repo: &Repo,
+    outlines: &Outlines,
+    regions: &CodeRegions,
+    names: &BTreeSet<&str>,
+    code: impl IntoIterator<Item = &'a str>,
+) -> Result<Found> {
+    let mut found = Found::default();
+    if names.is_empty() {
+        return Ok(found);
+    }
     for path in code {
         // A file past `MAX_PARSE_BYTES` is refused unread.
         let Ok(bytes) = repo.read(path) else {

@@ -16,6 +16,11 @@ literal strings exactly as supplied. Reply in the user's language.
 For example, if asked “Где повторяется загрузка в uploadFile?” search for
 `retry failed upload in uploadFile` and answer in Russian.
 
+For implementation work use `codeglance search --context "retry failed upload"`
+or `search_code` with `context: true` to see the top implementation and its
+related definitions, callers and tests. The target limits search results.
+Links can cross the target within that repository.
+
 Pick the section that matches the situation; the others can stay unread.
 
 ## 1. Code in another repository

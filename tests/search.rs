@@ -671,3 +671,79 @@ fn a_descriptive_query_can_favor_a_declaration_over_its_consumer() {
     };
     assert!((gap(structural) - gap(COSINE_ALONE) - 0.6).abs() < 0.001);
 }
+
+#[test]
+fn one_search_brings_source_dependencies_callers_and_tests() {
+    let repo = TempRepo::new();
+    repo.write("src/money.ts", "export type Price = number;\nexport function cents(p: Price) { return p * 100; }\n")
+        .write("src/cart.ts", "import { Price, cents } from './money';\nfunction hidden() {}\nexport function totalCost(p: Price) {\n  // hidden()\n  const note = 'hidden()';\n  return cents(p);\n}\n")
+        .write("src/order.ts", "import { totalCost } from './cart';\nexport function submit() { return totalCost(42); }\n")
+        .write("src/order.test.ts", "import { submit } from './order';\nsubmit();\n")
+        .write("src/cart.test.ts", "import { totalCost } from './cart';\ntotalCost(1);\n")
+        .write("src/unrelated.ts", "function stranger() { totalCost(); }\n")
+        .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let answer = search
+        .with_context("totalCost", Some("src/cart.ts"))
+        .unwrap();
+    for expected in [
+        "Implementation",
+        "return cents(p);",
+        "Depends on  src/money.ts:1 Price",
+        "Depends on  src/money.ts:2 cents",
+        "Used by  src/order.ts:2 submit",
+        "Test  src/cart.test.ts:2",
+        "Test via submit  src/order.test.ts:2",
+    ] {
+        assert!(answer.contains(expected), "{expected} missing in {answer}");
+    }
+    assert!(
+        !answer.contains("Depends on  src/cart.ts:2 hidden"),
+        "{answer}"
+    );
+    assert!(!answer.contains("unrelated.ts"), "{answer}");
+    assert!(
+        !search
+            .search("totalCost", None)
+            .unwrap()
+            .contains("Implementation")
+    );
+}
+
+#[test]
+fn context_uses_current_lines_and_caps_long_implementations() {
+    let repo = TempRepo::new();
+    repo.write("main.rs", "fn execute() { old(); }\n").commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    assert!(
+        search
+            .with_context("execute", None)
+            .unwrap()
+            .contains("old();")
+    );
+    repo.write(
+        "main.rs",
+        &format!(
+            "fn execute() {{\n{}  last();\n}}\n",
+            "  step();\n".repeat(50)
+        ),
+    );
+    let answer = search.with_context("execute", None).unwrap();
+    assert!(
+        answer.contains("step();") && answer.contains('…'),
+        "{answer}"
+    );
+    assert!(!answer.contains("last();") && !answer.contains("old();"));
+}
+
+#[test]
+fn context_does_not_treat_local_shadowing_as_an_imported_call() {
+    let repo = TempRepo::new();
+    repo.write("helpers.ts","export function calculate() { return 1; }\n")
+        .write("order.ts","import { calculate } from './helpers';\nexport function checkout() {\n  const calculate = () => 2;\n  return calculate();\n}\n")
+        .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let answer = search.with_context("checkout", Some("order.ts")).unwrap();
+    assert!(answer.contains("return calculate();"), "{answer}");
+    assert!(!answer.contains("Depends on  helpers.ts"), "{answer}");
+}

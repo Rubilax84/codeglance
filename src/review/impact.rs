@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 // Import evidence alone can be misleading when a caller binds a local
 // with the same spelling. Keep qualified uses and other callers intact.
-fn demote_ambiguous(rows: &mut [Row], found: &Found) {
+pub(super) fn demote_ambiguous(rows: &mut [Row], found: &Found) {
     for row in rows {
         let Some(hits) = found.hits.get(&row.definition.name) else {
             continue;
@@ -81,7 +81,7 @@ fn label(d: &Definition) -> String {
 
 // Match the enclosing symbol using both the reported name and the line.
 // Two declarations on the same line must not silently select the first.
-fn caller(outline: &Outline, place: &Place) -> Option<Definition> {
+pub(super) fn caller(outline: &Outline, place: &Place) -> Option<Definition> {
     let wanted = place.within.as_deref()?;
     let contains = |s: &&crate::outline::Symbol| (s.start_line..=s.end_line).contains(&place.line);
     let mut enclosing = outline.symbols.iter().filter(contains);

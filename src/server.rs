@@ -44,7 +44,7 @@ map_project; list_projects names a monorepo's projects. find_uses lists who uses
 definition and the tests naming it; use grep in Bash for text. Most tools take `repo`, to ask about another repository in this folder; in a folder of repositories a path (`path`, `target`) is enough.";
 const SEARCH_INSTRUCTIONS: &str = " When the name is unknown, use search_code before guessing names with grep. \
 Describe the behavior in English, translating the request if needed. Keep identifiers, paths and literals exact. \
-Reply in the user's language.";
+Reply in the user's language. For implementation work, set context=true to include dependencies, uses and tests.";
 /// One line a tool, with what it takes: for a client whose tools load
 /// lazily (Antigravity), where an agent its own instructions send to `rg`
 /// does not look the tools up before the first call.

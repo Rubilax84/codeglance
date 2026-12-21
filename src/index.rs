@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub struct Index {
-    outlines: Outlines,
+    pub(crate) outlines: Outlines,
     cache: Arc<dyn VectorCache>,
     embedder: Arc<dyn Embedder>,
     space: String,

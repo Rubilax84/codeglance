@@ -151,8 +151,16 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Index { target: given } => index_on_stderr(&search()?, target(given).as_deref())?,
         Command::Search {
             query,
+            context,
             target: given,
-        } => search()?.search(&query, target(given).as_deref())?,
+        } => {
+            let target = target(given);
+            if context {
+                search()?.with_context(&query, target.as_deref())?
+            } else {
+                search()?.search(&query, target.as_deref())?
+            }
+        }
         Command::Review {
             diff,
             pr,

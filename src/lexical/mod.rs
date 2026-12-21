@@ -13,6 +13,7 @@ mod words;
 pub use bm25::{Document, Merged, scores};
 pub use memo::{MEMO_ENTRIES, MemoTerms};
 pub use terms::{Bag, FileTerms, Term, query_terms, term};
+pub(crate) use words::parts;
 pub use words::words;
 
 use crate::cache_dir::CacheDir;
