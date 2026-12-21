@@ -35,7 +35,7 @@ base="https://gitlab.com/api/v4/$package"
 links=""
 for file in codeglance-macos codeglance-macos.sha256; do
   glab api --method PUT "$package/$file" --input "$dist/$file" >/dev/null
-  links="$links${links:+,}{\"name\":\"$file\",\"url\":\"$base/$file\",\"filepath\":\"/$file\",\"link_type\":\"package\"}"
+  links="$links${links:+,}{\"name\":\"$file\",\"url\":\"$base/$file\",\"direct_asset_path\":\"/$file\",\"link_type\":\"package\"}"
 done
 glab release create "$tag" --repo "$project" --name "$tag" --notes-file "$notes" --assets-links "[$links]"
 echo "https://gitlab.com/$project/-/releases/$tag/downloads/codeglance-macos"
