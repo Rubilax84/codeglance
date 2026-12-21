@@ -743,3 +743,31 @@ fn completeness_follows_a_changed_interface_member_to_an_unchanged_implementatio
         "{report}"
     );
 }
+
+#[test]
+fn completeness_follows_callers_by_evidence_not_by_a_shared_name() {
+    let repo = TempRepo::new();
+    repo.write(
+        "a.js",
+        "export function helper(){return 1;}\nexport function run(){return helper();}\n",
+    )
+    .write("b.js", "export function run(){return 0;}\n")
+    .write("b.test.js", "import {run} from './b';\nrun();\n")
+    .write("a.test.js", "import {run} from './a';\nrun();\n")
+    .commit();
+    repo.write(
+        "a.js",
+        "export function helper(){return 2;}\nexport function run(){return helper();}\n",
+    );
+    let report = review(&repo).completeness("HEAD", 2, false).unwrap().text;
+    assert!(
+        report.contains("Run test (unchanged)  a.test.js"),
+        "{report}"
+    );
+    assert!(!report.contains("b.test.js"), "{report}");
+    let shallow = review(&repo).completeness("HEAD", 1, false).unwrap().text;
+    assert!(
+        !shallow.contains("a.test.js") && shallow.contains("No linked test found"),
+        "{shallow}"
+    );
+}

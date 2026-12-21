@@ -17,6 +17,7 @@
 - **Check after an edit:** `review --diff HEAD --completeness` (MCP:
   `review_diff` with `completeness: true`) lists unchanged callers,
   implementations of changed contracts and tests that were not touched.
+  Indirect tests follow the same evidence-backed callers as `--impact`.
 - **Background indexing in MCP:** after a code search the server picks up
   edited files every three seconds. `CODEGLANCE_BACKGROUND_INDEX=0` turns
   it off.

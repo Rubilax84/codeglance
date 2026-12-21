@@ -1,6 +1,6 @@
 //! Advisory checks on current definitions. An unchanged caller may already
 //! satisfy the contract, and a test reference does not prove coverage.
-use super::{ROWS_MAX, Review, Verdict, heritage::Heritage, impact, limits};
+use super::{CHAIN_DEPTH_MAX, ROWS_MAX, Review, Verdict, heritage::Heritage, impact, limits};
 use crate::shown::echoed;
 use anyhow::Result;
 
@@ -38,7 +38,15 @@ pub(super) fn include_contracts(
 impl Review {
     pub fn completeness(&self, reference: &str, depth: usize, compact: bool) -> Result<Verdict> {
         let measured = self.measure_contracts(reference, true, impact::demote_ambiguous)?;
-        let reaches = self.chain(&measured, depth)?;
+        // The same evidence-backed graph as `--impact`: a bare name match in
+        // an unrelated file must not pull in its tests.
+        let graph = impact::walk(
+            &measured.repo,
+            &self.outlines,
+            &self.regions,
+            measured.rows.clone(),
+            depth.clamp(1, CHAIN_DEPTH_MAX),
+        )?;
         let mut heritage = Heritage::default();
         let mut lines = vec![format!(
             "Change checklist against {} (advisory, current definitions only)",
@@ -46,7 +54,7 @@ impl Review {
         )];
         let mut omitted = 0;
         let cap = if compact { 2 } else { 5 };
-        for (row, reach) in measured.rows.iter().zip(reaches) {
+        for (root, row) in measured.rows.iter().take(ROWS_MAX).enumerate() {
             let d = &row.definition;
             lines.push(format!(
                 "{}:{} {}",
@@ -75,12 +83,7 @@ impl Review {
                 ));
                 shown += 1;
             }
-            let mut tests = std::collections::BTreeSet::new();
-            for test in &reach.tests {
-                if test.level > 1 || row.tests.confirmed.contains(&test.place) {
-                    tests.insert(test.place.path.as_str());
-                }
-            }
+            let tests = graph.tests_of(root);
             if tests.is_empty() {
                 lines.push("  Check coverage  No linked test found".into());
             }
@@ -93,9 +96,6 @@ impl Review {
                 lines.push(format!("  Run test ({state})  {}", echoed(path)));
             }
             omitted += tests.len().saturating_sub(cap);
-            if reach.cut > 0 {
-                lines.push(format!("  {} caller names not followed", reach.cut));
-            }
         }
         if measured.rows.is_empty() {
             lines.push("No changed source definitions found".into());
@@ -109,8 +109,14 @@ impl Review {
         if omitted > 0 {
             lines.push(format!("{omitted} sites or test files omitted"));
         }
+        if graph.unfollowed() > 0 {
+            lines.push(format!(
+                "{} unresolved or capped caller sites not followed",
+                graph.unfollowed()
+            ));
+        }
         lines.push(
-            "Indirect tests are inferred by name. Deleted symbols and dynamic calls may be missed."
+            "Indirect tests follow callers with same-file or import evidence. Deleted symbols and dynamic calls may be missed."
                 .into(),
         );
         Ok(Verdict {

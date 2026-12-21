@@ -289,6 +289,20 @@ pub(super) fn preview(
 }
 
 impl Impact {
+    /// Test files the changed definition at `root` reaches, in path order.
+    pub(super) fn tests_of(&self, root: usize) -> Vec<&str> {
+        self.tests
+            .iter()
+            .filter(|(_, routes)| routes.0.contains_key(&root))
+            .map(|(path, _)| path.as_str())
+            .collect()
+    }
+
+    /// Caller sites the walk could not resolve or capped.
+    pub(super) fn unfollowed(&self) -> usize {
+        self.skipped
+    }
+
     pub(super) fn context(self) -> Vec<String> {
         let mut lines = self.links;
         lines.extend(self.checks);

@@ -108,8 +108,10 @@ Run `codeglance review --diff HEAD --completeness` or call `review_diff`
 with `{"ref":"HEAD","completeness":true}`. Check unchanged use sites,
 implementations of changed contracts and suggested test files. The report
 distinguishes a changed test file from an untouched one. It does not run
-tests. Indirect references use names and can be ambiguous. Deleted
-definitions and dynamic calls can escape detection. Treat findings as
+tests. Indirect tests follow the same callers as `--impact`: each hop
+needs the same file or an import, so a function in another file that
+only shares a name is not followed. Deleted definitions, aliases and
+dynamic calls can escape detection. Treat findings as
 review prompts. Only existing type-size limits affect `--strict`.
 
 ### Before editing
