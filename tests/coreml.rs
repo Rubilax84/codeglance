@@ -261,3 +261,43 @@ fn a_running_mcp_search_refreshes_saved_files_without_another_query() {
     }
     client.finish();
 }
+
+/// Core ML keeps what it prepares by the program's name: a copy under a
+/// name of its own is a codeglance just installed.
+#[test]
+fn searches_started_at_once_by_a_new_codeglance_all_answer() {
+    use std::process::{Command, Stdio};
+    use support::{CacheGone, TempRepo};
+    if real().is_none() {
+        return;
+    }
+    let repo = TempRepo::new();
+    repo.write("order.ts", &format!("export {ORDER_TOTAL}\n"))
+        .commit();
+    let _gone = CacheGone::of(repo.root());
+    let dir = tempfile::tempdir().unwrap();
+    let name = format!("codeglance-test-{}", std::process::id());
+    let program = dir.path().join(&name);
+    std::fs::copy(env!("CARGO_BIN_EXE_codeglance"), &program).unwrap();
+    let started: Vec<_> = (0..4)
+        .map(|n| {
+            Command::new(&program)
+                .args(["search", &format!("total price of order {n}")])
+                .current_dir(repo.root())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let answers: Vec<_> = started
+        .into_iter()
+        .map(|child| child.wait_with_output().unwrap())
+        .collect();
+    let home = std::env::var("HOME").unwrap();
+    let _ = std::fs::remove_dir_all(format!("{home}/Library/Caches/{name}"));
+    for out in answers {
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{error}");
+    }
+}

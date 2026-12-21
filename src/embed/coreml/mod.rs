@@ -4,18 +4,28 @@
 //! the Neural Engine. The tokenizer is loaded on the first text, each
 //! function on the first text of its length, then kept: a search's question
 //! needs only the shortest, and each one loaded costs a Neural Engine load.
+//! Processes load in turns: Core ML prepares a model for a program it has
+//! not run before (a new codeglance), and two that ask for it at once both
+//! fail with an error about `functionName`.
 
 mod ffi;
 
 use super::shape::{self, LENGTHS};
 use super::{Description, Embedder, ModelLocation};
+use crate::turn::Turn;
 use anyhow::{Context, Result, anyhow};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 use tokenizers::{Tokenizer, TruncationParams};
 
 /// The model's functions are `tokens_128`, `tokens_256`, `tokens_512`.
 const FUNCTION_PREFIX: &str = "tokens_";
+/// Beside the model: who holds it is the one compiling or loading.
+const LOCK_EXTENSION: &str = "lock";
+/// How long a load waits for the others. A first load takes seconds; past
+/// this, or where the lock file cannot be made, it is tried all the same.
+const TURN_WAIT: Duration = Duration::from_secs(60);
 
 pub struct CoreMl {
     location: ModelLocation,
@@ -27,6 +37,8 @@ pub struct CoreMl {
 struct Loaded {
     tokenizer: Tokenizer,
     compiled: PathBuf,
+    /// The file that gives this process its turn to load.
+    lock: PathBuf,
     /// `functions[i]` takes `LENGTHS[i]` tokens.
     functions: PerLength<ffi::Function>,
 }
@@ -113,9 +125,12 @@ impl Loaded {
             }))
             .map_err(|error| anyhow!("tokenizer truncation: {error}"))?;
         tokenizer.with_padding(None);
+        let lock = location.model.with_extension(LOCK_EXTENSION);
+        let compiled = in_turn(&lock, || ffi::compiled(&location.model))?;
         Ok(Loaded {
             tokenizer,
-            compiled: ffi::compiled(&location.model)?,
+            compiled,
+            lock,
             functions: PerLength::new(LENGTHS.len()),
         })
     }
@@ -130,12 +145,19 @@ impl Loaded {
             .iter()
             .position(|&length| length == padded.length)
             .context("no model function for this length")?;
-        let compiled = &self.compiled;
+        let (compiled, lock) = (&self.compiled, &self.lock);
         let function = self.functions.get(index, || {
-            ffi::Function::load(compiled, &format!("{FUNCTION_PREFIX}{}", LENGTHS[index]))
+            let name = format!("{FUNCTION_PREFIX}{}", LENGTHS[index]);
+            in_turn(lock, || ffi::Function::load(compiled, &name))
         })?;
         function.predict(&padded.input_ids, &padded.attention_mask, dims)
     }
+}
+
+/// `work` while no other process does work of the same `lock`.
+fn in_turn<T>(lock: &Path, work: impl FnOnce() -> T) -> T {
+    let _turn = Turn::take(lock, TURN_WAIT);
+    work()
 }
 
 #[cfg(test)]
@@ -173,6 +195,16 @@ mod tests {
         assert_eq!(made.get(), 2, "the longest when it comes, the middle never");
         assert!(per_length.get(3, || make(1)).is_err());
         assert_eq!(made.get(), 2, "past the lengths nothing is made");
+    }
+
+    #[test]
+    fn work_waits_for_its_turn_and_is_done_where_no_lock_can_be_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("m.lock");
+        let free = |file: &Path| Turn::take(file, Duration::from_millis(20)).is_some();
+        assert!(!in_turn(&lock, || free(&lock)), "held while it works");
+        assert!(Turn::take(&lock, TURN_WAIT).is_some(), "given back");
+        assert_eq!(in_turn(&dir.path().join("none/m.lock"), || 7), 7);
     }
 
     #[test]

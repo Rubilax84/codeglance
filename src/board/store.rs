@@ -3,17 +3,17 @@
 //! of it sits inside a repository. `board.jsonl` holds the entries, one a
 //! line, appended; `present/<pid>` marks a process at the board while it
 //! runs (`marks`); `root` names the repository for whoever looks at the folders;
-//! `board.lock` gives its writers their turns (`turn`).
+//! `board.lock` gives its writers their turns (`writers_turn`).
 //! Everything 0600 in folders 0700: agents write what they decided there.
 
 use super::entry::{Entry, Kind};
 use super::lapse::lapsed;
 use super::marks::Marks;
 use super::presence::{Mark, MarkGuard, parent};
-use super::turn::{TURN_WAIT, Turn};
 use crate::hash::path_key;
 use crate::home::home;
 use crate::sessions::session_dir::{PRIVATE_FILE_MODE, create_private_dir};
+use crate::turn::Turn;
 use anyhow::{Context, Result};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
@@ -23,6 +23,10 @@ use std::time::{Duration, UNIX_EPOCH};
 
 /// Where every repository's board is kept, under the home directory.
 pub const BOARDS_DIR: &str = ".cache/codeglance/board";
+const LOCK_FILE: &str = "board.lock";
+/// How long a writer waits for its turn. A turn is one line appended, or
+/// a quarter megabyte rewritten: far less than this.
+const TURN_WAIT: Duration = Duration::from_secs(2);
 const ENTRIES_FILE: &str = "board.jsonl";
 const ROOT_FILE: &str = "root";
 /// Past this size the board drops what is older than `KEPT`.
@@ -74,7 +78,7 @@ impl Board {
     }
 
     /// Adds `entry`; the board is made on its first entry. The line is
-    /// written in the writer's turn (`Turn`), so no prune drops it; when
+    /// written in the writer's turn (`writers_turn`), so no prune drops it; when
     /// the turn does not come within `TURN_WAIT` it is written all the
     /// same and the prune is skipped: a board a little larger is better
     /// than a claim nobody sees.
@@ -82,7 +86,7 @@ impl Board {
         self.make(root)?;
         let file = self.dir.join(ENTRIES_FILE);
         let line = format!("{}\n", serde_json::to_string(entry)?);
-        let turn = Turn::take(&self.dir, TURN_WAIT);
+        let turn = writers_turn(&self.dir);
         private_file(&file, true)?
             .write_all(line.as_bytes())
             .context("the board could not be written")?;
@@ -221,6 +225,15 @@ fn private_file(file: &Path, append: bool) -> Result<fs::File> {
     options
         .open(file)
         .with_context(|| format!("{} could not be written", file.display()))
+}
+
+/// A writer's turn at the board in `dir`. An append and the prune that
+/// rewrites the file both take it: a line appended while a prune had read
+/// the file and not yet renamed its rewrite over it would go into the file
+/// the rename unlinks, and a lost claim or release is two agents editing
+/// one file unwarned. `None` when it did not come within `TURN_WAIT`.
+pub(crate) fn writers_turn(dir: &Path) -> Option<Turn> {
+    Turn::take(&dir.join(LOCK_FILE), TURN_WAIT)
 }
 
 #[cfg(test)]
@@ -480,7 +493,7 @@ mod tests {
         let old = Entry::note("a 1", "older than the board keeps", 1).unwrap();
         board.append(&old, &root).unwrap();
         let board = board.pruned_past(1);
-        let held = Turn::take(board.dir(), TURN_WAIT).unwrap();
+        let held = writers_turn(board.dir()).unwrap();
         board.append(&writer_claim("b 2", 0, now), &root).unwrap();
         assert_eq!(board.entries().len(), 2, "written, nothing pruned");
         drop(held);

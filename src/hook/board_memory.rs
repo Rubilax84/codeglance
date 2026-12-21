@@ -1,7 +1,7 @@
 //! The files a session keeps of the board in its own folder: what it saw,
 //! its name there, the claims it heard of and its repository.
 
-use crate::board::{Board, TURN_WAIT, Turn};
+use crate::board::{Board, writers_turn};
 use crate::repo::Root;
 use crate::sessions::{session_dir, session_name, subagent_name};
 use serde_json::Value;
@@ -53,13 +53,13 @@ impl Memory {
     }
 
     /// Adds one to the number kept in `name`, in the board's own turn
-    /// (`Turn`) so two hooks at once lose no count; without the turn
-    /// within `TURN_WAIT` it counts all the same.
+    /// (`writers_turn`) so two hooks at once lose no count; without it in
+    /// time it counts all the same.
     pub(super) fn increment(&self, name: &str) {
         if session_dir::create_private_dir(&self.dir).is_err() {
             return;
         }
-        let _turn = Turn::take(&self.dir, TURN_WAIT);
+        let _turn = writers_turn(&self.dir);
         let kept: usize = self
             .read(name)
             .and_then(|text| text.trim().parse().ok())
