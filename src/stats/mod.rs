@@ -41,6 +41,7 @@ pub use claude::{session, sessions};
 pub use codex::sessions as codex_sessions;
 pub use cost::Cost;
 pub use episodes::{Episode, EpisodeSummary, Episodes};
+pub use ledger::SearchFollowups;
 pub use other::{Breakdown, Bucket, Turns, read_group};
 pub use rebuilds::{ChangedRebuild, Rebuilds};
 pub use timestamp::epoch_seconds;
@@ -54,6 +55,7 @@ use std::path::{Path, PathBuf};
 pub struct Counts {
     /// By tool or command.
     pub codeglance: BTreeMap<String, usize>,
+    pub search_followups: SearchFollowups,
     pub definition_greps: usize,
     pub excluded_greps: usize,
     pub grep: usize,
@@ -113,6 +115,7 @@ impl Counts {
         for (kind, bytes) in &other.output {
             self.add_output(kind, *bytes);
         }
+        self.search_followups.merge(&other.search_followups);
         self.breakdown.merge(&other.breakdown);
         self.episodes.merge(&other.episodes);
         self.cost.merge(&other.cost);
@@ -211,6 +214,7 @@ pub fn adoption(sessions: &[Session]) -> serde_json::Value {
     let unknown = total.saturating_sub(counts.definition_greps);
     serde_json::json!({
         "codeglance": groups,
+        "search_followups": counts.search_followups,
         "excluded_greps": counts.excluded_greps,
         "definition_greps": counts.definition_greps,
         "ambiguous_greps": unknown,

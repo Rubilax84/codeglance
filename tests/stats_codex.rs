@@ -713,3 +713,46 @@ fn two_lists_newest_first_merge_newest_first_each_keeping_its_order() {
         .collect();
     assert_eq!(names, ["bbbb2222", ID, "aaaa1111"]);
 }
+
+#[test]
+fn search_followups_exclude_parallel_calls_new_turns_and_late_calls() {
+    let home = Home::new();
+    let at = |m: u8| format!("2026-12-01T10:{m:02}:00Z");
+    let search = |m, id: &str| function_call(&at(m), id, "mcp__codeglance__search_code", json!({}));
+    let path = home.rollout(
+        "2026/12/01",
+        ID,
+        &[
+            meta(ID, &home.project, &at(0)),
+            search(0, "abandoned"),
+            item(&at(0), json!({"type":"message","role":"user","content":[]})),
+            search(0, "a"),
+            search(0, "b"),
+            output(&at(0), "b", ""),
+            output(&at(0), "a", ""),
+            search(1, "c"),
+            output(&at(1), "c", ""),
+            item(&at(1), json!({"type":"message","role":"user","content":[]})),
+            search(2, "d"),
+            output(&at(2), "d", ""),
+            search(5, "e"),
+            output(&at(5), "e", ""),
+            search(7, "f"),
+            output(&at(7), "f", ""),
+            function_call(&at(8), "g", "exec_command", json!({"cmd":"cargo test"})),
+        ],
+    );
+    let summary =
+        |window| codeglance::stats::adoption(&codex_sessions(std::slice::from_ref(&path), window));
+    assert_eq!(
+        summary(Window::Whole)["search_followups"],
+        json!({
+            "search_again":1, "read_or_navigate":0, "grep_or_lsp":0, "other":1
+        })
+    );
+    let since = codeglance::stats::epoch_seconds(&at(6)).unwrap();
+    assert_eq!(
+        summary(Window::Since(since))["search_followups"]["search_again"],
+        0
+    );
+}

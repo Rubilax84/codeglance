@@ -122,6 +122,9 @@ fn count(
             continue;
         }
         let counted = cut.admits(&event);
+        let prompt =
+            event["type"] == USER && super::reads::has_user_text(&event["message"]["content"]);
+        ledger.event(&event, counted && !prompt);
         let counts: &mut Counts = match counted {
             true => &mut *counts,
             false => &mut dropped,

@@ -18,10 +18,15 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 const DATE_CHARS: usize = 10;
-/// A line counts only if it holds one of these; the rest (messages,
+/// A line counts only if it holds one of these; the rest (assistant messages,
 /// reasoning, the instructions) are not parsed.
 const MARKS: &[&str] = &[
     "\"session_meta\"",
+    "\"user\"",
+    "\"user_message\"",
+    "\"task_started\"",
+    "\"task_complete\"",
+    "\"turn_aborted\"",
     "\"function_call",
     "\"local_shell_call\"",
     "\"custom_tool_call",
@@ -102,7 +107,18 @@ impl Reader {
             true => &mut self.counts,
             false => &mut self.dropped,
         };
-        match record::of(event) {
+        let record = record::of(event);
+        let payload = &event["payload"];
+        let boundary = matches!(
+            payload["type"].as_str(),
+            Some("user_message" | "task_started" | "turn_aborted" | "task_complete")
+        ) || (payload["type"] == "message" && payload["role"] == "user");
+        // Script items have completion times only. They may have run in parallel.
+        self.ledger.event(
+            event,
+            counted && !boundary && !matches!(record, Record::Done { .. }),
+        );
+        match record {
             Record::Call { id, name, input } => {
                 let made = count_call(
                     &mut self.development,

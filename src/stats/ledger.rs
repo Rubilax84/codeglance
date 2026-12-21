@@ -6,6 +6,44 @@ use super::{Call, Counts, read_file, read_group};
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// First counted tool after a semantic search returned, within two minutes.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SearchFollowups {
+    pub search_again: usize,
+    pub read_or_navigate: usize,
+    pub grep_or_lsp: usize,
+    pub other: usize,
+}
+
+impl SearchFollowups {
+    pub(super) fn merge(&mut self, other: &Self) {
+        self.search_again += other.search_again;
+        self.read_or_navigate += other.read_or_navigate;
+        self.grep_or_lsp += other.grep_or_lsp;
+        self.other += other.other;
+    }
+
+    fn record(&mut self, call: &Call) {
+        match call {
+            Call::Codeglance(name) => match super::group(name) {
+                "semantic" => self.search_again += 1,
+                "definitions" | "implementations" | "uses" | "outlines" => {
+                    self.read_or_navigate += 1
+                }
+                _ => self.other += 1,
+            },
+            Call::ReadWhole | Call::ReadRange => self.read_or_navigate += 1,
+            Call::Grep | Call::GrepInBash | Call::Lsp => self.grep_or_lsp += 1,
+            Call::Other(_) => self.other += 1,
+        }
+    }
+}
+
+enum Search {
+    Waiting(String),
+    Returned(i64),
+}
+
 enum Detail {
     None,
     Other(String),
@@ -13,6 +51,7 @@ enum Detail {
 }
 
 struct Asked {
+    turn: usize,
     kind: &'static str,
     detail: Detail,
 }
@@ -20,9 +59,24 @@ struct Asked {
 #[derive(Default)]
 pub(super) struct Ledger {
     asked: HashMap<String, Asked>,
+    turn: usize,
+    search: Option<Search>,
+    now: Option<i64>,
 }
 
 impl Ledger {
+    /// Break the chain at prompts, window boundaries and calls whose
+    /// start order is unknown. Output accounting still needs the pending ids.
+    pub fn event(&mut self, event: &Value, track: bool) {
+        if !track {
+            self.turn += 1;
+            self.search = None;
+            self.now = None;
+            return;
+        }
+        self.now = event["timestamp"].as_str().and_then(super::epoch_seconds);
+    }
+
     /// Counts the breakdown of `call`, the tool `name` given `input`, and
     /// keeps it under `id` for its answer; one without an id waits for none.
     pub fn ask(
@@ -33,6 +87,19 @@ impl Ledger {
         call: &Call,
         counts: &mut Counts,
     ) {
+        // A later call invalidates any search still waiting for its result.
+        if let (Some(Search::Returned(at)), Some(now)) = (self.search.take(), self.now)
+            && (0..=120).contains(&(now - at))
+        {
+            counts.search_followups.record(call);
+        }
+        if self.now.is_some()
+            && matches!(call, Call::Codeglance(name) if super::group(name) == "semantic")
+            // An unanswered call from an earlier turn must not block later searches.
+            && self.asked.values().all(|ask| ask.turn != self.turn)
+        {
+            self.search = id.map(|id| Search::Waiting(id.to_owned()));
+        }
         let detail = match call {
             Call::Other(key) => Detail::Other(key.clone()),
             Call::ReadWhole | Call::ReadRange => {
@@ -44,7 +111,14 @@ impl Ledger {
         };
         if let Some(id) = id {
             let kind = call.kind();
-            self.asked.insert(id.to_owned(), Asked { kind, detail });
+            self.asked.insert(
+                id.to_owned(),
+                Asked {
+                    turn: self.turn,
+                    kind,
+                    detail,
+                },
+            );
         }
     }
 
@@ -56,6 +130,9 @@ impl Ledger {
         let Some(call) = self.asked.remove(id) else {
             return false;
         };
+        if matches!(&self.search, Some(Search::Waiting(key)) if key == id) {
+            self.search = self.now.map(Search::Returned);
+        }
         counts.add_output(call.kind, bytes);
         match call.detail {
             Detail::Other(key) => counts.breakdown.add_other_bytes(&key, bytes),

@@ -65,6 +65,14 @@ the lookups for a definition, and `null` when more than 30 in a hundred of the
 greps counted are ambiguous. With `--json` the same object is added to the
 full report under `adoption`.
 
+`search_followups` counts the first tool called within 120 seconds after a
+semantic search returns in the same transcript and user turn. It groups
+calls into `search_again`, `read_or_navigate`, `grep_or_lsp` and `other`.
+A second search can explore a different question. The count alone cannot
+measure search failures. Searches with overlapping calls, missing timestamps
+or only Codex script completion records are skipped. The report uses existing
+local transcripts and saves no queries or results.
+
 `--sessions N` sets how many (10 by default). Only counts are printed: no
 command, path or text from a transcript. A gigabyte of transcripts
 takes about a second.

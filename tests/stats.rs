@@ -262,6 +262,7 @@ fn a_session_counts_its_lookups_and_its_subagents_and_nothing_else() {
     assert_eq!(
         found.counts,
         Counts {
+            search_followups: Default::default(),
             definition_greps: 0,
             excluded_greps: 0,
             codeglance,
@@ -1751,4 +1752,47 @@ fn adoption_separates_coordination_and_withholds_uncertain_shares() {
     s.counts.grep += 1;
     assert!(summary(&s)["definition_share"].is_null());
     assert!(codeglance::stats::adoption(&[])["definition_share"].is_null());
+}
+
+#[test]
+fn search_followups_require_a_returned_search_and_stop_at_a_new_prompt() {
+    let config = Config::new();
+    let at = |n: u8| format!("2026-12-01T10:00:{n:02}Z");
+    let answer = |n| {
+        let mut event: Value = serde_json::from_str(&answers(&[(
+            &format!("{}-0", at(n)),
+            json!("private output"),
+        )]))
+        .unwrap();
+        event["timestamp"] = json!(at(n + 1));
+        event.to_string()
+    };
+    let search = ("Bash", json!({"command":"codeglance search private_query"}));
+    let path = config.write(
+        "ad0f7101.jsonl",
+        &[
+            calls(&at(0), std::slice::from_ref(&search)),
+            answer(0),
+            calls(&at(2), &[("mcp__codeglance__search_code", json!({}))]),
+            answer(2),
+            calls(&at(4), &[("Read", json!({"file_path":"secret.rs"}))]),
+            answer(4),
+            calls(&at(6), std::slice::from_ref(&search)),
+            answer(6),
+            prompt(&at(8), "another task"),
+            calls(&at(9), &[search]),
+            answer(9),
+            calls(&at(11), &[("Grep", json!({}))]),
+        ],
+    );
+    let s = session(&path, Window::Whole, None).unwrap();
+    let report = codeglance::stats::adoption(&[s]);
+    assert_eq!(
+        report["search_followups"],
+        json!({
+            "search_again":1, "read_or_navigate":1, "grep_or_lsp":1, "other":0
+        })
+    );
+    assert!(!report.to_string().contains("private"));
+    assert!(!report.to_string().contains("secret.rs"));
 }
