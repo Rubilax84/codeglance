@@ -109,9 +109,15 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Dead { target: given } => {
             Tools::standard(&root).dead_code(target(given).as_deref())?
         }
-        Command::Map { target, budget } => {
-            Tools::standard(&root).map_project(&here.target(&target), budget.map(|b| b as usize))?
-        }
+        Command::Map {
+            target,
+            budget,
+            architecture,
+        } => Tools::standard(&root).project_view(
+            &here.target(&target),
+            budget.map(|b| b as usize),
+            architecture,
+        )?,
         Command::File { path, compact } => {
             let tools = Tools::standard(&root);
             if compact {

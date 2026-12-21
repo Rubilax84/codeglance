@@ -36,15 +36,34 @@ The MCP equivalent is `search_code` with
 The response includes three locations at most and an excerpt of the first
 declaration (up to 40 lines and 2,800 source characters). The target limits
 the ranked matches. Links can cross that target within the repository.
+For long declarations, the excerpt keeps the opening lines and can jump
+to a later match among the first 120 lines. Line numbers and ellipses
+mark gaps. Different excerpts have different implementation IDs.
 
 Codeglance checks the declaration's references against local and imported
-definitions. It lists up to five dependencies, five uses per level and
+definitions. It prioritizes names matching the query and lists up to five
+direct dependencies. At depth two or more it follows up to two of these
+functions or methods and shows up to five additional locations marked
+`Via`. Cycles and repeated locations are skipped. It lists five uses per level and
 five test locations. Set `--depth 1` through `--depth 5` with `--context`
 to change the default of three levels. MCP accepts the same `depth`. The first 120
 source lines supply candidate dependency names. Import evidence and local
 bindings help filter unrelated matches. Dynamic dispatch, aliases and
 ambiguous names can leave gaps. These links are navigation hints.
 The extra repository scans run only when context is requested.
+
+### Architecture map
+
+Run `codeglance map src --architecture --budget 800` or call `map_project`
+with `{"target":"src","architecture":true,"budget_tokens":800}`.
+Each row groups files directly in a directory, with a likely entry file,
+up to three representative exports and up to five outgoing directories.
+The arrow points from the directory using a name to the one exporting it.
+Incoming counts are distinct directories within the selected scope.
+This estimate excludes ambiguous exports in scope and very common names.
+Name collisions, aliases and dynamic dispatch can still mislead it.
+The default budget is about 800 tokens. The heading and omission count
+remain visible even with tiny budgets.
 
 ### Before editing
 
@@ -94,6 +113,14 @@ for changes every three seconds and processes up to four queued paths
 per check. The initial full index still uses `codeglance index`.
 Set `CODEGLANCE_BACKGROUND_INDEX=0` before starting the MCP server
 to disable polling. CLI searches do not start a background worker.
+
+### Ranking related definitions
+
+For descriptions of six or more words, a close candidate can move ahead
+of a helper it references when its name better matches the query. The
+check uses code locations and local or import evidence. If several
+matching constants belong to one type, the type can move ahead of them.
+These checks only reorder existing results.
 
 ### English query expansion
 

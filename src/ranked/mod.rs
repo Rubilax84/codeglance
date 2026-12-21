@@ -6,6 +6,7 @@
 //! the order is approximate, and the map says so. A name in a tenth of
 //! the code or more is taken for another symbol's and counts for nothing.
 
+pub(crate) mod architecture;
 use crate::named::Naming;
 use crate::outline::{Outline, Symbol};
 use crate::render::{map_header, map_line};

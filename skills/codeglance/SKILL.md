@@ -19,7 +19,10 @@ For example, if asked “Где повторяется загрузка в uploa
 For implementation work use `codeglance search --context "retry failed upload"`
 or `search_code` with `context: true` to see the top implementation and its
 related definitions, callers and tests. The target limits search results.
-Links can cross the target within that repository.
+Links can cross the target within that repository. Follow `Via` locations
+to see the next dependency. For a directory overview, use
+`codeglance map src --architecture --budget 800` or `map_project` with
+`architecture: true`. Check inferred edges with `find_uses` before editing.
 Before changing a known symbol, use `codeglance uses NAME --impact` or
 `find_uses` with `impact: true`. Context and pre-edit impact follow three
 levels by default. Request up to five when tracing indirect tests.

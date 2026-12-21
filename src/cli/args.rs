@@ -49,6 +49,9 @@ pub enum Command {
     /// One line per file of a project, directory or file.
     Map {
         target: String,
+        /// Group files by directory and show likely dependencies and entry points.
+        #[arg(long)]
+        architecture: bool,
         /// Fit the map in about N tokens: the files and definitions other
         /// files name most come first, the rest is counted.
         #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]

@@ -800,3 +800,55 @@ fn an_unchanged_context_receipt_still_refreshes_tests_and_detects_edits_beyond_t
         "{edited}"
     );
 }
+
+#[test]
+fn context_follows_two_imports_and_stops_at_the_requested_depth() {
+    let repo = TempRepo::new();
+    repo.write("a.ts","import { prepare } from './b';\nexport function submit() { return prepare(); }\n")
+        .write("b.ts","import { write } from './c';\nimport { submit } from './a';\nexport function prepare() { return write() || submit(); }\n")
+        .write("c.ts","export function write() { return true; }\n").commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let ask = |depth| {
+        search
+            .context_at("submit", Some("a.ts"), depth, &[])
+            .unwrap()
+    };
+    let answer = ask(2);
+    assert!(answer.contains("Via prepare  c.ts:1 write"), "{answer}");
+    assert!(!answer.contains("Via prepare  a.ts"), "{answer}");
+    assert!(!ask(1).contains("Via prepare"));
+}
+
+#[test]
+fn query_specific_excerpts_keep_the_signature_and_have_separate_receipts() {
+    let repo = TempRepo::new();
+    repo.write(
+        "src/main.rs",
+        &format!(
+            "fn submit() {{\n{}  retry_payment();\n{}  cancel_order();\n}}\n",
+            "  wait();\n".repeat(48),
+            "  wait();\n".repeat(42)
+        ),
+    )
+    .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let ask = |q, seen: &[String]| search.context_at(q, None, 2, seen).unwrap();
+    let first = ask("submit retry payment", &[]);
+    assert!(
+        first.contains("1 | fn submit")
+            && first.contains("50 |   retry_payment();")
+            && !first.contains("cancel_order();"),
+        "{first}"
+    );
+    let id = first
+        .lines()
+        .find_map(|l| l.strip_prefix("Implementation  "))
+        .unwrap()
+        .to_owned();
+    let second = ask("submit cancel order", &[id]);
+    assert!(
+        second.contains("cancel_order();") && !second.contains("Unchanged"),
+        "{second}"
+    );
+    assert!(second.lines().filter(|line| line.contains(" | ")).count() <= 40);
+}

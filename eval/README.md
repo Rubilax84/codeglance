@@ -463,3 +463,30 @@ debug run, so only K = 10 went to the held and name sets.
 Both comparisons had zero first-place wins and one loss. Rendered token
 totals with o200k_base were unchanged at 14,355 and 7,441. The experiment
 remains confined to evaluation.
+
+### Linked ranking evaluation against e242336
+
+The baseline missed first place 46 times on 120 questions. Of those,
+12 answers ranked second or third, 20 ranked fourth through tenth, and
+14 were absent from the ten. A reranker alone cannot recover those 14.
+
+| Corpus | First before | Places 2–3 | Places 4–10 | Outside ten | First after |
+|---|---:|---:|---:|---:|---:|
+| codeglance | 13 | 4 | 1 | 2 | 13 |
+| httpx | 29 | 3 | 7 | 1 | 29 |
+| ripgrep | 8 | 2 | 6 | 4 | 10 |
+| zod | 24 | 3 | 6 | 7 | 24 |
+
+Inspecting the 19 tune misses with `--split tune --audit 10` showed
+cases where a helper beat the function using it and constants beat
+their shared owner. The first experiment also promoted a test and a
+caller matching a short word. Excluding test uses and requiring longer
+terms for caller promotion removed both losses.
+
+On the same pinned corpora the final change moved two ripgrep answers
+from places 2 and 4 to first. Tune went from 41 to 43 of 60. Held stayed
+at 33 of 60 and name queries at 22 of 30. Only aggregate held results
+were examined. Overall MRR rose from 0.6847 to 0.6951 and top ten stayed
+at 106 of 120. Both wins were on tune, so the experiment provides no
+evidence of a gain on unseen queries. Reproduce with the ordinary JSON
+evaluation above, then repeat with `--questions identifier_questions.jsonl`.

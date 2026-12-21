@@ -60,6 +60,20 @@ impl Tools {
     /// outlined; with one, every file is, and the code of the repository
     /// read once more to rank them (`ranked`).
     pub fn map_project(&self, target: &str, budget: Option<usize>) -> Result<String> {
+        self.project_view(target, budget, false)
+    }
+
+    pub fn project_view(
+        &self,
+        target: &str,
+        budget: Option<usize>,
+        architecture: bool,
+    ) -> Result<String> {
+        let budget = if architecture {
+            Some(budget.unwrap_or(800))
+        } else {
+            budget
+        };
         let repo = self.scan()?;
         let scope = scope::resolve(&repo, &nx::discover(&repo), target)?;
         let paths: Vec<&str> = match &scope {
@@ -78,7 +92,12 @@ impl Tools {
             None => render::project_map(&scope, &rows, paths.len() - rows.len()),
             Some(budget) => {
                 let naming = Naming::find(&repo, &self.outlines, &ranked::exported_names(&rows))?;
-                ranked::fitted(&scope, &ranked::rank(&rows, &naming), budget)
+                let files = ranked::rank(&rows, &naming);
+                if architecture {
+                    ranked::architecture::render(&files, &naming, budget)
+                } else {
+                    ranked::fitted(&scope, &files, budget)
+                }
             }
         })
     }

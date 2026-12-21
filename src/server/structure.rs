@@ -26,6 +26,9 @@ pub struct ListProjectsArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapProjectArgs {
+    /// Group files by directory with entry points and likely dependency edges.
+    #[serde(default)]
+    pub architecture: bool,
     /// Project name or import alias, or a directory or file path from the repository root (in a folder of repositories, absolute or from the folder).
     pub target: String,
     /// Optional: fit the map in about this many tokens, most-used files first.
@@ -107,7 +110,7 @@ impl Server {
     )]
     fn map_project(&self, Parameters(args): Parameters<MapProjectArgs>) -> CallToolResult {
         self.about(&args.at, Some(&args.target), |tools| {
-            tools.map_project(&args.target, args.budget_tokens)
+            tools.project_view(&args.target, args.budget_tokens, args.architecture)
         })
     }
 

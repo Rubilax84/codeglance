@@ -986,3 +986,43 @@ fn automatic_reads_are_local_to_the_client_and_refresh_per_definition() {
     assert!(read(&mut other, 2).contains("return 20;"));
     other.finish();
 }
+
+#[test]
+fn architecture_shows_direction_and_skips_ambiguous_exports_in_cli_and_mcp() {
+    let repo = TempRepo::new();
+    repo.write("src/app/index.ts","import { payInvoice } from '../billing/api';\nexport function start() { payInvoice(); duplicate(); }\n")
+    .write("src/billing/api.ts","export function payInvoice() {}\n")
+    .write("src/a/a.ts","export function duplicate() {}\n")
+    .write("src/b/b.ts","export function duplicate() { return 1; }\n").commit();
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let (failed, map) = client.call(
+        2,
+        "map_project",
+        json!({"target":"src","architecture":true}),
+    );
+    assert!(!failed, "{map}");
+    let app = map.lines().find(|s| s.starts_with("src/app ")).unwrap();
+    assert!(
+        app.contains("entry index.ts -> src/billing | start"),
+        "{map}"
+    );
+    assert!(map.contains("src/billing (1 file, 1 incoming)"), "{map}");
+    let output = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .current_dir(repo.root())
+        .args(["map", "src", "--architecture"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim_end(), map);
+    let (_, small) = client.call(
+        3,
+        "map_project",
+        json!({"target":"src","architecture":true,"budget_tokens":40}),
+    );
+    assert!(
+        small.contains("directories omitted") && small.len() <= 160,
+        "{small}"
+    );
+    client.finish();
+}

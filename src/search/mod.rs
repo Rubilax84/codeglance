@@ -8,6 +8,7 @@ mod expand;
 mod fuse;
 mod hybrid;
 mod identifier;
+mod linked;
 mod prior;
 pub mod progress;
 mod promise;
@@ -146,6 +147,7 @@ impl Search {
                     &repo,
                     &self.index.outlines,
                     hit,
+                    query,
                     depth,
                     seen,
                     issued,
@@ -235,6 +237,7 @@ impl Search {
         }
         if weights == WEIGHTS {
             expand::apply(query, &mut hits);
+            linked::apply(repo, &self.index.outlines, query, &mut hits);
         }
         self.worker.start(self, repo);
         Ok(Ranked { hits, unindexed })
