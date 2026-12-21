@@ -317,6 +317,9 @@ pub enum Command {
         /// Audit the first 20 hits and rerank K by comments and signatures (JSON).
         #[arg(long, value_parser = clap::value_parser!(u8).range(10..=20))]
         audit: Option<u8>,
+        /// Compare query and header embeddings instead of BM25 in the audit.
+        #[arg(long, requires = "audit")]
+        semantic: bool,
         /// The rows and every question's places as one JSON object.
         #[arg(long)]
         json: bool,

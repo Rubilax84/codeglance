@@ -55,13 +55,16 @@ pub fn read(grammar: &Language, source: &str) -> Regions {
         Ok(()) => parser.parse(source, None),
         Err(_) => None,
     };
+    tree.map_or_else(Regions::default, |tree| from_tree(tree.root_node(), source))
+}
+
+/// Reuse a syntax tree already parsed from this exact source.
+pub(crate) fn from_tree(root: Node<'_>, source: &str) -> Regions {
     let mut walker = Walker {
         source: source.as_bytes(),
         regions: Regions::default(),
     };
-    if let Some(tree) = tree {
-        walker.node(tree.root_node(), Depth::within(MOST_SYNTAX_NESTED));
-    }
+    walker.node(root, Depth::within(MOST_SYNTAX_NESTED));
     walker.regions
 }
 

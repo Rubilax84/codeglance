@@ -1,7 +1,7 @@
 //! The bounded hook worker can also be run directly for offline evaluation.
 use super::{args::Cli, model};
 use anyhow::Result;
-use codeglance::hook::prompt_context::{MAX_INPUT, candidate, locations};
+use codeglance::hook::prompt_context::{MAX_INPUT, candidate, linked_locations, locations};
 use codeglance::repo::{Repo, Root};
 use codeglance::search::Search;
 use std::io::Read;
@@ -18,7 +18,14 @@ pub fn preview(cli: &Cli) -> Result<()> {
     let root = Root::Repository(Repo::toplevel(&dir)?);
     let model = model::required(&cli.model, &cli.tokenizer)?;
     let ranked = Search::standard(&root, model).ranked_existing(&task)?;
-    if let Some(text) = locations(&ranked.hits) {
+    let output = if std::env::var("CODEGLANCE_LINKED_CONTEXT").as_deref() == Ok("1") {
+        linked_locations(&ranked.hits, |path| {
+            root.source().scan().ok()?.read(path).ok()
+        })
+    } else {
+        locations(&ranked.hits)
+    };
+    if let Some(text) = output {
         println!("{text}");
     }
     Ok(())

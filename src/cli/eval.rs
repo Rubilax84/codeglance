@@ -14,13 +14,13 @@ use std::path::Path;
 pub enum Output {
     Table,
     Json,
-    Audit(u8),
+    Audit(u8, bool),
 }
 
 impl Output {
-    pub fn new(json: bool, audit: Option<u8>) -> Self {
+    pub fn new(json: bool, audit: Option<u8>, semantic: bool) -> Self {
         match audit {
-            Some(k) => Self::Audit(k),
+            Some(k) => Self::Audit(k, semantic),
             None if json => Self::Json,
             None => Self::Table,
         }
@@ -47,8 +47,15 @@ pub fn print(
         let kept = CacheDir::under(&cache, root.dir());
         Ok(Search::kept_in(root, embedder.clone(), &kept, &kept))
     };
-    if let Output::Audit(k) = output {
-        let rows = eval::audit::run(&set, corpora, &open, &mut |line| eprintln!("{line}"), k)?;
+    if let Output::Audit(k, semantic) = output {
+        let rows = eval::audit::compare(
+            &set,
+            corpora,
+            &open,
+            &mut |line| eprintln!("{line}"),
+            k,
+            semantic.then_some(embedder.as_ref()),
+        )?;
         println!("{}", serde_json::to_string(&rows)?);
         return Ok(());
     }

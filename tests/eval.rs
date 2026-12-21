@@ -445,3 +445,34 @@ fn audit_reports_the_same_baseline_and_checks_labels_after_ranking() {
         }
     }
 }
+
+#[test]
+fn semantic_audit_embeds_only_the_candidate_headers_after_search() {
+    let (corpora, head) = corpora_with_shop();
+    let cache = tempfile::tempdir().unwrap();
+    let set = Set::new(
+        manifest(&head),
+        questions(&[("save the order in the database", "src/orders.ts", 2, "tune")]),
+    )
+    .unwrap();
+    let embedder = FakeEmbedder::new("search");
+    let header_model = FakeEmbedder::new("headers");
+    let open = |root: &Root| {
+        let kept = CacheDir::under(cache.path(), root.dir());
+        Ok(Search::kept_in(root, embedder.clone(), &kept, &kept))
+    };
+    let rows = eval::audit::compare(
+        &set,
+        corpora.path(),
+        &open,
+        &mut |_| {},
+        10,
+        Some(header_model.as_ref()),
+    )
+    .unwrap();
+    assert_eq!(rows[0]["semantic"], true);
+    assert_eq!(rows[0]["before"], 1);
+    assert_eq!(header_model.queries(), 1);
+    assert_eq!(header_model.texts(), 3);
+    assert_eq!(embedder.queries(), 1);
+}

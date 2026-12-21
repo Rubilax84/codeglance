@@ -11,6 +11,7 @@ mod names;
 mod read;
 
 pub use cache::{CodeRegions, DiskRegions, MemoryRegions, REGIONS_FOLDER, RegionCache};
+pub(crate) use read::from_tree;
 pub use read::read;
 
 use serde::{Deserialize, Serialize};

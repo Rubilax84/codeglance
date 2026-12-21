@@ -2,6 +2,7 @@
 //! both orders against the same file/line answers as ordinary evaluation.
 
 use super::{Set, question::Question, score, visit};
+use crate::embed::Embedder;
 use crate::lexical::{self, Bag};
 use crate::render::search_hits;
 use crate::repo::{Repo, Root};
@@ -24,6 +25,18 @@ pub fn run(
     said: &mut dyn FnMut(String),
     k: u8,
 ) -> Result<Vec<Value>> {
+    compare(set, corpora, open, said, k, None)
+}
+
+/// With a model, use its query/code encoder pair for the header experiment.
+pub fn compare(
+    set: &Set,
+    corpora: &Path,
+    open: &dyn Fn(&Root) -> Result<Search>,
+    said: &mut dyn FnMut(String),
+    k: u8,
+    model: Option<&dyn Embedder>,
+) -> Result<Vec<Value>> {
     let k = usize::from(k);
     ensure!(
         (TOP..=DEPTH).contains(&k),
@@ -33,14 +46,20 @@ pub fn run(
     visit(set, corpora, open, said, |root, search, questions| {
         let repo = root.source().scan()?;
         for question in questions {
-            rows.push(measure(search, &repo, question, k)?);
+            rows.push(measure(search, &repo, question, k, model)?);
         }
         Ok(())
     })?;
     Ok(rows)
 }
 
-fn measure(search: &Search, repo: &Repo, q: &Question, k: usize) -> Result<Value> {
+fn measure(
+    search: &Search,
+    repo: &Repo,
+    q: &Question,
+    k: usize,
+    model: Option<&dyn Embedder>,
+) -> Result<Value> {
     let start = Instant::now();
     let ranked = search.rank(&q.q, None, WEIGHTS, false, DEPTH)?;
     let search_us = start.elapsed().as_micros();
@@ -50,7 +69,7 @@ fn measure(search: &Search, repo: &Repo, q: &Question, k: usize) -> Result<Value
     );
     let hits = ranked.hits;
     let start = Instant::now();
-    let reordered = rerank(repo, &q.q, &hits[..k.min(hits.len())])?;
+    let reordered = rerank(repo, &q.q, &hits[..k.min(hits.len())], model)?;
     let rerank_us = start.elapsed().as_micros();
 
     let matches = |hit: &Hit| q.answers().any(|a| score::covers(hit, a));
@@ -64,7 +83,7 @@ fn measure(search: &Search, repo: &Repo, q: &Question, k: usize) -> Result<Value
         .collect();
     let display = |items: &[Hit]| search_hits(&items[..TOP.min(items.len())], 0);
     Ok(json!({
-        "corpus": q.corpus, "split": q.split, "query": q.q, "k": k,
+        "semantic": model.is_some(), "corpus": q.corpus, "split": q.split, "query": q.q, "k": k,
         "rank20": hits.iter().position(matches).map(|i| i + 1),
         "before": score::rank(&hits, q), "after": score::rank(&reordered, q),
         "multiple_labels": !q.also.is_empty(),
@@ -73,9 +92,14 @@ fn measure(search: &Search, repo: &Repo, q: &Question, k: usize) -> Result<Value
     }))
 }
 
-fn rerank(repo: &Repo, query: &str, hits: &[Hit]) -> Result<Vec<Hit>> {
+fn rerank(
+    repo: &Repo,
+    query: &str,
+    hits: &[Hit],
+    model: Option<&dyn Embedder>,
+) -> Result<Vec<Hit>> {
     let mut files = HashMap::new();
-    let mut bags = Vec::with_capacity(hits.len());
+    let mut headers = Vec::with_capacity(hits.len());
     for hit in hits {
         if !files.contains_key(&hit.path) {
             let bytes = repo.read(&hit.path)?;
@@ -86,9 +110,14 @@ fn rerank(repo: &Repo, query: &str, hits: &[Hit]) -> Result<Vec<Hit>> {
             .lines()
             .skip(span.start_line.saturating_sub(1))
             .take(span.end_line.saturating_sub(span.start_line) + 1);
-        bags.push(Bag::of_text(&header(lines)));
+        headers.push(header(lines));
     }
-    let scores = lexical::scores(&lexical::query_terms(query), &bags);
+    let scores = if let Some(model) = model {
+        semantic_scores(model, query, &headers)?
+    } else {
+        let bags: Vec<_> = headers.iter().map(|text| Bag::of_text(text)).collect();
+        lexical::scores(&lexical::query_terms(query), &bags)
+    };
     let best = scores.iter().copied().fold(0.0, f32::max);
     let mut result = hits.to_vec();
     if best > 0.0 {
@@ -98,6 +127,36 @@ fn rerank(repo: &Repo, query: &str, hits: &[Hit]) -> Result<Vec<Hit>> {
         result.sort_by(|a, b| b.score.total_cmp(&a.score));
     }
     Ok(result)
+}
+
+// Subtract the lowest cosine before scaling to the same [0, 0.5] bonus
+// as the lexical arm. Identical vectors then leave the original order intact.
+fn semantic_scores(model: &dyn Embedder, query: &str, headers: &[String]) -> Result<Vec<f32>> {
+    if headers.is_empty() {
+        return Ok(Vec::new());
+    }
+    let question = model.embed_query(query)?;
+    let texts: Vec<_> = headers.iter().map(String::as_str).collect();
+    let vectors = model.embed_code(&texts)?;
+    ensure!(
+        vectors.len() == headers.len(),
+        "wrong number of header vectors"
+    );
+    let mut scores = Vec::with_capacity(headers.len());
+    for vector in vectors {
+        ensure!(
+            vector.len() == question.len() && vector.len() == model.dims(),
+            "wrong header vector dimensions"
+        );
+        let score: f32 = vector.iter().zip(&question).map(|(x, y)| x * y).sum();
+        ensure!(score.is_finite(), "invalid header cosine");
+        scores.push(score);
+    }
+    let floor = scores.iter().copied().fold(f32::INFINITY, f32::min);
+    for score in &mut scores {
+        *score -= floor;
+    }
+    Ok(scores)
 }
 
 // A bounded approximation of a signature. Stop at the declaration line,

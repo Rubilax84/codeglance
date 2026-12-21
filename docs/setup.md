@@ -372,6 +372,25 @@ compound identifier. Scores are relative to the repository. A first hit below
 4.0 suppresses the suggestion. Other hits must score at least 3.5 and remain
 within 1.25 of the first.
 
+To try an extra location for a directly called helper, set
+`CODEGLANCE_LINKED_CONTEXT=1` alongside `CODEGLANCE_AUTO_CONTEXT=1`.
+For a manual preview only, use a fully indexed repository and run
+
+```sh
+printf '%s\n' 'Find the function calculateShippingPrice for order delivery' |
+  CODEGLANCE_LINKED_CONTEXT=1 codeglance context
+```
+
+This optional mode can append one location in the first file when fewer
+than three locations are shown. It keeps all original rows and the same
+480-byte limit. The leading function must be ahead by at least 0.5 if
+there is a runner-up. The worker checks the syntax tree for a bare call
+to a single distinct top-level helper in that file. It skips files over
+128 KiB, parse errors, ambiguous declarations and recognized local
+bindings. Links are name-based hints. Dynamic dispatch, imports and calls
+through object members are outside this experiment. With the flag unset,
+the worker skips this additional file read and parse.
+
 The hook checks that the event and process are in the same repository and
 skips a home-directory repository. It gives the search worker the remainder
 of a 300 ms budget after reading the event, allowing 10 ms for shutdown.

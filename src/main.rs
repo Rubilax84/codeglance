@@ -33,6 +33,7 @@ fn main() {
             cache,
             json,
             audit,
+            semantic,
         } => cli::eval::print(
             &cli,
             corpora,
@@ -40,7 +41,7 @@ fn main() {
             questions,
             *split,
             cache,
-            cli::eval::Output::new(*json, *audit),
+            cli::eval::Output::new(*json, *audit, *semantic),
         ),
         Command::Stats {
             adoption,

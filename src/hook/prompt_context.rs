@@ -1,5 +1,7 @@
 //! Experimental UserPromptSubmit suggestions. The worker gets only the task
 //! on stdin. Neither command lines nor session state contain the prompt.
+mod linked;
+
 use crate::repo::Repo;
 use crate::search::Hit;
 use crate::{atomic, board, hash, home, process, sessions, shown};
@@ -102,6 +104,13 @@ pub fn candidate(input: &str) -> bool {
         })
 }
 
+fn location(hit: &Hit) -> String {
+    format!(
+        "{}:{}-{}  {}",
+        hit.path, hit.span.start_line, hit.span.end_line, hit.span.name
+    )
+}
+
 pub fn locations(hits: &[Hit]) -> Option<String> {
     let first = hits.first()?.score;
     // Hybrid scores are relative to this repository, not probabilities.
@@ -120,10 +129,7 @@ pub fn locations(hits: &[Hit]) -> Option<String> {
         {
             continue;
         }
-        let row = format!(
-            "\n{}:{}-{}  {}",
-            hit.path, hit.span.start_line, hit.span.end_line, hit.span.name
-        );
+        let row = format!("\n{}", location(hit));
         if text.len() + row.len() > MAX_OUTPUT {
             continue;
         }
@@ -134,6 +140,34 @@ pub fn locations(hits: &[Hit]) -> Option<String> {
         }
     }
     (!seen.is_empty()).then_some(text)
+}
+
+/// Keep every original location. Only use spare space when the leading
+/// result is clear enough to justify reading one file.
+pub fn linked_locations(
+    hits: &[Hit],
+    read: impl FnOnce(&str) -> Option<Vec<u8>>,
+) -> Option<String> {
+    let mut text = locations(hits)?;
+    let first = hits.first()?;
+    if text.lines().count() < 4
+        && first.span.kind == "function"
+        && shown::is_plain(&first.path)
+        && shown::is_plain(&first.span.name)
+        && text
+            .lines()
+            .nth(1)
+            .is_some_and(|row| row == location(first))
+        && hits
+            .get(1)
+            .is_none_or(|next| first.score - next.score >= 0.5)
+        && let Some(bytes) = read(&first.path)
+        && let Some(row) = linked::helper(first, &bytes)
+        && text.len() + row.len() <= MAX_OUTPUT
+    {
+        text.push_str(&row);
+    }
+    Some(text)
 }
 
 pub fn notice(event: &Value, started: Instant, worker: &Path) -> Option<String> {

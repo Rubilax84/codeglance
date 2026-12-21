@@ -440,3 +440,26 @@ excluding initial indexing. Counting each rendered result independently
 with js-tiktoken 1.0.21 and o200k_base gave 14,355 tokens in both orders
 for the 60 held questions. This measures response text only. Follow-up
 reads and total agent costs were outside the experiment.
+
+### Semantic header comparison
+
+Add `--semantic` to `eval --audit K` to embed the same headers with the
+search model. The experiment embeds the question again, then each header
+as code. It scales the lowest to highest cosine in the candidate set to
+a bonus from 0 to 0.5. Equal cosines leave the order unchanged. The
+reported rerank time includes that second query embedding. No header
+vectors are persisted.
+
+With the same four corpora, CodeRankEmbed and cached source vectors, both
+K = 10 and K = 20 improved tune firsts from 35 to 36 of 60. Both kept
+51 answers in ten. The smaller K added 53 ms median versus 98 ms in this
+debug run, so only K = 10 went to the held and name sets.
+
+| Set | First before → after | In ten | MRR before → after | Extra p50 / p95 |
+|---|---:|---:|---:|---:|
+| Held | 32 → 31 | 55/60 | .645 → .638 | 51 / 78 ms |
+| Names | 22 → 21 | 29/30 | .816 → .808 | 51 / 111 ms |
+
+Both comparisons had zero first-place wins and one loss. Rendered token
+totals with o200k_base were unchanged at 14,355 and 7,441. The experiment
+remains confined to evaluation.
