@@ -50,7 +50,13 @@ to change the default of three levels. MCP accepts the same `depth`. The first 1
 source lines supply candidate dependency names. Import evidence and local
 bindings help filter unrelated matches. Dynamic dispatch, aliases and
 ambiguous names can leave gaps. These links are navigation hints.
-The extra repository scans run only when context is requested.
+When a result depends on a class, interface or trait, context checks
+up to two such dependencies for implementations and subclasses. It
+shows up to three related implementation files. `Nearby config` identifies
+recognized manifests in the nearest enclosing project directory.
+`Possible test by filename` is a naming hint when there is no direct
+test reference in that file. Neither hint proves a dependency. Only
+paths are included for these hints.
 
 ### Architecture map
 
@@ -113,6 +119,23 @@ for changes every three seconds and processes up to four queued paths
 per check. The initial full index still uses `codeglance index`.
 Set `CODEGLANCE_BACKGROUND_INDEX=0` before starting the MCP server
 to disable polling. CLI searches do not start a background worker.
+
+### Candidate selection
+
+For descriptive English queries, search considers up to 64 candidates
+before returning ten. It keeps the first three results from the original
+ranker, which supply the implementation context. If no new candidate
+enters an existing ten, that list retains its original scores and order.
+
+Requests for types and modules favor matching declarations. For errors,
+branches and calls, a second pass checks up to eight candidate spans
+for signals such as a conditional throw, a return within a function
+that branches, or a call sharing a query term. Grammar regions exclude
+comments, string contents and imports. The signals estimate behavior
+without executing code or proving control flow. Search falls back to
+its other signals when source or grammar information is missing.
+Short queries, quoted text, paths and explicit test requests bypass
+this pass. Exact name matches retain the previous ranking.
 
 ### Ranking related definitions
 

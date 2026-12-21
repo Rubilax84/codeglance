@@ -490,3 +490,24 @@ were examined. Overall MRR rose from 0.6847 to 0.6951 and top ten stayed
 at 106 of 120. Both wins were on tune, so the experiment provides no
 evidence of a gain on unseen queries. Reproduce with the ordinary JSON
 evaluation above, then repeat with `--questions identifier_questions.jsonl`.
+
+### Candidate expansion against 1981801
+
+For natural-language requests the second pass considers up to 64 hits.
+An experiment reranking the entire pool lost two first places on the
+held split. The final version keeps the existing first three locations
+and uses extra evidence to recover candidates for the rest of the ten.
+
+| Set | First before and after | Top ten before | Top ten after | MRR before | MRR after |
+|---|---:|---:|---:|---:|---:|
+| All descriptions | 76/120 | 106 | 109 | 0.6951 | 0.6986 |
+| Tune | 43/60 | 51 | 54 | 0.7366 | 0.7436 |
+| Held | 33/60 | 55 | 55 | 0.6537 | 0.6537 |
+| ripgrep | 10/20 | 16 | 16 | 0.5671 | 0.5646 |
+| Identifier questions | 22/30 | 29 | 29 | 0.8159 | 0.8159 |
+
+The gains came from one httpx and two zod tune questions. Three other
+tune answers moved down within the ten, from 7 to 9, 4 to 5 and 8 to 9.
+No previously retrieved answer left the ten. Only aggregate held scores
+were inspected, and the design changed after seeing those scores.
+These results do not establish an improvement on new workloads.

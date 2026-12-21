@@ -260,3 +260,33 @@ All answers arrived within 300 ms. The commit rows each start from 100
 non-merge commits. Only one recorded first turn qualified across both
 projects, and the hook stayed silent. This sample is too small to measure
 agent adoption or justify enabling the feature by default.
+
+## Offline token comparison for symbol reads
+
+Run from the Codeglance checkout with Node, ripgrep and a built binary.
+This benchmark starts no agents. Install the tokenizer in a local build
+directory if needed.
+
+```sh
+npm install --prefix target/token-check --ignore-scripts --no-audit --no-fund js-tiktoken@1.0.21
+NODE_PATH="$PWD/target/token-check/node_modules" node bench/token_pairs.cjs target/debug/codeglance
+```
+
+Each of ten tasks asks for one complete Rust function and its location.
+The script checks every returned source line and number against the
+checkout, then counts each stdout separately with o200k_base. A missing
+or ambiguous definition or a truncated body fails the benchmark.
+The same names and source tree are used in all four runs.
+
+| Tool output | Tokens in the local run |
+|---|---:|
+| Codeglance read | 1,249 |
+| rg with 30 lines after the match | 5,183 |
+| rg with the exact length and repeated paths | 1,771 |
+| rg with the exact length and a single path heading | 1,249 |
+
+The exact-length comparisons give ripgrep the correct range in advance
+from the verified Codeglance result. They isolate formatting overhead.
+The fixed window illustrates the cost of extra context. These numbers
+measure tool output only. They exclude prompts, billed agent usage,
+reasoning, retries, editing and test execution.

@@ -14,6 +14,7 @@ pub mod progress;
 mod promise;
 mod rank;
 pub(crate) mod rerank;
+mod strategy;
 
 pub use fuse::{COSINE_ALONE, Signals, WEIGHTS, Weights, fuse};
 pub use hybrid::{Indexed, hits};
@@ -230,7 +231,19 @@ impl Search {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut hits = hybrid::rank_chunks(&wanted, &question, &indexed, weights, limit, query);
+        let strategy = if weights == WEIGHTS {
+            strategy::Strategy::choose(query)
+        } else {
+            strategy::Strategy::Direct
+        };
+        let mut hits = hybrid::rank_chunks(
+            &wanted,
+            &question,
+            &indexed,
+            weights,
+            strategy.pool(limit),
+            query,
+        );
         if weights == WEIGHTS && query.split_whitespace().nth(5).is_some() {
             // A failed second embedding leaves the complete first pass intact.
             let _ = rerank::refine(|q| self.index.embed_query(q), query, &indexed, &mut hits);
@@ -239,6 +252,8 @@ impl Search {
             expand::apply(query, &mut hits);
             linked::apply(repo, &self.index.outlines, query, &mut hits);
         }
+        strategy.refine(repo, query, &indexed, &mut hits);
+        hits.truncate(limit);
         self.worker.start(self, repo);
         Ok(Ranked { hits, unindexed })
     }

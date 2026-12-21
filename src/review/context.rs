@@ -71,19 +71,22 @@ fn links(
     terms: &[String],
 ) -> Result<Vec<String>> {
     let root = &body.definition;
-    let (mut rows, found) = rows_of(
-        repo,
-        outlines,
-        regions,
-        std::slice::from_ref(root),
-        Vec::new(),
-    )?;
-    impact::demote_ambiguous(&mut rows, &found);
-
-    let mut lines = Vec::new();
     let mut direct = dependencies(repo, outlines, regions, body)?;
     direct.sort_by_key(|d| std::cmp::Reverse(relevance(&d.name, terms)));
     direct.truncate(LINKS);
+    let mut definitions = vec![root.clone()];
+    definitions.extend(
+        direct
+            .iter()
+            .filter(|d| matches!(d.kind.label(), "interface" | "trait" | "class" | "type"))
+            .take(2)
+            .cloned(),
+    );
+    let (mut rows, found) = rows_of(repo, outlines, regions, &definitions, Vec::new())?;
+    impact::demote_ambiguous(&mut rows, &found);
+    let extras = super::related::companions(repo, &rows[0], &rows[1..]);
+    rows.truncate(1);
+    let mut lines = Vec::new();
     let mut visited = BTreeSet::from([(root.path.clone(), root.line)]);
     for d in &direct {
         visited.insert((d.path.clone(), d.line));
@@ -123,6 +126,7 @@ fn links(
     if lines.is_empty() {
         lines.push("No confirmed links found".into());
     }
+    lines.extend(extras);
     Ok(lines)
 }
 

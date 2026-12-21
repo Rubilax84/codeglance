@@ -23,6 +23,7 @@ mod impact;
 mod imports;
 mod limits;
 pub mod pull_request;
+mod related;
 mod render;
 mod symbol;
 mod uses;

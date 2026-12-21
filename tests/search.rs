@@ -852,3 +852,35 @@ fn query_specific_excerpts_keep_the_signature_and_have_separate_receipts() {
     );
     assert!(second.lines().filter(|line| line.contains(" | ")).count() <= 40);
 }
+
+#[test]
+fn context_connects_a_consumed_interface_with_its_implementation_and_nearest_project() {
+    let repo = TempRepo::new();
+    repo.write("app/src/cart.ts","import { Store } from './store';\nexport function checkout(db: Store) { return db.save(); }\n")
+        .write("app/src/store.ts","export interface Store { save(): boolean; }\n")
+        .write("app/src/local.ts","import { Store } from './store';\nexport class Local implements Store {save(){return true;}}\n")
+        .write("app/src/cart.spec.ts","export const smoke = true;\n")
+        .write("app/package.json",r#"{"name":"private-config-value"}"#)
+        .write("package.json","{}")
+        .write("app/src/.env","PRIVATE_DATA=true")
+        .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let answer = search
+        .with_context("checkout", Some("app/src/cart.ts"))
+        .unwrap();
+    for s in [
+        "Store Implemented by  app/src/local.ts:2",
+        "Nearby config  app/package.json",
+        "Possible test by filename  app/src/cart.spec.ts",
+    ] {
+        assert!(answer.contains(s), "{s} in {answer}");
+    }
+    for s in [
+        "Nearby config  package.json",
+        "private-config-value",
+        ".env",
+        "PRIVATE_DATA",
+    ] {
+        assert!(!answer.contains(s), "{answer}");
+    }
+}
