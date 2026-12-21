@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.14.0 - 2026-12-21
+
+### Added
+
+- **Impact before an edit:** `codeglance uses NAME --impact` (MCP:
+  `find_uses` with `impact: true`) lists the files, callers and tests a
+  change to a definition can reach, with the shortest path to each test and
+  the definitions no test reaches. It needs no diff and no model.
+  `review --diff --impact` (MCP: `review_diff` with `impact: true`) ranks the
+  tests a diff touches. No test is run.
+- **Callers up to five levels:** `--depth` for `uses`, `review` and search
+  context now takes 1 to 5. Class and interface names follow explicit
+  `extends`, `implements`, Python base classes and Rust `impl Trait for Type`.
+- **`search --context`** (MCP: `search_code` with `context: true`) returns
+  the top match with its code, its dependencies, uses and tests in one call.
+- **Reuse code already seen:** `read --reuse` and search context return an
+  Implementation ID; pass it back with `--seen ID` (MCP: `seen`) and an
+  unchanged declaration is not sent again. Codeglance stores no read history.
+- `stats --adoption` counts what an agent did right after a semantic search
+  (`search_followups`).
+- `eval --audit` inspects the first 20 hits and compares header reranking
+  offline. `CODEGLANCE_LINKED_CONTEXT=1` optionally adds a directly called
+  helper to the prompt context.
+
+### Changed
+
+- **Better ranking:** an exact declaration name gets a strong bonus, long
+  descriptions lean on meaning over words, asking for tests favours test
+  files, a description that names a kind of declaration favours that kind,
+  and close results are reranked by the operation the query asks for. On
+  the pinned corpora first-place answers rose from 57 to 73 of 120, and from
+  17 to 22 of 30 for queries that name the code.
+- **Faster reindexing after an edit:** unchanged chunks of a changed file
+  reuse their vectors; only edited chunks are embedded again.
+- **Agents search in English and reply in the user's language:** the tool
+  guides, the skill and `instructions` say so. The prompt-context hook skips
+  prompts it cannot match in English.
+
 ## 0.13.0 - 2026-12-20
 
 ### Added
