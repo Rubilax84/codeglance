@@ -922,13 +922,20 @@ fn read_and_find_symbol_take_names_as_an_array_and_still_take_name() {
         assert!(tool["inputSchema"].get("required").is_none(), "{tool}");
     }
     for (id, tool) in [(3, "read_symbol"), (4, "find_symbol")] {
-        let (failed, listed) = client.call(id, tool, json!({"names": ["alpha", "beta"]}));
+        // Compare the two argument forms in explicit full-body mode.
+        let full = |mut args: Value| {
+            if tool == "read_symbol" {
+                args["seen"] = json!([]);
+            }
+            args
+        };
+        let (failed, listed) = client.call(id, tool, full(json!({"names": ["alpha", "beta"]})));
         assert!(!failed, "{listed}");
         assert!(
             listed.contains("alpha") && listed.contains("beta"),
             "{listed}"
         );
-        let (_, joined) = client.call(id + 10, tool, json!({"name": "alpha beta"}));
+        let (_, joined) = client.call(id + 10, tool, full(json!({"name": "alpha beta"})));
         assert_eq!(joined, listed);
         let (_, single) = client.call(id + 20, tool, json!({"name": "alpha"}));
         assert!(
@@ -942,4 +949,40 @@ fn read_and_find_symbol_take_names_as_an_array_and_still_take_name() {
         assert!(failed && empty.contains("`names` is empty"), "{empty}");
     }
     client.finish();
+}
+
+#[test]
+fn automatic_reads_are_local_to_the_client_and_refresh_per_definition() {
+    let repo = TempRepo::new();
+    repo.write(
+        "a.ts",
+        "export function first() { return 10; }\nexport function second() { return 20; }\n",
+    )
+    .commit();
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let read = |client: &mut Client, id| {
+        client
+            .call(id, "read_symbol", json!({"names":["first","second"]}))
+            .1
+    };
+    let first = read(&mut client, 2);
+    assert!(first.contains("return 10;") && first.contains("return 20;"));
+    assert_eq!(read(&mut client, 3).matches("Unchanged").count(), 2);
+    repo.write(
+        "a.ts",
+        "export function first() { return 11; }\nexport function second() { return 20; }\n",
+    );
+    let changed = read(&mut client, 4);
+    assert!(
+        changed.contains("return 11;") && changed.contains("second  Unchanged"),
+        "{changed}"
+    );
+    let (_, forced) = client.call(5, "read_symbol", json!({"name":"second","seen":[]}));
+    assert!(forced.contains("return 20;"), "{forced}");
+    client.finish();
+    let mut other = Client::start(&repo);
+    other.initialize();
+    assert!(read(&mut other, 2).contains("return 20;"));
+    other.finish();
 }

@@ -179,3 +179,60 @@ fn mcp_and_cli_assemble_the_same_graph_for_a_search() {
     );
     client.finish();
 }
+
+#[test]
+fn a_running_mcp_search_refreshes_saved_files_without_another_query() {
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+    use support::{TempRepo, mcp_client::Client};
+    let Some(model) = ModelLocation::find(None, None) else {
+        return;
+    };
+    if std::env::var("CODEGLANCE_BACKGROUND_INDEX").as_deref() == Ok("0") {
+        return;
+    }
+    let repo = TempRepo::new();
+    repo.write("orders.ts", &format!("export {ORDER_TOTAL}\n"))
+        .commit();
+    let home = tempfile::tempdir().unwrap();
+    let mut client = Client::spawn(
+        repo.root(),
+        &model.model,
+        Some(home.path()),
+        tempfile::tempdir().unwrap(),
+    );
+    client.initialize();
+    let (failed, text) = client.call(
+        2,
+        "search_code",
+        json!({"query":"total price of an order","context":true}),
+    );
+    assert!(!failed && text.contains("return items.reduce"), "{text}");
+    let (_, repeat) = client.call(3, "read_symbol", json!({"name":"orderTotal"}));
+    assert!(repeat.contains("Unchanged"), "{repeat}");
+    let update = format!("export {ORDER_TOTAL}\nexport {PARSE_COLOR}\n");
+    repo.write("orders.ts", &update);
+    let sha = codeglance::hash::blob_sha1(update.as_bytes());
+    let cache = codeglance::cache_dir::CacheDir::under(
+        &home.path().join(".cache/codeglance/repos"),
+        repo.root(),
+    );
+    let shard = cache
+        .folder(codeglance::vectors::VECTORS_FOLDER)
+        .unwrap()
+        .join(&sha[..2]);
+    let start = Instant::now();
+    while !std::fs::read_dir(&shard)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|f| f.file_name().to_string_lossy().starts_with(&sha))
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(18),
+            "no background vector for {sha}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    client.finish();
+}

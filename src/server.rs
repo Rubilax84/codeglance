@@ -6,6 +6,7 @@ mod allow;
 mod arguments;
 mod board;
 mod dead;
+pub(crate) mod memory;
 mod names;
 mod review;
 mod schema;
@@ -41,7 +42,7 @@ for a fraction of the tokens. Before reading a source file over about 400 lines,
 then Read only the range you need. Find a definition with find_symbol, not grep; see its code \
 with read_symbol, `names: [..]` several in one call (Read the lines before editing them). See what a directory holds with \
 map_project; list_projects names a monorepo's projects. find_uses lists who uses a \
-definition and the tests naming it. Set impact=true before editing. Pass previous Implementation IDs in seen to skip repeated code. Use grep in Bash for text. Most tools take `repo`, to ask about another repository in this folder; in a folder of repositories a path (`path`, `target`) is enough.";
+definition and the tests naming it. Set impact=true before editing. Unchanged means already returned here. Pass seen: [] for fresh source. Use grep in Bash for text. Most tools take `repo`, to ask about another repository in this folder; in a folder of repositories a path (`path`, `target`) is enough.";
 const SEARCH_INSTRUCTIONS: &str = " When the name is unknown, use search_code before guessing names with grep. \
 Describe the behavior in English, translating the request if needed. Keep identifiers, paths and literals exact. \
 Reply in the user's language. For implementation work, set context=true to include dependencies, uses and tests.";

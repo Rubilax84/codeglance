@@ -29,6 +29,7 @@ server serves none. For a known project use `codeglance --repo DIR find NAME`";
 /// model, and, for a repository other than the served one, where it is.
 #[derive(Clone)]
 pub struct Chosen {
+    pub(crate) memory: Arc<crate::server::memory::Memory>,
     pub tools: Arc<Tools>,
     pub search: Option<Arc<Search>>,
     /// The review of the repository; none for a folder of them.
@@ -115,6 +116,7 @@ impl Roots {
             folder: served_dir
                 .is_some_and(|dir| Root::find(dir).is_ok_and(|root| root.repository().is_none())),
             served: Chosen {
+                memory: Default::default(),
                 tools: Arc::new(tools),
                 search: search.map(Arc::new),
                 review: None,
@@ -234,6 +236,7 @@ impl Roots {
             return Ok(kept);
         }
         let built = Chosen {
+            memory: Default::default(),
             tools: Arc::new(Tools::standard(&root)),
             search: self
                 .embedder

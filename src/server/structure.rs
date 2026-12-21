@@ -54,7 +54,7 @@ pub struct FindSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ReadSymbolArgs {
-    /// Pass [] for receipts or previous receipts to omit unchanged bodies.
+    /// Defaults to session IDs. Pass [] for source or supply previous IDs.
     pub seen: Option<Vec<String>>,
     #[serde(flatten)]
     pub lookup: Lookup,
@@ -68,9 +68,8 @@ pub struct ReadSymbolArgs {
 pub struct SearchCodeArgs {
     /// For context, caller depth from 1 to 5 (default 3).
     pub depth: Option<usize>,
-    /// With context, omit bodies matching these previous receipts.
-    #[serde(default)]
-    pub seen: Vec<String>,
+    /// Context defaults to session IDs. Pass [] for source or supply previous IDs.
+    pub seen: Option<Vec<String>>,
     /// Include the top implementation, dependencies, uses and tests across this repository.
     #[serde(default)]
     pub context: bool,
@@ -152,15 +151,23 @@ impl Server {
         )
     )]
     fn read_symbol(&self, Parameters(args): Parameters<ReadSymbolArgs>) -> CallToolResult {
-        self.about(&args.at, args.target.as_deref(), |tools| {
-            tools
-                .read_reusing(
+        let answer = self
+            .roots
+            .choose_at(args.at.repo.as_deref(), args.target.as_deref())
+            .and_then(|chosen| {
+                let automatic = args.seen.is_none();
+                let seen = args.seen.unwrap_or_else(|| chosen.memory.seen());
+                let (answer, issued) = chosen.tools.read_tracking(
                     args.lookup.asked()?,
                     args.target.as_deref(),
-                    args.seen.as_deref(),
-                )
-                .map(|a| a.text)
-        })
+                    Some(&seen),
+                    automatic,
+                )?;
+                let text = chosen.named(Ok(answer.text))?;
+                chosen.memory.remember(&text, issued);
+                Ok(text)
+            });
+        reply(answer)
     }
 
     #[tool(
@@ -183,23 +190,39 @@ impl Server {
         let Some(search) = chosen.search.clone() else {
             return reply(Err(anyhow!(crate::embed::SETUP)));
         };
+        if chosen.review.is_some() {
+            search.watch_edits();
+        }
+        let memory = chosen.memory.clone();
         let answer = tokio::task::spawn_blocking(move || {
-            if args.context {
-                search.context_at(
+            let mut issued = Vec::new();
+            let result = if args.context {
+                let automatic = args.seen.is_none();
+                let seen = args.seen.unwrap_or_else(|| memory.seen());
+                let result = search.context_tracking(
                     &args.query,
                     args.target.as_deref(),
                     args.depth.unwrap_or(3),
-                    &args.seen,
-                )
+                    &seen,
+                    &mut issued,
+                );
+                if !automatic {
+                    issued.clear();
+                }
+                result
             } else {
                 search.search(&args.query, args.target.as_deref())
-            }
+            };
+            (result, issued)
         })
         .await;
-        reply(
-            chosen
-                .named(answer.unwrap_or_else(|_| Err(anyhow!("the search stopped unexpectedly")))),
-        )
+        let (result, issued) = answer
+            .unwrap_or_else(|_| (Err(anyhow!("the search stopped unexpectedly")), Vec::new()));
+        let text = chosen.named(result);
+        if let Ok(output) = &text {
+            chosen.memory.remember(output, issued);
+        }
+        reply(text)
     }
 
     /// `ask` of the tools of the repository the call is about; `path` is

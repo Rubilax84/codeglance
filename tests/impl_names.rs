@@ -72,16 +72,20 @@ fn a_names_element_with_spaces_is_one_name_for_each_lookup_tool() {
     let repo = repo();
     let mut client = Client::start(&repo);
     client.initialize();
+    // Compare the argument forms with independent read histories.
+    let mut other = Client::start(&repo);
+    other.initialize();
     for (id, tool) in [(2, "read_symbol"), (3, "find_symbol"), (4, "find_uses")] {
         let (failed, answer) = client.call(id, tool, json!({"names": [IMPL_NAME]}));
         assert!(!failed, "{tool}: {answer}");
         is_the_impl_alone(&answer);
-        let (failed, listed) = client.call(id + 10, tool, json!({"name": [IMPL_NAME]}));
+        let (failed, listed) = other.call(id + 10, tool, json!({"name": [IMPL_NAME]}));
         assert!(
             !failed && listed == answer,
             "{tool}, a `name` list: {listed}"
         );
     }
+    other.finish();
     let (failed, two) = client.call(5, "find_symbol", json!({"names": [IMPL_NAME, "run"]}));
     assert!(!failed, "{two}");
     assert!(

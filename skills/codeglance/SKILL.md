@@ -24,11 +24,11 @@ Before changing a known symbol, use `codeglance uses NAME --impact` or
 `find_uses` with `impact: true`. Context and pre-edit impact follow three
 levels by default. Request up to five when tracing indirect tests.
 
-For code likely to be revisited, use `read --reuse` or pass `seen: []`
-to `read_symbol`. Search context also returns an Implementation ID.
-While its code is still in context, send the ID with `--seen ID` or
-`seen: ["ID"]` on later reads or context searches. Omit stale IDs after
-compaction or when you need the source again.
+MCP remembers code returned by `read_symbol` and search context for up
+to ten minutes. If you need the source again after compaction or see
+`Unchanged` without the original code in context, pass `seen: []`.
+In the CLI, `read --reuse` and `search --context` return an Implementation
+ID. Pass `--seen ID` only while its code is still in context.
 
 Pick the section that matches the situation; the others can stay unread.
 

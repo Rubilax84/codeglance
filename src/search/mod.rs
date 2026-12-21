@@ -3,6 +3,8 @@
 //! approximate index: tens of thousands of chunks take milliseconds), the
 //! best chunks as line ranges.
 
+mod background;
+mod expand;
 mod fuse;
 mod hybrid;
 mod identifier;
@@ -39,6 +41,7 @@ pub const TOP: usize = 10;
 pub const INLINE_BUDGET: Duration = Duration::from_secs(3);
 
 pub struct Search {
+    worker: background::Worker,
     source: Box<dyn RepoSource>,
     index: Index,
     lexicon: Lexicon,
@@ -72,6 +75,7 @@ impl Search {
         budget: Duration,
     ) -> Search {
         Search {
+            worker: Default::default(),
             source,
             index,
             lexicon,
@@ -119,6 +123,17 @@ impl Search {
         depth: usize,
         seen: &[String],
     ) -> Result<String> {
+        self.context_tracking(query, target, depth, seen, &mut Vec::new())
+    }
+
+    pub(crate) fn context_tracking(
+        &self,
+        query: &str,
+        target: Option<&str>,
+        depth: usize,
+        seen: &[String],
+        issued: &mut Vec<String>,
+    ) -> Result<String> {
         let depth = depth.clamp(1, crate::review::CHAIN_DEPTH_MAX);
         let repo = self.source.scan()?;
         let ranked = self.rank(&repo, query, target, WEIGHTS, true, TOP)?;
@@ -127,8 +142,15 @@ impl Search {
         if let Some(hit) = ranked.hits.first() {
             answer.push_str("\n\n");
             answer.push_str(
-                &crate::review::context::render(&repo, &self.index.outlines, hit, depth, seen)
-                    .unwrap_or_else(|_| "Context unavailable for this match".to_owned()),
+                &crate::review::context::render(
+                    &repo,
+                    &self.index.outlines,
+                    hit,
+                    depth,
+                    seen,
+                    issued,
+                )
+                .unwrap_or_else(|_| "Context unavailable for this match".to_owned()),
             );
         }
         Ok(answer)
@@ -211,6 +233,10 @@ impl Search {
             // A failed second embedding leaves the complete first pass intact.
             let _ = rerank::refine(|q| self.index.embed_query(q), query, &indexed, &mut hits);
         }
+        if weights == WEIGHTS {
+            expand::apply(query, &mut hits);
+        }
+        self.worker.start(self, repo);
         Ok(Ranked { hits, unindexed })
     }
 
@@ -228,21 +254,31 @@ impl Search {
             ..IndexReport::default()
         };
         for (done, path) in paths.iter().enumerate() {
-            let vectors = match self.index.cached(&repo, path)? {
-                Some(vectors) => vectors,
-                None => {
-                    let (vectors, reused) = self.index.build_counted(&repo, path)?;
-                    report.reused_chunks += reused;
-                    if reused == 0 || reused < vectors.spans().len() {
-                        report.embedded += 1;
-                    }
-                    vectors
-                }
-            };
-            self.lexicon.terms(&repo, path, vectors.spans().len())?;
-            report.chunks += vectors.spans().len();
+            let one = self.ensure_indexed(&repo, path)?;
+            report.embedded += one.embedded;
+            report.reused_chunks += one.reused_chunks;
+            report.chunks += one.chunks;
             progress(done + 1, paths.len());
         }
+        Ok(report)
+    }
+
+    fn ensure_indexed(&self, repo: &Repo, path: &str) -> Result<IndexReport> {
+        let mut report = IndexReport {
+            files: 1,
+            ..Default::default()
+        };
+        let vectors = match self.index.cached(repo, path)? {
+            Some(v) => v,
+            None => {
+                let (v, reused) = self.index.build_counted(repo, path)?;
+                report.reused_chunks = reused;
+                report.embedded = usize::from(reused == 0 || reused < v.spans().len());
+                v
+            }
+        };
+        report.chunks = vectors.spans().len();
+        self.lexicon.terms(repo, path, report.chunks)?;
         Ok(report)
     }
 

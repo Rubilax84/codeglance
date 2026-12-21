@@ -71,17 +71,37 @@ dependency. It cannot prove that an edit will break the caller.
 
 ### Reusing an implementation
 
-`search --context` and `read --reuse` return an `Implementation` ID.
-When the corresponding source is still in the conversation, pass that
-ID back with `--seen ID`. Repeat the flag for several IDs. For MCP, pass
-`"seen":[]` to `read_symbol` to request IDs, then pass `"seen":["ID"]` to
-`read_symbol` or `search_code` with `context: true`.
+MCP remembers up to 128 implementation IDs for ten minutes per repository
+and connection. With `seen` omitted, `read_symbol` and `search_code` with
+`context: true` can report `Unchanged` for code already returned.
+After conversation compaction, pass `"seen":[]` to get the source again.
+An explicit list such as `"seen":["ID"]` uses only those IDs for that
+request. Automatic history stays in memory and ends with the connection.
+
+In the CLI, `search --context` and `read --reuse` return an `Implementation`
+ID. While the source remains in the conversation, pass it back with
+`--seen ID`. Repeat the flag for several IDs.
 
 The file path, location, symbol and full declaration text determine the
 ID. A changed declaration is shown again even if only its hidden tail
 changed. A shortened search excerpt cannot suppress a longer read.
-Links are recalculated on each context request. Omit `seen` to get the
-source again. The caller retains the IDs. Codeglance saves no read history.
+Links are recalculated on each context request.
+
+### Background indexing
+
+After a successful MCP code search in a repository, the server checks
+for changes every three seconds and processes up to four queued paths
+per check. The initial full index still uses `codeglance index`.
+Set `CODEGLANCE_BACKGROUND_INDEX=0` before starting the MCP server
+to disable polling. CLI searches do not start a background worker.
+
+### English query expansion
+
+Close matches in the top ten can move up when declaration names support
+a programming synonym alongside another matching term, or an acronym
+such as JWT for “JSON web token”. The original embedding stays the same.
+Single identifiers, paths and double-quoted or backtick queries bypass
+this step.
 
 ### Search setup and ranking
 

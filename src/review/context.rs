@@ -24,6 +24,7 @@ pub(crate) fn render(
     hit: &Hit,
     depth: usize,
     seen: &[String],
+    issued: &mut Vec<String>,
 ) -> Result<String> {
     let outline = outlines.of(repo, &hit.path)?;
     let wanted = Wanted::parse(&hit.span.name);
@@ -47,6 +48,7 @@ pub(crate) fn render(
     if seen.contains(&id) || (partial && seen.contains(&body.receipt(&bytes, false))) {
         lines.push("  Unchanged".into());
     } else {
+        issued.push(id);
         let mut left = MAX_CHARS;
         for (i, line) in body.lines.iter().enumerate() {
             if left == 0 || i == MAX_LINES {

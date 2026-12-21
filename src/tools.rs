@@ -139,11 +139,28 @@ impl Tools {
         target: Option<&str>,
         seen: Option<&[String]>,
     ) -> Result<Answered> {
+        self.read_tracking(names, target, seen, false)
+            .map(|(a, _)| a)
+    }
+
+    pub(crate) fn read_tracking(
+        &self,
+        names: impl Into<Names>,
+        target: Option<&str>,
+        seen: Option<&[String]>,
+        automatic: bool,
+    ) -> Result<(Answered, Vec<String>)> {
         let repo = self.scan()?;
         let code = lookup::code_files(&self.outlines, &repo, target)?;
-        several::answer(&names.into(), |name| {
-            self.read_one(&repo, name, &code, seen)
-        })
+        let mut issued = Vec::new();
+        let answer = several::answer(&names.into(), |name| {
+            self.read_one(&repo, name, &code, seen, automatic, &mut issued)
+        })?;
+        // A batch can have been cut at a name or line limit.
+        if answer.status != crate::several::Status::Answered {
+            issued.clear();
+        }
+        Ok((answer, issued))
     }
 
     /// `read_symbol` of one name in `repo`, scanned already, among `code`.
@@ -153,6 +170,8 @@ impl Tools {
         asked: &str,
         code: &[String],
         seen: Option<&[String]>,
+        automatic: bool,
+        issued: &mut Vec<String>,
     ) -> Result<Answer> {
         let exact = lookup::exact(&self.outlines, repo, asked, code)?;
         let status = exact.status();
@@ -175,6 +194,14 @@ impl Tools {
             }
             bodies.push(body);
         }
+        if automatic {
+            issued.extend(
+                receipts
+                    .iter()
+                    .filter(|id| !seen.unwrap_or_default().contains(id))
+                    .cloned(),
+            );
+        }
         let left = total - bodies.len();
         Ok(Answer::with(
             unsearched.after(render::bodies_with_receipts(
@@ -183,6 +210,7 @@ impl Tools {
                 left,
                 &receipts,
                 seen.unwrap_or_default(),
+                !automatic,
             )),
             status,
         ))
