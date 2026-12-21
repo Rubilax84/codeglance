@@ -271,5 +271,147 @@ fn depth_is_an_option_of_the_command_and_of_review_diff() {
         default.contains("2 up: top") && !default.contains("3 up"),
         "{default}"
     );
+    let (failed, plan) = client.call(
+        4,
+        "review_diff",
+        json!({"ref": "HEAD", "impact": true, "depth": 3}),
+    );
+    assert!(!failed, "{plan}");
+    assert_eq!(plan, impact(&repo, &["--depth", "3"]).trim_end());
     client.finish();
+}
+
+fn impact(repo: &TempRepo, options: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args(["review", "--diff", "HEAD", "--impact"])
+        .args(options)
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn impact_explains_each_hop_and_excludes_a_same_named_caller_in_another_module() {
+    let repo = chain();
+    repo.write(
+        "src/other.spec.ts",
+        "import { mid } from './unrelated';\nit('other', () => mid());\n",
+    );
+    let text = impact(&repo, &["--depth", "3"]);
+    assert!(text.contains("Suggested test files (3)"), "{text}");
+    assert!(
+        text.contains(
+            "src/core.ts:1 core -> src/mid.ts:2 mid -> src/top.ts:2 top -> src/top.spec.ts:2"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("other.spec.ts"), "{text}");
+    assert!(text.contains("1 name-only"), "{text}");
+    assert!(text.find("core.spec.ts").unwrap() < text.find("mid.spec.ts").unwrap());
+    assert!(text.find("mid.spec.ts").unwrap() < text.find("top.spec.ts").unwrap());
+    let compact = impact(&repo, &["--compact"]);
+    assert!(compact.contains("Suggested test files (2)"), "{compact}");
+    assert!(!compact.contains(" -> ") && !compact.contains("top.spec.ts"));
+    let direct = impact(&repo, &["--depth", "1"]);
+    assert!(direct.contains("Suggested test files (1)"), "{direct}");
+}
+
+#[test]
+fn impact_merges_shared_routes_and_keeps_the_shortest_path_through_a_cycle() {
+    let repo = TempRepo::new();
+    repo.write("src/a.ts", "export function left() { return 1; }\nexport function right() { return 2; }\n")
+        .write("src/b.ts","import {left, right} from './a';\nexport function middle() { return left() + right() + end(); }\nexport function end() { return middle(); }\n")
+        .write("src/z.spec.ts","import {middle,end} from './b';\nit('both', () => middle() + end());\n")
+        .write("src/a.spec.ts","import {left} from './a';\nit('left', () => left());\n")
+        .write("src/y.spec.ts","import {left,right} from './a';\nit('both', () => left() + right());\n")
+        .commit();
+    repo.write(
+        "src/a.ts",
+        "export function left() { return 3; }\nexport function right() { return 4; }\n",
+    );
+    let text = impact(&repo, &["--depth", "3"]);
+    assert!(
+        text.contains("src/z.spec.ts  distance 2  changed 2"),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("middle -> src/z.spec.ts:2").count(),
+        2,
+        "{text}"
+    );
+    assert!(!text.contains("end ->"), "{text}");
+    assert!(
+        text.find("y.spec.ts").unwrap() < text.find("a.spec.ts").unwrap(),
+        "{text}"
+    );
+    assert!(
+        text.find("a.spec.ts").unwrap() < text.find("z.spec.ts").unwrap(),
+        "{text}"
+    );
+}
+
+#[test]
+fn impact_does_not_cross_an_unverified_edge_or_count_a_renamed_import_as_a_call() {
+    let repo = chain();
+    repo.write(
+        "src/external.ts",
+        "export function unknown() { return core(); }\n",
+    )
+    .write(
+        "src/external.spec.ts",
+        "import {unknown} from './external';\nit('different', () => unknown());\n",
+    )
+    .write(
+        "src/alias.spec.ts",
+        "import {core as renamed} from './core';\nit('alias', () => renamed());\n",
+    );
+    repo.commit();
+    repo.write("src/core.ts", "export function core() {\n  return 3;\n}\n");
+    let text = impact(&repo, &[]);
+    assert!(!text.contains("external.spec.ts"), "{text}");
+    assert!(!text.contains("alias.spec.ts"), "{text}");
+    assert!(text.contains("1 renamed imports"), "{text}");
+}
+
+#[test]
+fn impact_skips_local_bindings_but_keeps_calls_in_a_different_function() {
+    let repo = TempRepo::new();
+    repo.write("src/main.rs", "fn main() { start(); }\n")
+        .write("src/member.rs", "use crate::tools;\n#[test]\nfn unrelated() { tools::new().main(); }\n")
+        .write("src/other.rs", "use crate::tools;\n#[test]\nfn local() {\n    let main = tools::new();\n    check(main);\n}\n#[test]\nfn real() {\n    crate::main();\n}\n")
+        .commit();
+    repo.write("src/main.rs", "fn main() { restart(); }\n");
+    let text = impact(&repo, &[]);
+    assert!(!text.contains("member.rs"), "{text}");
+    assert!(text.contains("main -> src/other.rs:9"), "{text}");
+}
+
+#[test]
+fn impact_names_gaps_and_limits_the_caller_frontier() {
+    let repo = TempRepo::new();
+    let functions: String = (0..CHAIN_NAMES_MAX + 2)
+        .map(|n| format!("export function caller{n}() {{ return changed(); }}\n"))
+        .collect();
+    repo.write("src/source.ts", "export function changed() { return 1; }\n")
+        .write(
+            "src/many.ts",
+            &format!("import {{changed}} from './source';\n{functions}"),
+        )
+        .commit();
+    repo.write("src/source.ts", "export function changed() { return 2; }\n");
+    let text = impact(&repo, &["--compact"]);
+    assert!(
+        text.contains("2 unresolved or capped caller sites"),
+        "{text}"
+    );
+    assert!(
+        text.contains("without a suggested test (1)\n  src/source.ts:1 changed"),
+        "{text}"
+    );
 }

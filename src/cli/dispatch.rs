@@ -159,7 +159,8 @@ pub fn run(cli: Cli) -> Result<()> {
             strict,
             depth,
             compact,
-        } => return review(&root, diff, pr, strict, depth, compact),
+            impact,
+        } => return review(&root, diff, pr, strict, depth, compact, impact),
         Command::Board { name } => seat(&root, &name.resolve())?.look(board::now()),
         Command::Note { text, name } => seat(&root, &name.resolve())?.note(&text, board::now())?,
         Command::Claim {
@@ -216,6 +217,7 @@ fn review(
     strict: bool,
     depth: usize,
     compact: bool,
+    impact: bool,
 ) -> Result<()> {
     let repository = root.repository().context(ONE_REPOSITORY)?;
     let reference = match (diff, pr) {
@@ -224,7 +226,9 @@ fn review(
         (None, None) => unreachable!("clap requires --diff or --pr"),
     };
     let review = Review::standard(repository.to_path_buf());
-    let verdict = if compact {
+    let verdict = if impact {
+        review.impact(&reference, depth, compact)?
+    } else if compact {
         review::verdict_at_compact(&review, &reference, depth)?
     } else {
         review.verdict_at(&reference, depth)?

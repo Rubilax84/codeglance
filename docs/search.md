@@ -291,6 +291,43 @@ src/ui/dashboard.rs: Dashboard has 47 methods, past 15
 The same review is the MCP tool `review_diff`, so an agent gets it
 without thinking of the command.
 
+### Test impact
+
+Run `codeglance review --diff HEAD --impact --depth 3` to prioritize test
+files for the working tree. For a branch, replace `HEAD` with its base.
+The MCP equivalent is `review_diff` with
+`{"ref":"HEAD","impact":true,"depth":3}`. Add `--compact` on the CLI to
+omit the individual paths through callers. The usual `--strict` checks
+still apply. No tests are executed.
+
+For example, a test two steps from a change might appear as
+
+```text
+  src/mid.spec.ts  distance 2  changed 1
+    src/core.ts:1 core -> src/mid.ts:2 mid -> src/mid.spec.ts:2
+```
+
+Each file appears once. Its distance is the shortest path from a changed
+definition. At equal distance, files reaching more distinct changes come
+first, then paths sort alphabetically. The full report gives one shortest
+route per change and test file. Intermediate lines point to declarations.
+The final line points to a reference in the test file. The report also
+lists changed definitions without a suggested test and source files with
+uses.
+
+Each step requires a same-file reference or evidence that the file
+imports the defining module. The graph is built on demand, keyed by file,
+line, owner and name. It follows at most 100 changed definitions and 64
+distinct callers per additional level. Above 200 confirmed non-test sites
+for a definition, expansion stops there. Depth defaults to two and ranges
+from one to three. Unresolved callers and limits are reported.
+
+Use this as a shortlist. Name-only matches, renamed imports and probable
+local bindings are left out. Imports alone cannot establish the runtime
+target. Dynamic dispatch, deleted definitions, unrecognized test layouts
+and tests that invoke a binary can escape detection. Keep the full suite
+for verification.
+
 ## Dead code
 
 `codeglance dead [target]` (the `dead_code` tool) lists the top-level

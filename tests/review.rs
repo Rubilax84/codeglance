@@ -663,6 +663,10 @@ fn the_verdict_names_each_limit_a_grown_type_is_past() {
         let review = review(&repo);
         let verdict = review.verdict("HEAD").unwrap();
         assert_eq!(verdict.text, review.review("HEAD").unwrap());
+        assert_eq!(
+            verdict.breaches,
+            review.impact("HEAD", 2, false).unwrap().breaches
+        );
         verdict.breaches
     };
     assert_eq!(verdict(MANY_METHODS - 1, MANY_FIELDS), []);

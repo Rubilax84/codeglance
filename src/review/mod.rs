@@ -17,6 +17,7 @@ mod changed;
 mod default_import;
 mod evidence;
 mod grown;
+mod impact;
 mod imports;
 mod limits;
 pub mod pull_request;
@@ -140,6 +141,14 @@ impl Review {
     }
 
     fn measure(&self, reference: &str) -> Result<Measured> {
+        self.measure_with(reference, |_, _| {})
+    }
+
+    fn measure_with(
+        &self,
+        reference: &str,
+        refine: impl FnOnce(&mut [Row], &Found),
+    ) -> Result<Measured> {
         let repo = self.source.scan()?;
         let hunks = diff::since(&repo, reference)?;
         let mut unsearched = Unsearched::default();
@@ -148,13 +157,14 @@ impl Review {
         }
         let changed = changed::definitions(&repo, &self.outlines, &hunks)?;
         let grown = grown::grown(&changed);
-        let (rows, found) = rows_of(
+        let (mut rows, found) = rows_of(
             &repo,
             &self.outlines,
             &self.regions,
             &changed,
             grown.iter().map(|(name, _)| name.as_str()).collect(),
         )?;
+        refine(&mut rows, &found);
         let shapes = grown::shapes(&repo, &self.outlines, &grown, &found)?;
         Ok(Measured {
             repo,

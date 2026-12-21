@@ -22,6 +22,8 @@ pub struct ReviewDiffArgs {
     pub reference: String,
     /// Optional: levels of callers followed for tests, 1 to 3 (default 2).
     pub depth: Option<usize>,
+    /// Prioritize suggested test files and explain each path through callers.
+    pub impact: Option<bool>,
     /// Optional: a file or directory of the repository to review; in a folder of repositories it says which.
     pub path: Option<String>,
     #[serde(flatten)]
@@ -51,8 +53,14 @@ impl Server {
             return reply(Err(anyhow!(ONE_REPOSITORY)));
         };
         let depth = args.depth.unwrap_or(CHAIN_DEPTH);
-        let answer =
-            tokio::task::spawn_blocking(move || review.review_at(&args.reference, depth)).await;
+        let answer = tokio::task::spawn_blocking(move || {
+            if args.impact.unwrap_or(false) {
+                review.impact(&args.reference, depth, false).map(|v| v.text)
+            } else {
+                review.review_at(&args.reference, depth)
+            }
+        })
+        .await;
         reply(
             chosen
                 .named(answer.unwrap_or_else(|_| Err(anyhow!("the review stopped unexpectedly")))),

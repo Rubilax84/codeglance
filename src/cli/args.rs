@@ -145,6 +145,9 @@ pub enum Command {
             value_parser = clap::builder::RangedU64ValueParser::<u32>::new().range(1..)
         )]
         pr: Option<u32>,
+        /// Prioritize test files and show paths through callers with file or import evidence.
+        #[arg(long)]
+        impact: bool,
         /// Exit with status 2 when a type the change grows is past a limit
         /// (methods, fields, deps), each named on stderr: a gate for CI.
         #[arg(long)]
