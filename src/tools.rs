@@ -22,14 +22,26 @@ use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[derive(Default)]
+pub(crate) struct Delivery {
+    pub ids: Vec<String>,
+    pub paths: Vec<String>,
+    pub task: bool,
+}
+
 pub struct Tools {
+    architecture: std::sync::Mutex<crate::named::Architecture>,
     source: Box<dyn RepoSource>,
     outlines: Outlines,
 }
 
 impl Tools {
     pub fn new(source: Box<dyn RepoSource>, outlines: Outlines) -> Tools {
-        Tools { source, outlines }
+        Tools {
+            source,
+            outlines,
+            architecture: Default::default(),
+        }
     }
 
     /// The tools for `root` with the cache on disk and every language,
@@ -91,12 +103,14 @@ impl Tools {
         Ok(match budget {
             None => render::project_map(&scope, &rows, paths.len() - rows.len()),
             Some(budget) => {
-                let naming = Naming::find(&repo, &self.outlines, &ranked::exported_names(&rows))?;
-                let files = ranked::rank(&rows, &naming);
+                let exports = ranked::exported_names(&rows);
                 if architecture {
-                    ranked::architecture::render(&files, &naming, budget)
+                    let mut cache = self.architecture.lock().unwrap_or_else(|e| e.into_inner());
+                    let naming = cache.refresh(&repo, &self.outlines, &exports)?;
+                    ranked::architecture::render(&ranked::rank(&rows, naming), naming, budget)
                 } else {
-                    ranked::fitted(&scope, &files, budget)
+                    let naming = Naming::find(&repo, &self.outlines, &exports)?;
+                    ranked::fitted(&scope, &ranked::rank(&rows, &naming), budget)
                 }
             }
         })
@@ -168,16 +182,16 @@ impl Tools {
         target: Option<&str>,
         seen: Option<&[String]>,
         automatic: bool,
-    ) -> Result<(Answered, Vec<String>)> {
+    ) -> Result<(Answered, Delivery)> {
         let repo = self.scan()?;
         let code = lookup::code_files(&self.outlines, &repo, target)?;
-        let mut issued = Vec::new();
+        let mut issued = Delivery::default();
         let answer = several::answer(&names.into(), |name| {
             self.read_one(&repo, name, &code, seen, automatic, &mut issued)
         })?;
         // A batch can have been cut at a name or line limit.
         if answer.status != crate::several::Status::Answered {
-            issued.clear();
+            issued.ids.clear();
         }
         Ok((answer, issued))
     }
@@ -190,7 +204,7 @@ impl Tools {
         code: &[String],
         seen: Option<&[String]>,
         automatic: bool,
-        issued: &mut Vec<String>,
+        issued: &mut Delivery,
     ) -> Result<Answer> {
         let exact = lookup::exact(&self.outlines, repo, asked, code)?;
         let status = exact.status();
@@ -207,6 +221,7 @@ impl Tools {
         let mut bodies = Vec::new();
         for definition in exact {
             let source = repo.read(&definition.path)?;
+            issued.paths.push(definition.path.clone());
             let body = Body::cut(definition, &source);
             if seen.is_some() {
                 receipts.push(body.receipt(&source, false));
@@ -214,7 +229,7 @@ impl Tools {
             bodies.push(body);
         }
         if automatic {
-            issued.extend(
+            issued.ids.extend(
                 receipts
                     .iter()
                     .filter(|id| !seen.unwrap_or_default().contains(id))

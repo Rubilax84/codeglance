@@ -26,6 +26,11 @@ pub struct ListProjectsArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MapProjectArgs {
+    /// Show this repository's session history and current changes instead of a map.
+    #[serde(default)]
+    pub session: bool,
+    /// With session=true, remember one short decision for this connection.
+    pub decision: Option<String>,
     /// Group files by directory with entry points and likely dependency edges.
     #[serde(default)]
     pub architecture: bool,
@@ -69,6 +74,9 @@ pub struct ReadSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SearchCodeArgs {
+    /// Include context plus helper, type and test source excerpts.
+    #[serde(default)]
+    pub task: bool,
     /// For context, caller depth from 1 to 5 (default 3).
     pub depth: Option<usize>,
     /// Context defaults to session IDs. Pass [] for source or supply previous IDs.
@@ -109,6 +117,22 @@ impl Server {
         )
     )]
     fn map_project(&self, Parameters(args): Parameters<MapProjectArgs>) -> CallToolResult {
+        if args.session {
+            let answer = self
+                .roots
+                .choose_one(args.at.repo.as_deref(), Some(&args.target))
+                .and_then(|chosen| {
+                    chosen.named(
+                        chosen
+                            .memory
+                            .summary(&chosen.tools.scan()?, args.decision.as_deref()),
+                    )
+                });
+            return reply(answer);
+        }
+        if args.decision.is_some() {
+            return reply(Err(anyhow!("set session=true to record a decision")));
+        }
         self.about(&args.at, Some(&args.target), |tools| {
             tools.project_view(&args.target, args.budget_tokens, args.architecture)
         })
@@ -124,9 +148,21 @@ impl Server {
         )
     )]
     fn map_file(&self, Parameters(args): Parameters<MapFileArgs>) -> CallToolResult {
-        self.about(&args.at, Some(&args.path), |tools| {
-            tools.map_file(&args.path)
-        })
+        reply(
+            self.roots
+                .choose_at(args.at.repo.as_deref(), Some(&args.path))
+                .and_then(|chosen| {
+                    let text = chosen.named(chosen.tools.map_file(&args.path))?;
+                    chosen.memory.record(
+                        &text,
+                        crate::tools::Delivery {
+                            paths: vec![args.path],
+                            ..Default::default()
+                        },
+                    );
+                    Ok(text)
+                }),
+        )
     }
 
     #[tool(
@@ -167,7 +203,7 @@ impl Server {
                     automatic,
                 )?;
                 let text = chosen.named(Ok(answer.text))?;
-                chosen.memory.remember(&text, issued);
+                chosen.memory.record(&text, issued);
                 Ok(text)
             });
         reply(answer)
@@ -198,8 +234,11 @@ impl Server {
         }
         let memory = chosen.memory.clone();
         let answer = tokio::task::spawn_blocking(move || {
-            let mut issued = Vec::new();
-            let result = if args.context {
+            let mut issued = crate::tools::Delivery {
+                task: args.task,
+                ..Default::default()
+            };
+            let result = if args.context || args.task {
                 let automatic = args.seen.is_none();
                 let seen = args.seen.unwrap_or_else(|| memory.seen());
                 let result = search.context_tracking(
@@ -210,7 +249,7 @@ impl Server {
                     &mut issued,
                 );
                 if !automatic {
-                    issued.clear();
+                    issued.ids.clear();
                 }
                 result
             } else {
@@ -219,11 +258,15 @@ impl Server {
             (result, issued)
         })
         .await;
-        let (result, issued) = answer
-            .unwrap_or_else(|_| (Err(anyhow!("the search stopped unexpectedly")), Vec::new()));
+        let (result, issued) = answer.unwrap_or_else(|_| {
+            (
+                Err(anyhow!("the search stopped unexpectedly")),
+                Default::default(),
+            )
+        });
         let text = chosen.named(result);
         if let Ok(output) = &text {
-            chosen.memory.remember(output, issued);
+            chosen.memory.record(output, issued);
         }
         reply(text)
     }

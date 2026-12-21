@@ -101,6 +101,104 @@ pub fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '$'
 }
 
+/// Per-Tools index of code words used only for architecture maps. A file's
+/// words remain useful when a different file introduces a new export.
+#[derive(Default)]
+pub(crate) struct Architecture {
+    by_path: BTreeMap<String, (String, Vec<String>)>,
+    retained: usize,
+    naming: Naming,
+}
+
+fn storage(words: &[String]) -> usize {
+    std::mem::size_of_val(words) + words.iter().map(String::capacity).sum::<usize>()
+}
+
+impl Architecture {
+    fn forget(&mut self, path: &str) {
+        if let Some((_, names)) = self.by_path.remove(path) {
+            self.retained -= storage(&names);
+            for word in names {
+                if let Some(files) = self.naming.files.get_mut(&word) {
+                    files.remove(path);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn refresh(
+        &mut self,
+        repo: &Repo,
+        outlines: &Outlines,
+        exports: &BTreeSet<&str>,
+    ) -> Result<&Naming> {
+        if self.by_path.is_empty() {
+            self.naming = Naming::default();
+        }
+        self.naming
+            .files
+            .retain(|word, _| exports.contains(word.as_str()));
+        for word in exports {
+            if !self.naming.files.contains_key(*word) {
+                let callers = self
+                    .by_path
+                    .iter()
+                    .filter(|(_, (_, words))| {
+                        words.binary_search_by(|s| s.as_str().cmp(word)).is_ok()
+                    })
+                    .map(|(path, _)| (path.clone(), 1))
+                    .collect();
+                self.naming.files.insert(word.to_string(), callers);
+            }
+        }
+        let missing: Vec<_> = self
+            .by_path
+            .keys()
+            .filter(|path| repo.blob(path).is_none())
+            .cloned()
+            .collect();
+        for path in missing {
+            self.forget(&path);
+        }
+        for (path, blob) in repo.files().filter(|(p, _)| outlines.defines(p)) {
+            let previous = self.by_path.get(path).map(|(id, _)| id);
+            if let crate::repo::Blob::Indexed(id) = blob
+                && previous == Some(id)
+            {
+                continue;
+            }
+            let Ok(bytes) = repo.read(path) else {
+                self.forget(path);
+                continue;
+            };
+            let id = crate::hash::blob_sha1(&bytes);
+            if previous == Some(&id) {
+                continue;
+            }
+            self.forget(path);
+            let text = String::from_utf8_lossy(&bytes);
+            let names = words(&text).map(|(_, word)| word).collect::<BTreeSet<_>>();
+            for word in &names {
+                if let Some(files) = self.naming.files.get_mut(*word) {
+                    files.insert(path.to_owned(), 1);
+                }
+            }
+            let names = names.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            self.retained += storage(&names);
+            // Fall back to a streaming count on large trees. Do not keep
+            // unbounded vocabulary per open repository.
+            if self.retained > 16 * 1024 * 1024 {
+                *self = Self::default();
+                self.naming = Naming::find(repo, outlines, exports)?;
+                return Ok(&self.naming);
+            }
+            self.by_path.insert(path.to_owned(), (id, names));
+        }
+        self.naming.code_files = self.by_path.len();
+        Ok(&self.naming)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

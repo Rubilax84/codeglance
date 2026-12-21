@@ -2,6 +2,8 @@
 
 [Back to the README](../README.md) · [Search](../docs/search.md)
 
+For a separate check on Tenacity and UUID see the [independent set](independent/README.md).
+
 How well `search_code` finds code, measured the same way every time: 120
 plain-language questions about four public repositories, each pinned to a
 commit, and a command that puts every question to the very search

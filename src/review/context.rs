@@ -25,12 +25,13 @@ pub(crate) fn render(
     query: &str,
     depth: usize,
     seen: &[String],
-    issued: &mut Vec<String>,
+    issued: &mut crate::tools::Delivery,
 ) -> Result<String> {
     let Some(root) = definition(repo, outlines, hit)? else {
         return Ok("No matching declaration for context".into());
     };
     let bytes = repo.read(&root.path)?;
+    issued.paths.push(root.path.clone());
     let body = Body::cut(root, &bytes);
     let mut terms = crate::lexical::words(query);
     terms.truncate(64);
@@ -48,14 +49,14 @@ pub(crate) fn render(
     if seen.contains(&id) || seen.contains(&full) {
         lines.push("  Unchanged".into());
     } else {
-        issued.push(id);
+        issued.ids.push(id);
         lines.extend(source);
     }
     let regions = CodeRegions::new(
         Box::new(DiskRegions::new(&CacheDir::of(repo.root()))),
         Outliners::code(),
     );
-    match links(repo, outlines, &regions, &body, depth, &terms) {
+    match links(repo, outlines, &regions, &body, depth, &terms, issued) {
         Ok(graph) => lines.extend(graph),
         Err(_) => lines.push("Related symbols unavailable".to_owned()),
     }
@@ -69,6 +70,7 @@ fn links(
     body: &Body,
     depth: usize,
     terms: &[String],
+    issued: &mut crate::tools::Delivery,
 ) -> Result<Vec<String>> {
     let root = &body.definition;
     let mut direct = dependencies(repo, outlines, regions, body)?;
@@ -121,6 +123,9 @@ fn links(
                 }
             }
         }
+    }
+    if issued.task {
+        lines.extend(task_sources(repo, &direct, &rows[0], issued));
     }
     lines.extend(impact::walk(repo, outlines, regions, rows, depth)?.context());
     if lines.is_empty() {
@@ -183,6 +188,76 @@ fn dependencies(
         }
     }
     Ok(links.into_values().collect())
+}
+
+// Include bounded, numbered excerpts only for graph-confirmed neighbors.
+// These are incomplete and never earn a full read receipt.
+fn task_sources(
+    repo: &Repo,
+    direct: &[Definition],
+    row: &super::Row,
+    issued: &mut crate::tools::Delivery,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut left = 2000;
+    let mut show = |role: &str, path: &str, start: usize, end: usize, count: usize| {
+        if left == 0 {
+            return;
+        }
+        let Ok(bytes) = repo.read(path) else { return };
+        let text = String::from_utf8_lossy(&bytes);
+        let mut shown = 0;
+        for (i, line) in text
+            .lines()
+            .enumerate()
+            .skip(start.saturating_sub(1))
+            .take(count)
+        {
+            if i >= end || left == 0 {
+                break;
+            }
+            if shown == 0 {
+                issued.paths.push(path.to_owned());
+                out.push(format!("{role} excerpt  {}:{start}", echoed(path)));
+            }
+            let n = left.min(220);
+            out.push(format!("  {} | {}", i + 1, cut(line, n)));
+            left = left.saturating_sub(line.chars().count().min(n));
+            shown += 1;
+        }
+        if shown > 0 && start + shown <= end {
+            out.push("  …".into());
+        }
+    };
+    if let Some(test) = row.tests.confirmed.first() {
+        show(
+            "Test",
+            &test.path,
+            test.line.saturating_sub(1).max(1),
+            test.line + 2,
+            4,
+        );
+    }
+    for d in direct
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.kind.label(),
+                "interface" | "trait" | "struct" | "class" | "type" | "enum"
+            )
+        })
+        .take(1)
+    {
+        show("Type", &d.path, d.line, d.end_line, 6);
+    }
+    for d in direct
+        .iter()
+        .filter(|d| matches!(d.kind.label(), "function" | "method"))
+        .take(2)
+    {
+        show("Helper", &d.path, d.line, d.end_line, 7);
+    }
+    out
 }
 
 fn location(d: &Definition) -> String {

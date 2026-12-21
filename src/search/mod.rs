@@ -125,7 +125,26 @@ impl Search {
         depth: usize,
         seen: &[String],
     ) -> Result<String> {
-        self.context_tracking(query, target, depth, seen, &mut Vec::new())
+        self.context_tracking(query, target, depth, seen, &mut Default::default())
+    }
+
+    pub fn task(
+        &self,
+        query: &str,
+        target: Option<&str>,
+        depth: usize,
+        seen: &[String],
+    ) -> Result<String> {
+        self.context_tracking(
+            query,
+            target,
+            depth,
+            seen,
+            &mut crate::tools::Delivery {
+                task: true,
+                ..Default::default()
+            },
+        )
     }
 
     pub(crate) fn context_tracking(
@@ -134,7 +153,7 @@ impl Search {
         target: Option<&str>,
         depth: usize,
         seen: &[String],
-        issued: &mut Vec<String>,
+        issued: &mut crate::tools::Delivery,
     ) -> Result<String> {
         let depth = depth.clamp(1, crate::review::CHAIN_DEPTH_MAX);
         let repo = self.source.scan()?;

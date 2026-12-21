@@ -165,6 +165,7 @@ pub fn run(cli: Cli) -> Result<()> {
         }
         Command::Index { target: given } => index_on_stderr(&search()?, target(given).as_deref())?,
         Command::Search {
+            task,
             depth,
             seen,
             query,
@@ -172,20 +173,39 @@ pub fn run(cli: Cli) -> Result<()> {
             target: given,
         } => {
             let target = target(given);
-            if context {
+            if task {
+                search()?.task(&query, target.as_deref(), depth.unwrap_or(3), &seen)?
+            } else if context {
                 search()?.context_at(&query, target.as_deref(), depth.unwrap_or(3), &seen)?
             } else {
                 search()?.search(&query, target.as_deref())?
             }
         }
         Command::Review {
+            completeness,
             diff,
             pr,
             strict,
             depth,
             compact,
             impact,
-        } => return review(&root, diff, pr, strict, depth, compact, impact),
+        } => {
+            return review(
+                &root,
+                diff,
+                pr,
+                strict,
+                depth,
+                compact,
+                if completeness {
+                    ReviewMode::Completeness
+                } else if impact {
+                    ReviewMode::Impact
+                } else {
+                    ReviewMode::Standard
+                },
+            );
+        }
         Command::Board { name } => seat(&root, &name.resolve())?.look(board::now()),
         Command::Note { text, name } => seat(&root, &name.resolve())?.note(&text, board::now())?,
         Command::Claim {
@@ -235,6 +255,12 @@ const PAST_A_LIMIT: i32 = 2;
 /// The review on stdout, callers followed `depth` levels up; with
 /// `strict`, each limit a grown type is past on stderr, and the exit
 /// status says so.
+enum ReviewMode {
+    Standard,
+    Impact,
+    Completeness,
+}
+
 fn review(
     root: &Root,
     diff: Option<String>,
@@ -242,7 +268,7 @@ fn review(
     strict: bool,
     depth: usize,
     compact: bool,
-    impact: bool,
+    mode: ReviewMode,
 ) -> Result<()> {
     let repository = root.repository().context(ONE_REPOSITORY)?;
     let reference = match (diff, pr) {
@@ -251,7 +277,9 @@ fn review(
         (None, None) => unreachable!("clap requires --diff or --pr"),
     };
     let review = Review::standard(repository.to_path_buf());
-    let verdict = if impact {
+    let verdict = if matches!(mode, ReviewMode::Completeness) {
+        review.completeness(&reference, depth, compact)?
+    } else if matches!(mode, ReviewMode::Impact) {
         review.impact(&reference, depth, compact)?
     } else if compact {
         review::verdict_at_compact(&review, &reference, depth)?

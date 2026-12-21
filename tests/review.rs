@@ -727,3 +727,19 @@ fn a_renamed_file_is_reviewed_for_what_changed_in_it_only() {
     repo.write("new.ts", &six(60));
     assert_eq!(names(&repo), ["new.ts:f6"]);
 }
+
+#[test]
+fn completeness_follows_a_changed_interface_member_to_an_unchanged_implementation() {
+    let repo = TempRepo::new();
+    repo.write("port.ts","export interface Port {\n  save(): number;\n}\n")
+        .write("disk.ts","import {Port} from './port';\nexport class Disk implements Port { save(){return 1;} }\n").commit();
+    repo.write(
+        "port.ts",
+        "export interface Port {\n  save(key: string): number;\n}\n",
+    );
+    let report = review(&repo).completeness("HEAD", 2, false).unwrap().text;
+    assert!(
+        report.contains("Implemented by  disk.ts:2") && report.contains("No linked test found"),
+        "{report}"
+    );
+}

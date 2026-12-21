@@ -884,3 +884,29 @@ fn context_connects_a_consumed_interface_with_its_implementation_and_nearest_pro
         assert!(!answer.contains(s), "{answer}");
     }
 }
+
+#[test]
+fn a_task_includes_numbered_source_for_confirmed_helpers_types_and_tests() {
+    let repo = TempRepo::new();
+    repo.write("price.ts","export type Price = number;\nexport function scale(p: Price){ return p * 100; }\n")
+        .write("cart.ts","import { Price, scale } from './price';\nexport function total(p:Price){ return scale(p); }\n")
+        .write("cart.test.ts","import {total} from './cart';\nexpect(total(12)).toBe(1200);\n")
+        .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let answer = search.task("total", Some("cart.ts"), 2, &[]).unwrap();
+    for s in [
+        "Type excerpt  price.ts:1",
+        "Helper excerpt  price.ts:2",
+        "return p * 100",
+        "Test excerpt  cart.test.ts",
+        "toBe(1200)",
+    ] {
+        assert!(answer.contains(s), "missing {s} in {answer}");
+    }
+    assert!(
+        !search
+            .with_context("total", Some("cart.ts"))
+            .unwrap()
+            .contains("return p * 100")
+    );
+}

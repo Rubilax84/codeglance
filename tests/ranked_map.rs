@@ -205,3 +205,35 @@ fn in_a_larger_code_base_a_name_is_common_past_a_tenth_of_it() {
         "{map}"
     );
 }
+
+#[test]
+fn incremental_map_matches_cold_maps_after_exports_edits_moves_and_deletes() {
+    let repo = TempRepo::new();
+    repo.write("src/app/index.ts", "export function run(){ ship(); }\n")
+        .write("src/store/api.ts", "export function save(){}\n")
+        .commit();
+    let (tools, _) = repo.tools();
+    let check = |target: &str| {
+        let warm = tools.project_view(target, None, true).unwrap();
+        let cold = repo.tools().0.project_view(target, None, true).unwrap();
+        assert_eq!(warm, cold);
+        warm
+    };
+    assert!(!check("src").contains(" -> src/store"));
+    repo.write("src/store/api.ts", "export function ship(){}\n");
+    assert!(check("src").contains(" -> src/store"));
+    check("src/store");
+    assert!(check("src").contains(" -> src/store"));
+    repo.write("src/app/index.ts", "export function run(){ save(); }\n");
+    assert!(!check("src").contains(" -> src/store"));
+    repo.write("src/backup/new.ts", "export function save(){}\n");
+    assert!(check("src").contains(" -> src/backup"));
+    std::fs::rename(
+        repo.root().join("src/backup/new.ts"),
+        repo.root().join("src/store/new.ts"),
+    )
+    .unwrap();
+    assert!(check("src").contains(" -> src/store"));
+    std::fs::remove_file(repo.root().join("src/store/new.ts")).unwrap();
+    assert!(!check("src").contains(" -> src/store"));
+}

@@ -14,6 +14,7 @@ mod alias;
 mod by_lines;
 mod chain;
 mod changed;
+mod completeness;
 pub(crate) mod context;
 mod default_import;
 mod evidence;
@@ -65,6 +66,7 @@ pub struct Row {
 /// definition, each type the change grew, and the changed files that
 /// could not be read.
 struct Measured {
+    hunks: diff::Hunks,
     repo: Repo,
     rows: Vec<Row>,
     shapes: Vec<Shape>,
@@ -152,13 +154,25 @@ impl Review {
         reference: &str,
         refine: impl FnOnce(&mut [Row], &Found),
     ) -> Result<Measured> {
+        self.measure_contracts(reference, false, refine)
+    }
+
+    fn measure_contracts(
+        &self,
+        reference: &str,
+        contracts: bool,
+        refine: impl FnOnce(&mut [Row], &Found),
+    ) -> Result<Measured> {
         let repo = self.source.scan()?;
         let hunks = diff::since(&repo, reference)?;
         let mut unsearched = Unsearched::default();
         for path in crate::repo::unopenable(&repo) {
             unsearched.note(path, UNREADABLE);
         }
-        let changed = changed::definitions(&repo, &self.outlines, &hunks)?;
+        let mut changed = changed::definitions(&repo, &self.outlines, &hunks)?;
+        if contracts {
+            completeness::include_contracts(&repo, &self.outlines, &mut changed)?;
+        }
         let grown = grown::grown(&changed);
         let (mut rows, found) = rows_of(
             &repo,
@@ -170,6 +184,7 @@ impl Review {
         refine(&mut rows, &found);
         let shapes = grown::shapes(&repo, &self.outlines, &grown, &found)?;
         Ok(Measured {
+            hunks,
             repo,
             rows,
             shapes,

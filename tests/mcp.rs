@@ -1026,3 +1026,109 @@ fn architecture_shows_direction_and_skips_ambiguous_exports_in_cli_and_mcp() {
     );
     client.finish();
 }
+
+#[test]
+fn session_history_tracks_reads_and_decisions_per_connection() {
+    let repo = TempRepo::new();
+    repo.write("src/cart.ts", "export function total(){return 1;}\n")
+        .write("src/shop.ts", "export function shop(){}\n")
+        .commit();
+    let mut c = Client::start(&repo);
+    c.initialize();
+    assert!(!c.call(2, "read_symbol", json!({"name":"total"})).0);
+    assert!(!c.call(3, "map_file", json!({"path":"src/shop.ts"})).0);
+    repo.write("src/cart.ts", "export function total(){return 2;}\n");
+    let summary = json!({"target":".","session":true});
+    let (failed, report) = c.call(
+        4,
+        "map_project",
+        json!({"target":".","session":true,"decision":"Keep integer units"}),
+    );
+    assert!(!failed, "{report}");
+    for s in [
+        "Read  src/cart.ts",
+        "Read  src/shop.ts",
+        "Decision  Keep integer units",
+        "Changed since HEAD  src/cart.ts",
+    ] {
+        assert!(report.contains(s), "{report}");
+    }
+    assert!(
+        c.call(5, "map_project", summary.clone())
+            .1
+            .contains("Keep integer units")
+    );
+    assert!(
+        c.call(
+            6,
+            "map_project",
+            json!({"target":".","session":true,"decision":"bad\nline"})
+        )
+        .0
+    );
+    repo.commit();
+    assert!(
+        c.call(7, "map_project", summary.clone())
+            .1
+            .contains("Previously changed  src/cart.ts")
+    );
+    c.finish();
+    let mut other = Client::start(&repo);
+    other.initialize();
+    let (failed, report) = other.call(2, "map_project", summary);
+    assert!(
+        !failed && !report.contains("Keep integer units") && !report.contains("Read  src/cart.ts"),
+        "{report}"
+    );
+    other.finish();
+}
+
+#[test]
+fn completeness_compares_specific_sites_and_test_files_against_the_diff() {
+    let repo = TempRepo::new();
+    repo.write("calc.ts", "export function total(){return 1;}\n")
+        .write(
+            "cart.ts",
+            "import {total} from './calc';\nexport function submit(){return total();}\n",
+        )
+        .write(
+            "calc.test.ts",
+            "import {total} from './calc';\nexpect(total()).toBe(1);\n",
+        )
+        .commit();
+    repo.write("calc.ts","export function total(){return 2;}\n")
+        .write("cart.ts","import {total} from './calc';\nexport function submit(){return total();}\n// unrelated\n");
+    let mut c = Client::start(&repo);
+    c.initialize();
+    let ask = json!({"ref":"HEAD","completeness":true});
+    let (failed, text) = c.call(2, "review_diff", ask.clone());
+    assert!(
+        !failed
+            && text.contains("Check unchanged site  Used by  cart.ts:2")
+            && text.contains("Run test (unchanged)  calc.test.ts"),
+        "{text}"
+    );
+    let cli = Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .current_dir(repo.root())
+        .args(["review", "--diff", "HEAD", "--completeness"])
+        .output()
+        .unwrap();
+    assert!(cli.status.success());
+    assert_eq!(String::from_utf8(cli.stdout).unwrap().trim_end(), text);
+    repo.write(
+        "cart.ts",
+        "import {total} from './calc';\nexport function submit(){return total()+2;}\n",
+    )
+    .write(
+        "calc.test.ts",
+        "import {total} from './calc';\nexpect(total()).toBe(2);\n",
+    );
+    let (failed, next) = c.call(3, "review_diff", ask);
+    assert!(
+        !failed
+            && !next.contains("Used by  cart.ts:2")
+            && next.contains("Run test (modified)  calc.test.ts"),
+        "{next}"
+    );
+    c.finish();
+}

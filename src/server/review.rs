@@ -17,6 +17,9 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ReviewDiffArgs {
+    /// Check untouched caller sites, implementations and linked tests.
+    #[serde(default)]
+    pub completeness: bool,
     /// Git ref to measure from: branch, tag or commit, e.g. origin/dev.
     #[serde(rename = "ref")]
     pub reference: String,
@@ -54,7 +57,15 @@ impl Server {
         };
         let depth = args.depth.unwrap_or(CHAIN_DEPTH);
         let answer = tokio::task::spawn_blocking(move || {
-            if args.impact.unwrap_or(false) {
+            if args.completeness {
+                anyhow::ensure!(
+                    !args.impact.unwrap_or(false),
+                    "choose completeness or impact"
+                );
+                review
+                    .completeness(&args.reference, depth, false)
+                    .map(|v| v.text)
+            } else if args.impact.unwrap_or(false) {
                 review.impact(&args.reference, depth, false).map(|v| v.text)
             } else {
                 review.review_at(&args.reference, depth)

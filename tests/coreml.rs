@@ -177,6 +177,31 @@ fn mcp_and_cli_assemble_the_same_graph_for_a_search() {
         text.trim_end(),
         String::from_utf8(out.stdout).unwrap().trim_end()
     );
+    let task = std::process::Command::new(env!("CARGO_BIN_EXE_codeglance"))
+        .args([
+            "search", "--task", query, "--depth", "2", "--target", "order.ts",
+        ])
+        .current_dir(repo.root())
+        .output()
+        .unwrap();
+    assert!(
+        task.status.success(),
+        "{}",
+        String::from_utf8_lossy(&task.stderr)
+    );
+    let (failed, detail) = client.call(
+        4,
+        "search_code",
+        json!({"query":query,"task":true,"depth":2,"target":"order.ts","seen":[]}),
+    );
+    assert!(
+        !failed && detail.contains("Test excerpt  order.test.ts"),
+        "{detail}"
+    );
+    assert_eq!(
+        detail.trim_end(),
+        String::from_utf8(task.stdout).unwrap().trim_end()
+    );
     client.finish();
 }
 

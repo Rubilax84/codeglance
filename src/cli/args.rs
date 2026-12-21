@@ -119,18 +119,21 @@ pub enum Command {
     Index { target: Option<String> },
     /// Find code by what it does.
     Search {
+        /// Include bounded helper, type and test excerpts alongside search context.
+        #[arg(long, group = "details")]
+        task: bool,
         /// Levels of callers for --context (1 to 5, default 3).
         #[arg(
-            long, requires = "context",
+            long, requires = "details",
             value_parser = clap::builder::RangedU64ValueParser::<usize>::new()
                 .range(1..=review::CHAIN_DEPTH_MAX as u64)
         )]
         depth: Option<usize>,
         /// Omit unchanged implementations matching a prior receipt.
-        #[arg(long, requires = "context")]
+        #[arg(long, requires = "details")]
         seen: Vec<String>,
         /// Include the top implementation, dependencies, uses and tests across the repository.
-        #[arg(long)]
+        #[arg(long, group = "details")]
         context: bool,
         /// Describe the behavior in English. Keep identifiers, paths and literals exact.
         query: String,
@@ -160,6 +163,9 @@ pub enum Command {
     /// pull request, adds or rewrites: where it is used and which tests name it.
     #[command(group(ArgGroup::new("since").required(true).args(["diff", "pr"])))]
     Review {
+        /// Check unchanged caller sites, implementations and linked tests.
+        #[arg(long, conflicts_with = "impact")]
+        completeness: bool,
         /// The git ref the change is measured from: a branch, a tag, a commit.
         #[arg(long, value_name = "REF")]
         diff: Option<String>,

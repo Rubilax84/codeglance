@@ -58,6 +58,16 @@ recognized manifests in the nearest enclosing project directory.
 test reference in that file. Neither hint proves a dependency. Only
 paths are included for these hints.
 
+### Task context
+
+Use `codeglance search --task "save the order in the database"` or
+`search_code` with `task: true` to include context and source excerpts
+for the first direct test, one related type and up to two helpers.
+The additional excerpts share a limit of 2,000 source characters.
+Locations can cross the search target within the same repository.
+An excerpt never suppresses a later full read. Use `--depth` and
+`--seen` as with `--context`.
+
 ### Architecture map
 
 Run `codeglance map src --architecture --budget 800` or call `map_project`
@@ -70,6 +80,37 @@ This estimate excludes ambiguous exports in scope and very common names.
 Name collisions, aliases and dynamic dispatch can still mislead it.
 The default budget is about 800 tokens. The heading and omission count
 remain visible even with tiny budgets.
+
+On repeated architecture requests within a single MCP server, the
+repository keeps a word index by file and blob ID. Changed files update
+the name references. Newly exported names can match unchanged callers.
+The directory summary is rebuilt from those references. If retained
+word storage exceeds 16 MiB, the map falls back to a fresh count.
+One-shot CLI processes do not share this in-memory index.
+
+### Session history
+
+Call `map_project` with `{"target":".","session":true}` for recent reads
+and a snapshot of worktree changes against HEAD. Add a `decision` string
+of up to 240 characters to record one short note. Treat notes as context
+and omit secrets. For a folder of repositories choose the repository
+with `repo`. The summary covers that entire repository.
+
+The server remembers up to 24 read paths, eight explicit decisions and
+24 changed paths observed when requesting the summary. A previously
+observed path may have been committed or reverted. Changes can belong
+to anyone using the checkout. The history lives only in this connection
+and repository cache. It ends on disconnect or eviction.
+
+### After editing
+
+Run `codeglance review --diff HEAD --completeness` or call `review_diff`
+with `{"ref":"HEAD","completeness":true}`. Check unchanged use sites,
+implementations of changed contracts and suggested test files. The report
+distinguishes a changed test file from an untouched one. It does not run
+tests. Indirect references use names and can be ambiguous. Deleted
+definitions and dynamic calls can escape detection. Treat findings as
+review prompts. Only existing type-size limits affect `--strict`.
 
 ### Before editing
 
