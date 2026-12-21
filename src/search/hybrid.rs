@@ -95,6 +95,16 @@ pub(super) fn rank_chunks(
     let mut fused = fuse(&signals, weights);
     if descriptive {
         break_close_tie(&mut fused, &chunk_words, weights.chunk_words * 2.0);
+        let kinds = super::prior::declaration_kinds(query);
+        if !kinds.is_empty() {
+            // Slightly more than the short-declaration penalty, so a
+            // close match can outrank a consumer of the declaration.
+            for (score, (_, span)) in fused.iter_mut().zip(&spans) {
+                if kinds.contains(&span.kind.as_str()) {
+                    *score += 0.6 * weights.demotion;
+                }
+            }
+        }
     }
     let scored = fused
         .into_iter()

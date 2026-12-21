@@ -565,3 +565,109 @@ fn descriptions_reduce_word_overlap_and_short_chunk_penalties() {
         );
     }
 }
+
+#[test]
+fn disk_index_embeds_only_changed_inputs_and_rebuilds_spans() {
+    use codeglance::vectors::DiskVectors;
+    let repo = TempRepo::new();
+    let embedder = FakeEmbedder::new("reuse");
+    let reopen = || {
+        repo.search(
+            embedder.clone(),
+            Arc::new(DiskVectors::new(&repo.cache())),
+            PLENTY,
+        )
+    };
+    let red = "fn red() { paint_crimson(); }";
+    let blue = "fn blue() { paint_azure(); }";
+    let green = "fn green() { paint_lime(); }";
+    repo.write("paint.rs", &format!("{red}\n{blue}\n{green}\n"))
+        .commit();
+    reopen().index(None, &mut |_, _| {}).unwrap();
+    assert_eq!(embedder.texts(), 3);
+    repo.write(
+        "paint.rs",
+        &format!("{blue}\nfn green() {{ paint_olive(); }}\n{red}\n"),
+    );
+    let check = |query| {
+        let actual = reopen().search(query, None).unwrap();
+        let cold = repo.search(FakeEmbedder::new("reuse"), memory(), PLENTY);
+        assert_eq!(actual, cold.search(query, None).unwrap());
+    };
+    check("paint olive");
+    assert_eq!(embedder.texts(), 4);
+    repo.write(
+        "paint.rs",
+        &format!("\n{red}\n{blue}\nfn green() {{ paint_olive(); }}\n"),
+    );
+    let moved = reopen().index(None, &mut |_, _| {}).unwrap();
+    assert_eq!((moved.embedded, moved.reused_chunks), (0, 3));
+    check("paint crimson");
+    assert_eq!(embedder.calls(), 2, "moving code needs no model call");
+    let other = FakeEmbedder::new("different");
+    repo.search(
+        other.clone(),
+        Arc::new(DiskVectors::new(&repo.cache())),
+        PLENTY,
+    )
+    .index(None, &mut |_, _| {})
+    .unwrap();
+    assert_eq!(other.texts(), 3);
+}
+
+#[test]
+fn a_corrupt_reuse_hint_is_a_cache_miss() {
+    use codeglance::vectors::{DiskVectors, VECTORS_FOLDER};
+    use std::fs;
+    let repo = TempRepo::new();
+    let embedder = FakeEmbedder::new("reuse");
+    let search = repo.search(
+        embedder.clone(),
+        Arc::new(DiskVectors::new(&repo.cache())),
+        PLENTY,
+    );
+    repo.write("a.rs", "fn a() {}\nfn b() {}\n").commit();
+    search.index(None, &mut |_, _| {}).unwrap();
+    let path = fs::read_dir(repo.cache_folder(VECTORS_FOLDER))
+        .unwrap()
+        .flat_map(|entry| fs::read_dir(entry.unwrap().path()).unwrap())
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|s| s == "rows"))
+        .unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[0] ^= 1;
+    fs::write(path, bytes).unwrap();
+    repo.write("a.rs", "fn a() {}\nfn c() {}\n");
+    search.index(None, &mut |_, _| {}).unwrap();
+    assert_eq!(embedder.texts(), 4);
+}
+
+#[test]
+fn a_descriptive_query_can_favor_a_declaration_over_its_consumer() {
+    use codeglance::search::{COSINE_ALONE, Weights};
+    let repo = TempRepo::new();
+    repo.write(
+        "pool.rs",
+        "const CAP: u32 = 32;\nfn available() -> u32 { CAP }\n",
+    )
+    .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let query = "maximum number of clients per worker";
+    let gap = |weights| {
+        let result = search.ranked(query, None, weights).unwrap();
+        let score = |kind| {
+            result
+                .hits
+                .iter()
+                .find(|hit| hit.span.kind == kind)
+                .unwrap()
+                .score
+        };
+        score("const") - score("function")
+    };
+    let structural = Weights {
+        demotion: 1.0,
+        ..COSINE_ALONE
+    };
+    assert!((gap(structural) - gap(COSINE_ALONE) - 0.6).abs() < 0.001);
+}

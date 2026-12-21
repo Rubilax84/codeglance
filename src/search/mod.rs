@@ -59,6 +59,8 @@ pub struct IndexReport {
     /// Files embedded now; the others were cached.
     pub embedded: usize,
     pub chunks: usize,
+    /// Exact input matches recovered while rebuilding changed files.
+    pub reused_chunks: usize,
 }
 
 impl Search {
@@ -197,8 +199,12 @@ impl Search {
             let vectors = match self.index.cached(&repo, path)? {
                 Some(vectors) => vectors,
                 None => {
-                    report.embedded += 1;
-                    self.index.build(&repo, path)?
+                    let (vectors, reused) = self.index.build_counted(&repo, path)?;
+                    report.reused_chunks += reused;
+                    if reused == 0 || reused < vectors.spans().len() {
+                        report.embedded += 1;
+                    }
+                    vectors
                 }
             };
             self.lexicon.terms(&repo, path, vectors.spans().len())?;

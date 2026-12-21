@@ -155,3 +155,39 @@ mod tests {
         }
     }
 }
+
+/// The head noun of a description can distinguish the data being sought
+/// from the functions that use it. Ignore mentions later in the question.
+pub(super) fn declaration_kinds(query: &str) -> &'static [&'static str] {
+    let lower = query.to_ascii_lowercase();
+    let mut words = lower
+        .split_whitespace()
+        .skip_while(|w| matches!(*w, "the" | "a" | "an"));
+    let head = words.next().unwrap_or_default();
+    let next = words.next().unwrap_or_default();
+    match (head, next) {
+        ("enum" | "enumeration", _) => &["enum", "class"],
+        ("result" | "outcome", _)
+            if lower
+                .split_once(':')
+                .is_some_and(|(_, list)| list.contains(" or ")) =>
+        {
+            &["enum"]
+        }
+        ("constant" | "minimum" | "maximum" | "threshold", _)
+        | ("upper" | "lower", "bound" | "limit") => &["const", "static"],
+        ("class" | "exception", _) => &["class"],
+        ("interface" | "trait", _) => &["interface", "trait"],
+        ("struct" | "structure" | "record", _) => &["struct", "type", "class"],
+        ("function" | "method", _) => &["function", "method"],
+        _ => &[],
+    }
+}
+
+#[test]
+fn the_requested_declaration_is_not_every_type_mentioned() {
+    assert!(declaration_kinds("the maximum number of clients per pool").contains(&"const"));
+    assert!(declaration_kinds("outcome of parsing: absent, invalid or valid").contains(&"enum"));
+    assert!(declaration_kinds("result of parsing a config file").is_empty());
+    assert!(declaration_kinds("check the upper bound on client count").is_empty());
+}

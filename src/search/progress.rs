@@ -18,8 +18,12 @@ pub fn index_on_stderr(search: &Search, target: Option<&str>) -> Result<String> 
     };
     let report = search.index(target, &mut progress)?;
     eprintln!();
+    let reuse = match report.reused_chunks {
+        0 => String::new(),
+        n => format!(", {n} chunks reused in changed files"),
+    };
     Ok(format!(
-        "{} files, {} chunks ({} files embedded now) in {:.1} s",
+        "{} files, {} chunks ({} files embedded now{reuse}) in {:.1} s",
         report.files,
         report.chunks,
         report.embedded,

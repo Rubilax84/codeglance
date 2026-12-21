@@ -80,6 +80,12 @@ impl FileVectors {
 }
 
 pub trait VectorCache: Send + Sync {
+    /// Optional hint for a changed path, with hashes in the old vector order.
+    fn previous(&self, _space: &str, _path: &str) -> Option<(FileVectors, Vec<String>)> {
+        None
+    }
+    fn remember(&self, _space: &str, _path: &str, _sha: &str, _hashes: &[String]) {}
+
     /// The vectors of the blob `sha` in `space`; a corrupt entry is a miss.
     fn get(&self, space: &str, sha: &str) -> Option<FileVectors>;
     /// Best effort: a cache that cannot be written only costs an embedding.

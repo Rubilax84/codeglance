@@ -88,6 +88,10 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   leading score, the best chunk BM25 among them can break the tie.
   It must exceed 1.5 times the next best chunk BM25 in that group.
   Its bonus is `0.25 × (1 − runner-up BM25 / best BM25)`.
+  A longer description that starts by asking for a particular kind of
+  declaration adds 0.6 to matches of that kind. For example, “maximum
+  number of clients per worker” favors constants, while “check the
+  maximum number of clients” does not.
   When the entire query names a declaration, the declaration gains 4
   for an exact name or 3.5 if it matches after ignoring spaces, underscores
   and ASCII case. For example, `saveOrder()`, `save_order` and `save order`
@@ -119,6 +123,9 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   total to 67 of 120 (56% first, 88% in the ten, MRR 0.65). Both gains
   were on the tuning split. The held-out split and the 30 name queries
   kept their aggregate scores.
+  Adding the declaration preference raised first place from 67 to 70 of
+  120 (58%), with 37 of 60 on tune and 33 of 60 on held. Top-ten accuracy
+  stayed at 88% and MRR rose from 0.65 to 0.67.
 - **The CLI:** `codeglance index [target]` embeds whatever is not embedded
   yet (progress on stderr, then files, chunks and seconds);
   `codeglance search <query> [--target <target>]` prints what the tool
@@ -133,6 +140,13 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   for later); both are ranked by brute force (no approximate index). The
   compiled model is kept beside the `.mlpackage` as `.mlmodelc`. The
   question is never written anywhere.
+  When building a file with multiple chunks, the disk cache also keeps a
+  checksummed `.rows` file keyed by path hash and model/chunker version.
+  It points to a cached blob and lists hashes of the exact strings passed
+  to the embedder. After an edit, only unmatched chunks need embedding.
+  Line ranges always come from the new outline. A missing or invalid
+  hint falls back to a full file build. `index` reports reused chunks in
+  changed files separately from whole-file cache hits.
 
 ## Similar code
 
