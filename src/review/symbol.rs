@@ -35,7 +35,16 @@ impl Review {
     /// most `CHAIN_DEPTH_MAX`). One pass over the code, and one more for each
     /// level past the first.
     pub fn uses_of(&self, asked: impl Into<Names>, depth: usize) -> Result<Answered> {
-        uses_of_with(self, asked, depth, false)
+        uses_of_with(self, asked, depth, false, false)
+    }
+
+    pub fn impact_of(
+        &self,
+        asked: impl Into<Names>,
+        depth: usize,
+        compact: bool,
+    ) -> Result<Answered> {
+        uses_of_with(self, asked, depth, compact, true)
     }
 
     fn uses_one(
@@ -45,6 +54,7 @@ impl Review {
         code: &[String],
         depth: usize,
         compact: bool,
+        preview: bool,
     ) -> Result<Answer> {
         let exact = lookup::exact(&self.outlines, repo, asked, code)?;
         let status = exact.status();
@@ -57,6 +67,16 @@ impl Review {
             } => (kept, total, unsearched),
         };
         let (shown, hidden) = kept.split_at(kept.len().min(DEFINITIONS_MAX));
+        if preview {
+            let mut text = super::impact::preview(self, repo, shown, depth, compact)?;
+            if total > shown.len() {
+                text.push_str(&format!(
+                    "\n{} more definitions not followed",
+                    total - shown.len()
+                ));
+            }
+            return Ok(Answer::with(unsearched.after(text), status));
+        }
         let (rows, _) = rows_of(repo, &self.outlines, &self.regions, shown, Vec::new())?;
         let reaches = chain::reach(repo, &self.outlines, &self.regions, &rows, depth)?;
         let text = answer(asked, total, (&rows, &reaches), hidden, depth, compact);
@@ -66,7 +86,7 @@ impl Review {
 
 /// Compact variant of [`Review::uses_of`].
 pub fn uses_of_compact(review: &Review, asked: impl Into<Names>, depth: usize) -> Result<Answered> {
-    uses_of_with(review, asked, depth, true)
+    uses_of_with(review, asked, depth, true, false)
 }
 
 fn uses_of_with(
@@ -74,11 +94,12 @@ fn uses_of_with(
     asked: impl Into<Names>,
     depth: usize,
     compact: bool,
+    preview: bool,
 ) -> Result<Answered> {
     let repo = review.source.scan()?;
     let code = lookup::code_files(&review.outlines, &repo, None)?;
     several::answer(&asked.into(), |name| {
-        review.uses_one(&repo, name, &code, depth, compact)
+        review.uses_one(&repo, name, &code, depth, compact, preview)
     })
 }
 

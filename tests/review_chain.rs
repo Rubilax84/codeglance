@@ -100,8 +100,8 @@ fn callers_of_callers_are_followed_to_the_depth_asked_and_their_tests_listed_clo
     );
     assert_eq!(
         review.reaches("HEAD", 9).unwrap(),
-        review.reaches("HEAD", 3).unwrap(),
-        "at most three levels"
+        review.reaches("HEAD", 5).unwrap(),
+        "at most five levels"
     );
     let text = review.review_at("HEAD", 3).unwrap();
     assert!(
@@ -258,7 +258,7 @@ fn depth_is_an_option_of_the_command_and_of_review_diff() {
     assert!(three.status.success());
     let printed = String::from_utf8_lossy(&three.stdout).into_owned();
     assert!(printed.contains("3 up: main"), "{printed}");
-    for bad in ["0", "4"] {
+    for bad in ["0", "6"] {
         assert!(!command(bad).status.success(), "--depth {bad}");
     }
     let mut client = Client::start(&repo);

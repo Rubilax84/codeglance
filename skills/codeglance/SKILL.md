@@ -20,6 +20,15 @@ For implementation work use `codeglance search --context "retry failed upload"`
 or `search_code` with `context: true` to see the top implementation and its
 related definitions, callers and tests. The target limits search results.
 Links can cross the target within that repository.
+Before changing a known symbol, use `codeglance uses NAME --impact` or
+`find_uses` with `impact: true`. Context and pre-edit impact follow three
+levels by default. Request up to five when tracing indirect tests.
+
+For code likely to be revisited, use `read --reuse` or pass `seen: []`
+to `read_symbol`. Search context also returns an Implementation ID.
+While its code is still in context, send the ID with `--seen ID` or
+`seen: ["ID"]` on later reads or context searches. Omit stale IDs after
+compaction or when you need the source again.
 
 Pick the section that matches the situation; the others can stay unread.
 

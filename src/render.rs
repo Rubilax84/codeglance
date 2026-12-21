@@ -162,7 +162,21 @@ pub fn no_exact_line(asked: &str, total: usize) -> String {
 /// numbered; then where the `hidden` ones are, of `left` not shown, and how
 /// to read one of them.
 pub fn bodies(bodies: &[Body], hidden: &[Definition], left: usize) -> String {
-    let mut blocks: Vec<String> = bodies.iter().map(body).collect();
+    bodies_with_receipts(bodies, hidden, left, &[], &[])
+}
+
+pub(crate) fn bodies_with_receipts(
+    bodies: &[Body],
+    hidden: &[Definition],
+    left: usize,
+    receipts: &[String],
+    seen: &[String],
+) -> String {
+    let mut blocks: Vec<String> = bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| body(b, receipts.get(i), seen))
+        .collect();
     if left > 0 {
         let name = &bodies[0].definition.name;
         blocks.push(format!(
@@ -175,7 +189,7 @@ pub fn bodies(bodies: &[Body], hidden: &[Definition], left: usize) -> String {
     blocks.join("\n\n")
 }
 
-fn body(body: &Body) -> String {
+fn body(body: &Body, receipt: Option<&String>, seen: &[String]) -> String {
     let d = &body.definition;
     let header = format!(
         "{}:{}-{}{COLUMN_GAP}{}",
@@ -185,6 +199,12 @@ fn body(body: &Body) -> String {
         described(d)
     );
     let mut lines = vec![header];
+    if let Some(id) = receipt {
+        if seen.contains(id) {
+            return format!("{}  Unchanged", lines[0]);
+        }
+        lines.push(format!("Implementation  {id}"));
+    }
     lines.extend(
         body.lines
             .iter()

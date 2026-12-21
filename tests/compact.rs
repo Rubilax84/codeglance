@@ -420,8 +420,8 @@ fn uses_compact_counts_the_definitions_it_does_not_follow_and_the_levels_it_caps
     );
     assert!(!deep.contains("capped"), "{deep}");
     let capped = shown("core", CHAIN_DEPTH_MAX + 1);
-    assert_eq!(capped.replace("callers capped at 3\n", ""), deep);
-    assert!(capped.contains("callers capped at 3\n"), "{capped}");
+    assert_eq!(capped.replace("callers capped at 5\n", ""), deep);
+    assert!(capped.contains("callers capped at 5\n"), "{capped}");
 }
 
 #[test]

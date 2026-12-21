@@ -409,7 +409,7 @@ is printed whole in every case.
 | 3 | a name has several definitions (ambiguous): all are listed, up to the usual caps; `Class.method`, or `--in <target>`, takes one |
 | 4 | a name has no definition: stdout says so and lists the names that start with it |
 | 1 | an error (not a repository, a path that is no target, a bad ref) |
-| 2 | a usage error (no name, `--depth` outside 1 to 3) |
+| 2 | a usage error (no name, `--depth` outside 1 to 5) |
 
 With several names the worst of them is the status: 3 if any is
 ambiguous, else 4 if any has none, else 0. A name that was not looked up

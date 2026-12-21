@@ -127,16 +127,16 @@ fn callers_are_followed_to_the_depth_asked_with_the_tests_reached_through_them()
 }
 
 #[test]
-fn a_depth_past_the_most_is_three_levels_and_says_so() {
+fn a_depth_past_the_most_is_five_levels_and_says_so() {
     let repo = fixture();
     let (_, three) = uses(&repo, "core", CHAIN_DEPTH_MAX);
     let (_, nine) = uses(&repo, "core", 9);
     assert_eq!(
-        nine.replace("callers followed 3 levels, the most\n", ""),
+        nine.replace("callers followed 5 levels, the most\n", ""),
         three
     );
     assert!(
-        nine.contains("callers followed 3 levels, the most"),
+        nine.contains("callers followed 5 levels, the most"),
         "{nine}"
     );
     let (_, zero) = uses(&repo, "core", 0);
@@ -332,7 +332,7 @@ fn an_answer_with_a_status_is_printed_whole_and_a_wrong_option_is_still_a_usage_
     assert!(stdout(&out).contains("src/one.ts") && stdout(&out).contains("src/two.ts"));
     let out = run(&repo, home.path(), &["find", "dup"]);
     assert!(stdout(&out).contains("src/one.ts:1") && stdout(&out).contains("src/two.ts:1"));
-    for depth in ["0", "4"] {
+    for depth in ["0", "6"] {
         let out = run(&repo, home.path(), &["uses", "core", "--depth", depth]);
         assert_eq!(out.status.code(), Some(2), "--depth {depth}");
     }
@@ -494,4 +494,111 @@ fn find_uses_asks_another_repository_by_repo_and_says_which() {
     let (failed, text) = client.call(4, "find_uses", json!({"name": "inOther", "repo": "/"}));
     assert!(failed, "{text}");
     client.finish();
+}
+
+#[test]
+fn pre_edit_impact_traces_interfaces_subclasses_and_fifth_level_tests_without_a_diff() {
+    let repo = TempRepo::new();
+    repo.write("api.ts","export interface Storage { save(): void; }\n")
+        .write("base.ts","import { Storage } from './api';\nexport class Base implements Storage { save() {} }\n")
+        .write("disk.ts","import { Base } from './base';\nexport class Disk extends Base {}\n")
+        .write("factory.ts","import { Disk } from './disk';\nexport function makeDisk() { return new Disk(); }\n")
+        .write("main.ts","import { makeDisk } from './factory';\nexport function boot() { return makeDisk(); }\n")
+        .write("main.test.ts","import { boot } from './main';\nboot();\n")
+        .write("unused.ts","// class Unused implements Storage\nconst name = 'extends Base';\n")
+        .commit();
+    let home = tempfile::tempdir().unwrap();
+    let brief = stdout(&run(&repo, home.path(), &["uses", "Storage", "--impact"]));
+    assert!(
+        brief.contains("depth 3") && !brief.contains("main.test.ts"),
+        "{brief}"
+    );
+    let text = stdout(&run(
+        &repo,
+        home.path(),
+        &["uses", "Storage", "--impact", "--depth", "5"],
+    ));
+    for expected in [
+        "Implemented by  base.ts:2",
+        "Extended by  disk.ts:2",
+        "main.test.ts  distance 5",
+        "api.ts:1 Storage -> base.ts:2 Base -> disk.ts:2 Disk -> factory.ts:2 makeDisk -> main.ts:2 boot -> main.test.ts:2",
+    ] {
+        assert!(text.contains(expected), "{expected} missing in {text}");
+    }
+    assert!(!text.contains("unused.ts"), "{text}");
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let (failed, mcp) = client.call(
+        3,
+        "find_uses",
+        json!({"name":"Storage","impact":true,"depth":5}),
+    );
+    assert!(!failed, "{mcp}");
+    assert_eq!(text.trim_end(), mcp.trim_end());
+    client.finish();
+}
+
+#[test]
+fn read_receipts_are_per_symbol_and_work_across_cli_and_mcp() {
+    let repo = TempRepo::new();
+    repo.write(
+        "a.ts",
+        "export function first() { return 11; }\nexport function second() { return 22; }\n",
+    )
+    .commit();
+    let home = tempfile::tempdir().unwrap();
+    let first = stdout(&run(&repo, home.path(), &["read", "--reuse", "first"]));
+    let id = first
+        .lines()
+        .find_map(|s| s.strip_prefix("Implementation  "))
+        .unwrap();
+    let mut client = Client::start(&repo);
+    client.initialize();
+    let read = |client: &mut Client, i| {
+        client.call(
+            i,
+            "read_symbol",
+            json!({"names":["first","second"],"seen":[id]}),
+        )
+    };
+    let (failed, answer) = read(&mut client, 3);
+    assert!(
+        !failed
+            && answer.contains("Unchanged")
+            && !answer.contains("return 11")
+            && answer.contains("return 22"),
+        "{answer}"
+    );
+    repo.write(
+        "a.ts",
+        "export function first() { return 33; }\nexport function second() { return 22; }\n",
+    );
+    let (_, answer) = read(&mut client, 4);
+    assert!(answer.contains("return 33"), "{answer}");
+    client.finish();
+}
+
+#[test]
+fn impact_follows_a_trait_to_its_local_implementation_and_python_subclasses() {
+    let repo = TempRepo::new();
+    repo.write("src/lib.rs","pub trait Save {}\npub struct Disk;\nimpl Save for Disk {}\npub fn make() -> Disk { Disk }\n")
+        .write("shop.py","class Store:\n    pass\nclass Local(Store):\n    pass\ndef factory():\n    return Local()\n")
+        .commit();
+    let review = review(&repo);
+    for (name, edge, consumer) in [
+        (
+            "Save",
+            "Implemented by  src/lib.rs:3",
+            "src/lib.rs:4 make via Disk",
+        ),
+        (
+            "Store",
+            "Extended by  shop.py:3",
+            "shop.py:6 factory via Local",
+        ),
+    ] {
+        let text = review.impact_of(name, 3, false).unwrap().text;
+        assert!(text.contains(edge) && text.contains(consumer), "{text}");
+    }
 }

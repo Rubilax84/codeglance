@@ -130,13 +130,30 @@ impl Tools {
 
     /// `read_symbol` with its status.
     pub fn read_answered(&self, names: impl Into<Names>, target: Option<&str>) -> Result<Answered> {
+        self.read_reusing(names, target, None)
+    }
+
+    pub fn read_reusing(
+        &self,
+        names: impl Into<Names>,
+        target: Option<&str>,
+        seen: Option<&[String]>,
+    ) -> Result<Answered> {
         let repo = self.scan()?;
         let code = lookup::code_files(&self.outlines, &repo, target)?;
-        several::answer(&names.into(), |name| self.read_one(&repo, name, &code))
+        several::answer(&names.into(), |name| {
+            self.read_one(&repo, name, &code, seen)
+        })
     }
 
     /// `read_symbol` of one name in `repo`, scanned already, among `code`.
-    fn read_one(&self, repo: &Repo, asked: &str, code: &[String]) -> Result<Answer> {
+    fn read_one(
+        &self,
+        repo: &Repo,
+        asked: &str,
+        code: &[String],
+        seen: Option<&[String]>,
+    ) -> Result<Answer> {
         let exact = lookup::exact(&self.outlines, repo, asked, code)?;
         let status = exact.status();
         let (mut exact, total, unsearched) = match exact {
@@ -148,14 +165,25 @@ impl Tools {
             } => (kept, total, unsearched),
         };
         let hidden = exact.split_off(READ_MAX.min(exact.len()));
+        let mut receipts = Vec::new();
         let mut bodies = Vec::new();
         for definition in exact {
             let source = repo.read(&definition.path)?;
-            bodies.push(Body::cut(definition, &source));
+            let body = Body::cut(definition, &source);
+            if seen.is_some() {
+                receipts.push(body.receipt(&source, false));
+            }
+            bodies.push(body);
         }
         let left = total - bodies.len();
         Ok(Answer::with(
-            unsearched.after(render::bodies(&bodies, &hidden, left)),
+            unsearched.after(render::bodies_with_receipts(
+                &bodies,
+                &hidden,
+                left,
+                &receipts,
+                seen.unwrap_or_default(),
+            )),
             status,
         ))
     }

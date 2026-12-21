@@ -54,6 +54,26 @@ pub struct Body {
 }
 
 impl Body {
+    /// A short receipt for this declaration and the extent already shown.
+    /// Include the unseen tail so changes there also invalidate the receipt.
+    pub(crate) fn receipt(&self, source: &[u8], excerpt: bool) -> String {
+        let d = &self.definition;
+        let lines = source
+            .split(|b| *b == b'\n')
+            .skip(d.line.saturating_sub(1))
+            .take(d.end_line.saturating_sub(d.line) + 1);
+        let mut key = format!(
+            "{:?}:{}:{}:{:?}:{:?}:{}:",
+            d.path, d.line, d.end_line, d.parent, d.name, excerpt
+        )
+        .into_bytes();
+        for line in lines {
+            key.extend_from_slice(line);
+            key.push(b'\n');
+        }
+        crate::hash::sha256(&key)[..20].to_owned()
+    }
+
     /// `definition`'s lines of `source`; a file that has since grown
     /// shorter gives what is left of them.
     pub fn cut(definition: Definition, source: &[u8]) -> Body {

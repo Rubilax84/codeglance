@@ -76,16 +76,25 @@ pub enum Command {
     /// The source of definitions: `read A Cart.add`, several names in one call.
     #[command(after_help = EXIT_CODES)]
     Read {
+        /// Return a receipt for each body for use with --seen.
+        #[arg(long)]
+        reuse: bool,
+        /// Omit unchanged bodies matching these receipts. Repeat for several.
+        #[arg(long)]
+        seen: Vec<String>,
         #[arg(required = true, value_name = "NAME")]
         names: Vec<String>,
         /// A project, alias, directory or file to search in.
         #[arg(long = "in", value_name = "TARGET")]
         target: Option<String>,
     },
-    /// Who uses a definition: where, its callers up to 3 levels, the tests
+    /// Who uses a definition: where, its callers up to 5 levels, the tests
     /// that name it. By name, so a common name gathers other types' calls.
     #[command(after_help = EXIT_CODES)]
     Uses {
+        /// Preview affected source files, callers and prioritized tests before editing.
+        #[arg(long)]
+        impact: bool,
         /// Names or Class.method: `uses A B`, several in one call.
         #[arg(required = true, value_name = "NAME")]
         names: Vec<String>,
@@ -94,6 +103,7 @@ pub enum Command {
             long,
             value_name = "N",
             default_value_t = review::USES_DEPTH,
+            default_value_if("impact", "true", "3"),
             value_parser = clap::builder::RangedU64ValueParser::<usize>::new()
                 .range(1..=review::CHAIN_DEPTH_MAX as u64)
         )]
@@ -106,6 +116,16 @@ pub enum Command {
     Index { target: Option<String> },
     /// Find code by what it does.
     Search {
+        /// Levels of callers for --context (1 to 5, default 3).
+        #[arg(
+            long, requires = "context",
+            value_parser = clap::builder::RangedU64ValueParser::<usize>::new()
+                .range(1..=review::CHAIN_DEPTH_MAX as u64)
+        )]
+        depth: Option<usize>,
+        /// Omit unchanged implementations matching a prior receipt.
+        #[arg(long, requires = "context")]
+        seen: Vec<String>,
         /// Include the top implementation, dependencies, uses and tests across the repository.
         #[arg(long)]
         context: bool,
@@ -403,10 +423,10 @@ impl Agent {
     pub fn guide(self) -> &'static str {
         match self {
             Self::Claude => {
-                "For implementations use read_symbol with names batched together. For search_code, describe the behavior in English. Set context=true for implementation work. Keep identifiers, paths and literals exact. Reply in the user's language. Use grep for literal text and exhaustive matches."
+                "For implementations use read_symbol with names batched together. For search_code, describe the behavior in English. Set context=true for implementation work. Use find_uses with impact=true before editing. To skip repeated code, pass previous Implementation IDs in seen. Keep identifiers, paths and literals exact. Reply in the user's language. Use grep for literal text and exhaustive matches."
             }
             Self::Codex | Self::Agy => {
-                "For definitions use `codeglance find NAME`, for source `codeglance read A B`, for possible callers and tests `codeglance uses NAME`. Outline files with `codeglance file PATH` and directories with `codeglance map DIR --budget 800`. For `codeglance search QUERY`, describe the behavior in English. Keep identifiers, paths and literals exact. Reply in the user's language. Add --context for implementation work. Use rg for literal text, logs and exhaustive matches."
+                "For definitions use `codeglance find NAME`, for source `codeglance read A B`, before edits `codeglance uses NAME --impact`. Reuse Implementation IDs with --seen ID. Outline with `codeglance file PATH` or `codeglance map DIR --budget 800`. For `codeglance search QUERY`, describe the behavior in English. Keep identifiers, paths and literals exact. Reply in the user's language. Add --context for implementation work. Use rg for literal text, logs and exhaustive matches."
             }
         }
     }

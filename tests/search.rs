@@ -747,3 +747,56 @@ fn context_does_not_treat_local_shadowing_as_an_imported_call() {
     assert!(answer.contains("return calculate();"), "{answer}");
     assert!(!answer.contains("Depends on  helpers.ts"), "{answer}");
 }
+
+#[test]
+fn an_unchanged_context_receipt_still_refreshes_tests_and_detects_edits_beyond_the_excerpt() {
+    let repo = TempRepo::new();
+    let source = |tail| {
+        format!(
+            "export function deliver() {{\n{}  return {tail};\n}}\n",
+            "  retry();\n".repeat(45)
+        )
+    };
+    repo.write("send.ts", &source(1)).commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let first = search.with_context("deliver", Some("send.ts")).unwrap();
+    let seen = vec![
+        first
+            .lines()
+            .find_map(|s| s.strip_prefix("Implementation  "))
+            .unwrap()
+            .to_owned(),
+    ];
+    repo.write(
+        "send.test.ts",
+        "import { deliver } from './send';\ndeliver();\n",
+    )
+    .commit();
+    let ask = || {
+        search
+            .context_at("deliver", Some("send.ts"), 5, &seen)
+            .unwrap()
+    };
+    let again = ask();
+    assert!(
+        again.contains("Unchanged")
+            && !again.contains("retry();")
+            && again.contains("Test  send.test.ts:2"),
+        "{again}"
+    );
+    let full = repo
+        .tools()
+        .0
+        .read_reusing("deliver", None, Some(&seen))
+        .unwrap();
+    assert!(
+        full.text.contains("return 1;"),
+        "a shorter excerpt must not suppress a longer read"
+    );
+    repo.write("send.ts", &source(2));
+    let edited = ask();
+    assert!(
+        edited.contains("retry();") && !edited.contains("Unchanged"),
+        "{edited}"
+    );
+}

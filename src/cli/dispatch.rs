@@ -128,20 +128,29 @@ pub fn run(cli: Cli) -> Result<()> {
             return exit_with(tools.find_answered(names, target(given).as_deref())?);
         }
         Command::Read {
+            reuse,
+            seen,
             names,
             target: given,
         } => {
             let tools = Tools::standard(&root);
-            return exit_with(tools.read_answered(names, target(given).as_deref())?);
+            return exit_with(tools.read_reusing(
+                names,
+                target(given).as_deref(),
+                (reuse || !seen.is_empty()).then_some(&seen),
+            )?);
         }
         Command::Uses {
+            impact,
             names,
             depth,
             compact,
         } => {
             let repository = root.repository().context(ONE_REPOSITORY)?;
             let review = Review::standard(repository.to_path_buf());
-            let answered = if compact {
+            let answered = if impact {
+                review.impact_of(names, depth, compact)?
+            } else if compact {
                 review::uses_of_compact(&review, names, depth)?
             } else {
                 review.uses_of(names, depth)?
@@ -150,13 +159,15 @@ pub fn run(cli: Cli) -> Result<()> {
         }
         Command::Index { target: given } => index_on_stderr(&search()?, target(given).as_deref())?,
         Command::Search {
+            depth,
+            seen,
             query,
             context,
             target: given,
         } => {
             let target = target(given);
             if context {
-                search()?.with_context(&query, target.as_deref())?
+                search()?.context_at(&query, target.as_deref(), depth.unwrap_or(3), &seen)?
             } else {
                 search()?.search(&query, target.as_deref())?
             }

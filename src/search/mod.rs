@@ -109,6 +109,17 @@ impl Search {
 
     /// The first match and a bounded graph from the same repository scan.
     pub fn with_context(&self, query: &str, target: Option<&str>) -> Result<String> {
+        self.context_at(query, target, 3, &[])
+    }
+
+    pub fn context_at(
+        &self,
+        query: &str,
+        target: Option<&str>,
+        depth: usize,
+        seen: &[String],
+    ) -> Result<String> {
+        let depth = depth.clamp(1, crate::review::CHAIN_DEPTH_MAX);
         let repo = self.source.scan()?;
         let ranked = self.rank(&repo, query, target, WEIGHTS, true, TOP)?;
         let mut answer =
@@ -116,7 +127,7 @@ impl Search {
         if let Some(hit) = ranked.hits.first() {
             answer.push_str("\n\n");
             answer.push_str(
-                &crate::review::context::render(&repo, &self.index.outlines, hit)
+                &crate::review::context::render(&repo, &self.index.outlines, hit, depth, seen)
                     .unwrap_or_else(|_| "Context unavailable for this match".to_owned()),
             );
         }

@@ -18,6 +18,7 @@ pub(crate) mod context;
 mod default_import;
 mod evidence;
 mod grown;
+mod heritage;
 mod impact;
 mod imports;
 mod limits;

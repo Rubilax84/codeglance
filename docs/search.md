@@ -38,12 +38,52 @@ declaration (up to 40 lines and 2,800 source characters). The target limits
 the ranked matches. Links can cross that target within the repository.
 
 Codeglance checks the declaration's references against local and imported
-definitions. It lists up to five dependencies, five uses and five test
-locations, including tests reached through a direct caller. The first 120
+definitions. It lists up to five dependencies, five uses per level and
+five test locations. Set `--depth 1` through `--depth 5` with `--context`
+to change the default of three levels. MCP accepts the same `depth`. The first 120
 source lines supply candidate dependency names. Import evidence and local
 bindings help filter unrelated matches. Dynamic dispatch, aliases and
 ambiguous names can leave gaps. These links are navigation hints.
 The extra repository scans run only when context is requested.
+
+### Before editing
+
+Run `codeglance uses Storage --impact --depth 5` or call `find_uses`
+with `{"name":"Storage","impact":true,"depth":5}`. The preview needs
+neither a diff nor an embedding model. It starts at the exact definition
+or qualified member and reports affected files, shortest paths to tests
+and definitions with no suggested tests. With several names each gets
+a separate report. Use `--compact` to omit the routes.
+
+A direct use counts as level 1. The impact preview defaults to 3 levels
+and ordinary `uses` to 1. Each level checks same-file and import evidence
+and skips previously visited definitions. A level follows up to 64 caller
+names and stops at definitions with over 200 confirmed source uses.
+The examples list up to five sites per level. File totals cover the
+traversed graph. A test can still reach the code through dynamic dispatch
+or a renamed import that the graph missed.
+
+For class and interface names, syntax identifies explicit inheritance and
+implementation clauses such as TypeScript `extends` and `implements`,
+simple Python base classes and Rust `impl Trait for Type`. Rust can
+continue through a matching local struct or enum. A link shows a possible
+dependency. It cannot prove that an edit will break the caller.
+
+### Reusing an implementation
+
+`search --context` and `read --reuse` return an `Implementation` ID.
+When the corresponding source is still in the conversation, pass that
+ID back with `--seen ID`. Repeat the flag for several IDs. For MCP, pass
+`"seen":[]` to `read_symbol` to request IDs, then pass `"seen":["ID"]` to
+`read_symbol` or `search_code` with `context: true`.
+
+The file path, location, symbol and full declaration text determine the
+ID. A changed declaration is shown again even if only its hidden tail
+changed. A shortened search excerpt cannot suppress a longer read.
+Links are recalculated on each context request. Omit `seen` to get the
+source again. The caller retains the IDs. Codeglance saves no read history.
+
+### Search setup and ranking
 
 - **Set-up (macOS only):** download the ready Core ML model once (252 MB);
   it is checked against its SHA-256 before anything is unpacked, and put
@@ -274,7 +314,7 @@ grammar is matched by name, as before.
 
 The callers are then followed up, by name like the uses: the symbols that
 use a caller of the definition, and theirs, two levels by default
-(`--depth 1` to `3`; `review_diff` takes `depth`). Two lines say what that
+(`--depth 1` to `5`; `review_diff` takes `depth`). Two lines say what that
 reaches, only when it reaches more than the direct uses:
 
 ```

@@ -54,6 +54,8 @@ pub struct FindSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ReadSymbolArgs {
+    /// Pass [] for receipts or previous receipts to omit unchanged bodies.
+    pub seen: Option<Vec<String>>,
     #[serde(flatten)]
     pub lookup: Lookup,
     /// Optional: project, alias, directory or file to search in.
@@ -64,6 +66,11 @@ pub struct ReadSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SearchCodeArgs {
+    /// For context, caller depth from 1 to 5 (default 3).
+    pub depth: Option<usize>,
+    /// With context, omit bodies matching these previous receipts.
+    #[serde(default)]
+    pub seen: Vec<String>,
     /// Include the top implementation, dependencies, uses and tests across this repository.
     #[serde(default)]
     pub context: bool,
@@ -146,7 +153,13 @@ impl Server {
     )]
     fn read_symbol(&self, Parameters(args): Parameters<ReadSymbolArgs>) -> CallToolResult {
         self.about(&args.at, args.target.as_deref(), |tools| {
-            tools.read_symbol(args.lookup.asked()?, args.target.as_deref())
+            tools
+                .read_reusing(
+                    args.lookup.asked()?,
+                    args.target.as_deref(),
+                    args.seen.as_deref(),
+                )
+                .map(|a| a.text)
         })
     }
 
@@ -172,7 +185,12 @@ impl Server {
         };
         let answer = tokio::task::spawn_blocking(move || {
             if args.context {
-                search.with_context(&args.query, args.target.as_deref())
+                search.context_at(
+                    &args.query,
+                    args.target.as_deref(),
+                    args.depth.unwrap_or(3),
+                    &args.seen,
+                )
             } else {
                 search.search(&args.query, args.target.as_deref())
             }

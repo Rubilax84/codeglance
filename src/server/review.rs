@@ -20,7 +20,7 @@ pub struct ReviewDiffArgs {
     /// Git ref to measure from: branch, tag or commit, e.g. origin/dev.
     #[serde(rename = "ref")]
     pub reference: String,
-    /// Optional: levels of callers followed for tests, 1 to 3 (default 2).
+    /// Optional: levels of callers followed for tests, 1 to 5 (default 2).
     pub depth: Option<usize>,
     /// Prioritize suggested test files and explain each path through callers.
     pub impact: Option<bool>,

@@ -2,6 +2,7 @@
 //! name-based review, every hop here goes through the direct-use judge.
 //! One pass per level serves all changed definitions and all shared callers.
 
+use super::heritage::Heritage;
 use super::{
     CHAIN_DEPTH_MAX, CHAIN_HITS_MAX, CHAIN_NAMES_MAX, Place, ROWS_MAX, Review, Verdict, limits,
     rows_of,
@@ -9,6 +10,10 @@ use super::{
 use super::{Row, access::Access, uses::Found};
 use crate::find::Definition;
 use crate::outline::Outline;
+use crate::outlines::Outlines;
+use crate::regions::CodeRegions;
+use crate::repo::Repo;
+use crate::shown::echoed;
 use crate::shown::shown;
 use anyhow::Result;
 use std::cmp::Reverse;
@@ -122,7 +127,10 @@ impl Routes {
 }
 
 #[derive(Default)]
-struct Impact {
+pub(super) struct Impact {
+    links: Vec<String>,
+    checks: Vec<String>,
+    omitted: usize,
     roots: Vec<String>,
     tests: BTreeMap<String, Routes>,
     sources: BTreeSet<String>,
@@ -137,99 +145,186 @@ impl Review {
         let measured = self.measure_with(reference, demote_ambiguous)?;
         let repo = &measured.repo;
         let depth = depth.clamp(1, CHAIN_DEPTH_MAX);
-        let mut report = Impact::default();
         let count = measured.rows.len();
-        let mut seen = BTreeSet::new();
-        let mut layer = Vec::new();
-        for (root, row) in measured.rows.into_iter().take(ROWS_MAX).enumerate() {
-            seen.insert((root, key(&row.definition)));
-            let start = label(&row.definition);
-            report.roots.push(start.clone());
-            let paths = Routes(BTreeMap::from([(root, vec![start])]));
-            layer.push((row, paths));
-        }
-        for level in 1..=depth {
-            let mut next = BTreeMap::<Key, (Definition, Routes)>::new();
-            let mut cache = HashMap::new();
-            for (row, paths) in layer {
-                report.weak += row.tests.by_name.len() + row.used.by_name.len();
-                report.aliases += row.tests.renamed.len() + row.used.renamed.len();
-                for test in &row.tests.confirmed {
-                    let step = format!("{}:{}", shown(&test.path), test.line);
-                    report
-                        .tests
-                        .entry(test.path.clone())
-                        .or_default()
-                        .extend(&paths, &step);
-                }
-                for place in &row.used.confirmed {
-                    report.sources.insert(place.path.clone());
-                }
-                if level == depth {
-                    continue;
-                }
-                if row.used.confirmed.len() > CHAIN_HITS_MAX {
-                    report.skipped += row.used.confirmed.len();
-                    continue;
-                }
-                for place in &row.used.confirmed {
-                    let outline = match cache.entry(place.path.clone()) {
-                        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                        std::collections::hash_map::Entry::Vacant(e) => {
-                            e.insert(self.outlines.of(repo, &place.path)?)
-                        }
-                    };
-                    let Some(def) = caller(outline, place) else {
-                        report.skipped += 1;
-                        continue;
-                    };
-                    let id = key(&def);
-                    if next.len() >= CHAIN_NAMES_MAX && !next.contains_key(&id) {
-                        report.skipped += 1;
-                        continue;
-                    }
-                    let step = label(&def);
-                    let fresh = Routes(
-                        paths
-                            .0
-                            .iter()
-                            .filter(|(root, _)| seen.insert((**root, id.clone())))
-                            .map(|(&root, route)| (root, route.clone()))
-                            .collect(),
-                    );
-                    if !fresh.0.is_empty() {
-                        next.entry(id)
-                            .or_insert_with(|| (def, Routes::default()))
-                            .1
-                            .extend(&fresh, &step);
-                    }
-                }
-            }
-            if next.is_empty() {
-                break;
-            }
-            let (defs, routes): (Vec<_>, Vec<_>) = next.into_values().unzip();
-            let (mut rows, found) = rows_of(repo, &self.outlines, &self.regions, &defs, vec![])?;
-            demote_ambiguous(&mut rows, &found);
-            layer = rows.into_iter().zip(routes).collect();
-        }
+        let report = walk(repo, &self.outlines, &self.regions, measured.rows, depth)?;
         Ok(Verdict {
             text: measured
                 .unsearched
-                .after(report.render(count, depth, compact)),
+                .after(report.render(count, depth, compact, false)),
             breaches: measured.shapes.iter().flat_map(limits::breaches).collect(),
         })
     }
 }
 
+fn location(place: &Place) -> String {
+    format!(
+        "{}:{} {}",
+        echoed(&place.path),
+        place.line,
+        echoed(place.within.as_deref().unwrap_or(""))
+    )
+}
+
+pub(super) fn walk(
+    repo: &Repo,
+    outlines: &Outlines,
+    regions: &CodeRegions,
+    rows: Vec<Row>,
+    depth: usize,
+) -> Result<Impact> {
+    let mut report = Impact::default();
+    let mut heritage = Heritage::default();
+    let mut seen = BTreeSet::new();
+    let mut layer = Vec::new();
+    for (root, row) in rows.into_iter().take(ROWS_MAX).enumerate() {
+        seen.insert((root, key(&row.definition)));
+        let start = label(&row.definition);
+        report.roots.push(start.clone());
+        let paths = Routes(BTreeMap::from([(root, vec![start])]));
+        layer.push((row, paths));
+    }
+    for level in 1..=depth {
+        let mut shown_here = 0;
+        let mut next = BTreeMap::<Key, (Definition, Routes)>::new();
+        let mut cache = HashMap::new();
+        for (row, paths) in layer {
+            report.weak += row.tests.by_name.len() + row.used.by_name.len();
+            report.aliases += row.tests.renamed.len() + row.used.renamed.len();
+            let via = if level == 1 {
+                String::new()
+            } else {
+                format!(" via {}", echoed(&row.definition.name))
+            };
+            for test in &row.tests.confirmed {
+                if report.checks.len() < 5 {
+                    report.checks.push(format!("Test{via}  {}", location(test)));
+                }
+                let step = format!("{}:{}", shown(&test.path), test.line);
+                report
+                    .tests
+                    .entry(test.path.clone())
+                    .or_default()
+                    .extend(&paths, &step);
+            }
+            for place in &row.used.confirmed {
+                report.sources.insert(place.path.clone());
+                if shown_here < 5 {
+                    shown_here += 1;
+                    let relation = heritage
+                        .relation(repo, &row.definition, place)
+                        .unwrap_or("Used by");
+                    report
+                        .links
+                        .push(format!("{relation}  {}{via}", location(place)));
+                } else {
+                    report.omitted += 1;
+                }
+            }
+            if level == depth {
+                continue;
+            }
+            if row.used.confirmed.len() > CHAIN_HITS_MAX {
+                report.skipped += row.used.confirmed.len();
+                continue;
+            }
+            for place in &row.used.confirmed {
+                let outline = match cache.entry(place.path.clone()) {
+                    std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert(outlines.of(repo, &place.path)?)
+                    }
+                };
+                let Some(def) = heritage
+                    .owner(repo, &row.definition, place, outline)
+                    .or_else(|| caller(outline, place))
+                else {
+                    report.skipped += 1;
+                    continue;
+                };
+                let id = key(&def);
+                if next.len() >= CHAIN_NAMES_MAX && !next.contains_key(&id) {
+                    report.skipped += 1;
+                    continue;
+                }
+                let step = label(&def);
+                let fresh = Routes(
+                    paths
+                        .0
+                        .iter()
+                        .filter(|(root, _)| seen.insert((**root, id.clone())))
+                        .map(|(&root, route)| (root, route.clone()))
+                        .collect(),
+                );
+                if !fresh.0.is_empty() {
+                    next.entry(id)
+                        .or_insert_with(|| (def, Routes::default()))
+                        .1
+                        .extend(&fresh, &step);
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        let (defs, routes): (Vec<_>, Vec<_>) = next.into_values().unzip();
+        let (mut rows, found) = rows_of(repo, outlines, regions, &defs, vec![])?;
+        demote_ambiguous(&mut rows, &found);
+        layer = rows.into_iter().zip(routes).collect();
+    }
+    Ok(report)
+}
+
+pub(super) fn preview(
+    review: &Review,
+    repo: &Repo,
+    defs: &[Definition],
+    depth: usize,
+    compact: bool,
+) -> Result<String> {
+    let depth = depth.clamp(1, CHAIN_DEPTH_MAX);
+    let (mut rows, found) = rows_of(repo, &review.outlines, &review.regions, defs, vec![])?;
+    demote_ambiguous(&mut rows, &found);
+    let report = walk(repo, &review.outlines, &review.regions, rows, depth)?;
+    Ok(report.render(defs.len(), depth, compact, true))
+}
+
 impl Impact {
-    fn render(self, count: usize, depth: usize, compact: bool) -> String {
+    pub(super) fn context(self) -> Vec<String> {
+        let mut lines = self.links;
+        lines.extend(self.checks);
+        if self.omitted > 0 {
+            lines.push(format!("{} more source references omitted", self.omitted));
+        }
+        if self.skipped > 0 || self.aliases > 0 || self.weak > 0 {
+            lines.push(format!(
+                "Not followed: {} name-only, {} aliases, {} unresolved or capped",
+                self.weak, self.aliases, self.skipped
+            ));
+        }
+        lines
+    }
+
+    fn render(self, count: usize, depth: usize, compact: bool, preview: bool) -> String {
+        let subject = if preview { "Proposed" } else { "Changed" };
         let shown_count = count.min(ROWS_MAX);
         let mut lines = vec![
-            format!("Changed definitions considered: {shown_count} of {count} (depth {depth})"),
+            format!("{subject} definitions considered: {shown_count} of {count} (depth {depth})"),
             "Advisory only. Each hop uses names in the same file or an importing file. Dynamic calls and aliases may be missed.".into(),
             format!("Not followed: {} name-only references, {} renamed imports, {} unresolved or capped caller sites", self.weak, self.aliases, self.skipped),
         ];
+        if preview {
+            lines.extend(
+                self.roots
+                    .iter()
+                    .map(|name| format!("Before editing  {name}")),
+            );
+            if !compact {
+                lines.extend(self.links);
+                if self.omitted > 0 {
+                    lines.push(format!("{} more source references omitted", self.omitted));
+                }
+            }
+        }
         let linked: BTreeSet<_> = self
             .tests
             .values()
@@ -240,9 +335,10 @@ impl Impact {
         lines.push(format!("Suggested test files ({})", files.len()));
         for (path, routes) in files {
             lines.push(format!(
-                "  {}  distance {}  changed {}",
+                "  {}  distance {}  {} {}",
                 shown(&path),
                 routes.closest(),
+                if preview { "proposed" } else { "changed" },
                 routes.0.len()
             ));
             if !compact {
@@ -252,7 +348,7 @@ impl Impact {
             }
         }
         lines.push(format!(
-            "Changed definitions without a suggested test ({})",
+            "{subject} definitions without a suggested test ({})",
             self.roots.len() - linked.len()
         ));
         for (index, name) in self.roots.iter().enumerate() {

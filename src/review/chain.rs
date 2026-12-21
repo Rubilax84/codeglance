@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 /// of the changed definition, and theirs.
 pub const CHAIN_DEPTH: usize = 2;
 /// The most it follows, whatever it is told.
-pub const CHAIN_DEPTH_MAX: usize = 3;
+pub const CHAIN_DEPTH_MAX: usize = 5;
 /// The most caller names one level looks up, all definitions together.
 pub const CHAIN_NAMES_MAX: usize = 64;
 /// A caller whose name stands in more places than this is not followed.

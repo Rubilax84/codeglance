@@ -17,9 +17,12 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct FindUsesArgs {
+    /// Preview affected files and prioritized tests before editing. Defaults to depth 3.
+    #[serde(default)]
+    pub impact: bool,
     #[serde(flatten)]
     pub lookup: Lookup,
-    /// Optional: levels of callers followed, 1 to 3 (default 1).
+    /// Optional: levels of callers followed, 1 to 5 (default 1).
     pub depth: Option<usize>,
     #[serde(flatten)]
     pub at: Elsewhere,
@@ -28,7 +31,7 @@ pub struct FindUsesArgs {
 #[tool_router(router = uses_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Who uses definitions, `names` several at once: where each is used, its callers up to 3 levels and the tests that name it. Found by name, so a common name gathers other types' calls. Call before changing one.",
+        description = "Who uses definitions, `names` several at once: where each is used, its callers up to 5 levels and the tests that name it. Found by name, so a common name gathers other types' calls. Call before changing one.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -48,8 +51,17 @@ impl Server {
             Ok(asked) => asked,
             Err(error) => return reply(Err(error)),
         };
-        let depth = args.depth.unwrap_or(USES_DEPTH);
-        let answer = tokio::task::spawn_blocking(move || review.uses_of(asked, depth)).await;
+        let depth = args
+            .depth
+            .unwrap_or(if args.impact { 3 } else { USES_DEPTH });
+        let answer = tokio::task::spawn_blocking(move || {
+            if args.impact {
+                review.impact_of(asked, depth, false)
+            } else {
+                review.uses_of(asked, depth)
+            }
+        })
+        .await;
         reply(
             chosen.named(
                 answer
