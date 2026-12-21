@@ -379,3 +379,64 @@ What it says:
   and at 137M parameters a fine-tune is a quarter of the work and
   memory. papr-embed-code-1-0.6b would be the base only if Python alone
   mattered.
+
+## Candidate audit and header reranking
+
+Use `eval --audit K` to inspect the first 20 candidates and experiment with
+reordering the first K (10 through 20). This mode writes a JSON array.
+The model, pinned checkouts and cache setup are the same as for `eval`.
+Keep reports outside the corpora. They contain evaluation questions,
+symbol names, paths and rendered results. They contain no source bodies.
+
+```sh
+for k in 10 20; do
+  codeglance eval --corpora ~/eval-corpora --cache ~/eval-cache \
+    --split tune --audit "$k" > "target/tune-$k.json"
+done
+python3 bench/audit_search.py target/tune-10.json target/tune-20.json
+```
+
+Choose a single K on tune before running the held split. Use the same K
+with `--questions identifier_questions.jsonl` for the separate name set.
+Each row includes the first matching rank within 20 (`rank20`), top-ten
+ranks before and after the experiment (`before`, `after`), and every
+candidate's span, score and answer coverage. A null rank means outside
+that cutoff. Search truncates directly by chunk rank without file grouping.
+The summary flags multiple answer labels and multiple covering spans for
+manual review. Neither flag alone proves ambiguity.
+
+The experiment scores the leading comments and first declaration line
+with BM25 among the K candidates, reading up to 24 lines of 512 characters
+each. It adds up to 0.5 to the original score in proportion to the best
+header BM25 and keeps the original order on ties. This approximation
+can miss multiline signatures and Python docstrings. It uses no additional
+model calls. Only the audit performs this step.
+
+### Local comparison
+
+The baseline used revision `3bd29e7` with the default CodeRankEmbed model
+and the four pinned corpora. The debug build reused the local vector cache.
+All rows below are paired on the same candidates.
+
+| Questions | K | First before → after | In ten before → after | MRR before → after | In twenty |
+|---|---:|---:|---:|---:|---:|
+| Tune | 10 | 35 → 34 | 51 → 51 | .661 → .643 | 52/60 |
+| Tune | 20 | 35 → 34 | 51 → 50 | .661 → .641 | 52/60 |
+| Held | 10 | 32 → 30 | 55 → 55 | .645 → .619 | 57/60 |
+| Names | 10 | 22 → 22 | 29 → 29 | .816 → .828 | 29/30 |
+
+K = 10 kept more top-ten answers on tune. On held it won zero first
+places and lost two (exact two-sided McNemar p = .5). This run gives no
+evidence of a gain, so normal search retains its existing order.
+
+Of 120 descriptions, 67 answers were first, 39 were at ranks 2–10,
+three at 11–20 and 11 outside the first 20. Even a perfect reorder of 20
+could reach only 109/120 on this set. Of the seven name answers at 2–10,
+two moved up without reaching first. One name answer remained outside 20.
+
+On held, fetching 20 took 132 ms median and 176 ms p95. Header reranking
+added 1.5 ms median and 5.7 ms p95. These are single-run local timings,
+excluding initial indexing. Counting each rendered result independently
+with js-tiktoken 1.0.21 and o200k_base gave 14,355 tokens in both orders
+for the 60 held questions. This measures response text only. Follow-up
+reads and total agent costs were outside the experiment.

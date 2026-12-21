@@ -16,7 +16,7 @@ pub fn rank(hits: &[Hit], question: &Question) -> Option<usize> {
         .map(|index| index + 1)
 }
 
-fn covers(hit: &Hit, answer: &Answer) -> bool {
+pub(super) fn covers(hit: &Hit, answer: &Answer) -> bool {
     hit.path == answer.file && (hit.span.start_line..=hit.span.end_line).contains(&answer.line)
 }
 

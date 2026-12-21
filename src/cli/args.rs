@@ -314,6 +314,9 @@ pub enum Command {
         /// their own, so an evaluation never fills the user's cache.
         #[arg(long, value_name = "DIR")]
         cache: PathBuf,
+        /// Audit the first 20 hits and rerank K by comments and signatures (JSON).
+        #[arg(long, value_parser = clap::value_parser!(u8).range(10..=20))]
+        audit: Option<u8>,
         /// The rows and every question's places as one JSON object.
         #[arg(long)]
         json: bool,

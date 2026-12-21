@@ -109,21 +109,22 @@ impl Search {
     /// the question is embedded, so loading the model on the first search
     /// does not use it up.
     pub fn ranked(&self, query: &str, target: Option<&str>, weights: Weights) -> Result<Ranked> {
-        self.rank(query, target, weights, true)
+        self.rank(query, target, weights, true, TOP)
     }
 
     /// No document embedding during a prompt hook. A missing vector makes
     /// the whole result unsuitable for a suggestion, even on a dirty tree.
     pub fn ranked_existing(&self, query: &str) -> Result<Ranked> {
-        self.rank(query, None, WEIGHTS, false)
+        self.rank(query, None, WEIGHTS, false, TOP)
     }
 
-    fn rank(
+    pub(crate) fn rank(
         &self,
         query: &str,
         target: Option<&str>,
         weights: Weights,
         build: bool,
+        limit: usize,
     ) -> Result<Ranked> {
         let query = query.trim();
         if query.is_empty() {
@@ -175,7 +176,7 @@ impl Search {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let hits = hybrid::rank_chunks(&wanted, &question, &indexed, weights, TOP, query);
+        let hits = hybrid::rank_chunks(&wanted, &question, &indexed, weights, limit, query);
         Ok(Ranked { hits, unindexed })
     }
 

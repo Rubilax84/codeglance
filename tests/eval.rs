@@ -409,3 +409,39 @@ fn each_corpus_answers_only_its_own_questions_and_one_nobody_asks_about_is_not_n
         .collect();
     assert_eq!(found, [("shop", Some(1)), ("depot", Some(1))]);
 }
+
+#[test]
+fn audit_reports_the_same_baseline_and_checks_labels_after_ranking() {
+    let (corpora, head) = corpora_with_shop();
+    let cache = tempfile::tempdir().unwrap();
+    let set = Set::new(
+        manifest(&head),
+        questions(&[
+            ("save the order in the database", "src/orders.ts", 2, "tune"),
+            ("save the order in the database", "missing.ts", 1, "tune"),
+        ]),
+    )
+    .unwrap();
+    let embedder = FakeEmbedder::new("audit");
+    let open = |root: &Root| {
+        let kept = CacheDir::under(cache.path(), root.dir());
+        Ok(Search::kept_in(root, embedder.clone(), &kept, &kept))
+    };
+    let run = |k| eval::audit::run(&set, corpora.path(), &open, &mut |_| {}, k);
+    assert!(run(9).is_err());
+    assert!(run(21).is_err());
+    for k in [10, 20] {
+        let rows = run(k).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["rank20"], 1);
+        assert_eq!(rows[0]["before"], 1);
+        assert_eq!(rows[0]["candidates"].as_array().unwrap().len(), 3);
+        assert_eq!(rows[0]["candidates"][0]["covers"], true);
+        assert!(rows[1]["rank20"].is_null());
+        assert!(rows[1]["after"].is_null());
+        for key in ["baseline_text", "reranked_text"] {
+            assert_eq!(rows[0][key], rows[1][key]);
+            assert!(!rows[0][key].as_str().unwrap().contains("database.insert"));
+        }
+    }
+}

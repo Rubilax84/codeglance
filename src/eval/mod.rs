@@ -5,6 +5,7 @@
 //! and under the cosine alone, and scored by where its answer came. The
 //! question text is only embedded and split into words, never run.
 
+pub mod audit;
 pub mod corpora;
 pub mod question;
 pub mod report;
@@ -94,24 +95,44 @@ pub fn run(
     open: &dyn Fn(&Root) -> Result<Search>,
     said: &mut dyn FnMut(String),
 ) -> Result<Vec<Outcome>> {
+    let mut outcomes = Vec::new();
+    visit(set, corpora, open, said, |_, search, questions| {
+        for question in questions {
+            let [whole, cosine] = ARMS.map(|weights| place(search, question, weights));
+            outcomes.push(Outcome::of(question, whole?, cosine?));
+        }
+        Ok(())
+    })?;
+    Ok(outcomes)
+}
+
+fn visit(
+    set: &Set,
+    corpora: &Path,
+    open: &dyn Fn(&Root) -> Result<Search>,
+    said: &mut dyn FnMut(String),
+    mut evaluate: impl FnMut(&Root, &Search, Vec<&Question>) -> Result<()>,
+) -> Result<()> {
     let checkouts = set
         .asked()
         .map(|corpus| Ok((corpus, corpora::checkout(corpora, corpus)?)))
         .collect::<Result<Vec<_>>>()?;
-    let mut outcomes = Vec::new();
     for (corpus, dir) in checkouts {
-        let search = open(&Root::find(&dir)?)?;
+        let root = Root::find(&dir)?;
+        let search = open(&root)?;
         said(format!(
             "{}: {}",
             corpus.name,
             index_on_stderr(&search, None)?
         ));
-        for question in set.questions.iter().filter(|q| q.corpus == corpus.name) {
-            let [whole, cosine] = ARMS.map(|weights| place(&search, question, weights));
-            outcomes.push(Outcome::of(question, whole?, cosine?));
-        }
+        let questions = set
+            .questions
+            .iter()
+            .filter(|q| q.corpus == corpus.name)
+            .collect();
+        evaluate(&root, &search, questions)?;
     }
-    Ok(outcomes)
+    Ok(())
 }
 
 /// Where the answer of `question` came under `weights`. The corpus was

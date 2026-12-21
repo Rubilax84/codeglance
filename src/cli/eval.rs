@@ -11,6 +11,22 @@ use codeglance::repo::Root;
 use codeglance::search::Search;
 use std::path::Path;
 
+pub enum Output {
+    Table,
+    Json,
+    Audit(u8),
+}
+
+impl Output {
+    pub fn new(json: bool, audit: Option<u8>) -> Self {
+        match audit {
+            Some(k) => Self::Audit(k),
+            None if json => Self::Json,
+            None => Self::Table,
+        }
+    }
+}
+
 /// Where each place of the set came, as a table on stdout or one JSON
 /// object; each corpus's indexing on stderr.
 pub fn print(
@@ -20,7 +36,7 @@ pub fn print(
     questions: &Path,
     splits: Splits,
     cache: &Path,
-    json: bool,
+    output: Output,
 ) -> Result<()> {
     let set = Set::load(set, questions)?.only(splits);
     ensure!(!set.questions.is_empty(), "no questions in that split");
@@ -31,11 +47,17 @@ pub fn print(
         let kept = CacheDir::under(&cache, root.dir());
         Ok(Search::kept_in(root, embedder.clone(), &kept, &kept))
     };
+    if let Output::Audit(k) = output {
+        let rows = eval::audit::run(&set, corpora, &open, &mut |line| eprintln!("{line}"), k)?;
+        println!("{}", serde_json::to_string(&rows)?);
+        return Ok(());
+    }
     let outcomes = eval::run(&set, corpora, &open, &mut |line| eprintln!("{line}"))?;
     let rows = report::rows(&outcomes);
-    match json {
-        true => println!("{}", report::json(&rows, &outcomes)),
-        false => println!("{}", report::table(&rows)),
+    if matches!(output, Output::Json) {
+        println!("{}", report::json(&rows, &outcomes));
+    } else {
+        println!("{}", report::table(&rows));
     }
     Ok(())
 }

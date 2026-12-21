@@ -32,7 +32,16 @@ fn main() {
             split,
             cache,
             json,
-        } => cli::eval::print(&cli, corpora, set, questions, *split, cache, *json),
+            audit,
+        } => cli::eval::print(
+            &cli,
+            corpora,
+            set,
+            questions,
+            *split,
+            cache,
+            cli::eval::Output::new(*json, *audit),
+        ),
         Command::Stats {
             adoption,
             sessions,
