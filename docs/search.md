@@ -62,7 +62,30 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   `test_*.py`, `*_test.py`, `*Test.java`, `*Tests.cs`, a `tests/` folder
   and the like), so they come after the code they exercise, and less 1 for a chunk of three lines or fewer (a constant, a
   type, a one-line constructor: mostly names, close to many questions and
-  the answer to few). On 36 plain-language questions about one TypeScript
+  the answer to few). For requests such as `tests for saveOrder`,
+  `где тесты для saveOrder` or `тести для saveOrder`, test files gain 1
+  instead of losing 1. Stories and mock and fixture directories keep
+  their penalty. When indexing during a search, test files also win
+  ties on matching words before file size decides. This heuristic uses
+  whole words and file paths. In Rust the ranking also recognizes symbols
+  under `tests.` in ordinary source files. The initial indexing order
+  only knows the file path and text.
+  For queries with six or more whitespace-separated words, both BM25
+  weights drop to a quarter of their usual values. The penalty for short
+  chunks drops to 0.5, and the adjustment for test files and inline Rust
+  tests doubles. This lets meaning carry more weight when the words of a
+  long description happen to match unrelated code in the same file.
+  For these longer queries, if several chunks are within 0.25 of the
+  leading score, the best chunk BM25 among them can break the tie.
+  It must exceed 1.5 times the next best chunk BM25 in that group.
+  Its bonus is `0.25 × (1 − runner-up BM25 / best BM25)`.
+  When the entire query names a declaration, the declaration gains 4
+  for an exact name or 3.5 if it matches after ignoring spaces, underscores
+  and ASCII case. For example, `saveOrder()`, `save_order` and `save order`
+  all favor the definition of `saveOrder` over its callers. A qualifier
+  such as `Cart.` or `Cart::` must also match. A longer question such as
+  `where is saveOrder called` gets no bonus for mentioning the name.
+  On 36 plain-language questions about one TypeScript
   monorepo the formula of 0.9.1 (chunk 1, file 2, short chunks less 2) put
   the right symbol first 53% of the time (cosine alone: 19%) and in the
   ten 89% (47%); on 40 more, written apart and never tuned on, 42% and
@@ -71,10 +94,22 @@ libs/orders/src/order.repo.ts:12-30  function  insertOrder  3.587
   four public repositories in Rust, Python and TypeScript, pinned by commit
   (`codeglance eval`). On it the formula of 0.9.1 put the answer first 40%
   of the time and in the ten 78%, the cosine alone 46% and 81%; tuned on
-  its `tune` half (#12), the formula above does 44% and 81%, and on the
+  its `tune` half (#12), the formula at that time scored 44% and 81%, and on the
   `held` half, never tuned on, 47% and 85% against the cosine's 45% and
-  83%. On 30 questions that name the code (`multipart stream`) it puts the
-  answer first 63% of the time and in the ten 93% (0.9.1: 67% and 83%).
+  83%. In a paired run on the pinned corpora, adding the name bonus
+  raised first-place hits from 17 to 22 of 30 on `identifier_questions.jsonl`
+  and top-ten hits from 28 to 29. Mean reciprocal rank rose from 0.71
+  to 0.82. On the 120 plain-language questions both runs scored 48%
+  first, 83% in the ten and 0.60 mean reciprocal rank.
+  After adjusting for descriptions and inline tests, first-place answers
+  rose from 57 to 65 out of 120. Top-ten accuracy reached 88% and MRR
+  reached 0.64. On the 60 held-out questions alone, first place rose
+  from 29 to 32 and top-ten hits from 53 to 55. This initially cost
+  ripgrep one first-place answer (6 of 20, down from 7). Breaking close
+  ties by local word matches then raised ripgrep to 8 of 20 and the
+  total to 67 of 120 (56% first, 88% in the ten, MRR 0.65). Both gains
+  were on the tuning split. The held-out split and the 30 name queries
+  kept their aggregate scores.
 - **The CLI:** `codeglance index [target]` embeds whatever is not embedded
   yet (progress on stderr, then files, chunks and seconds);
   `codeglance search <query> [--target <target>]` prints what the tool

@@ -460,3 +460,108 @@ fn prompt_search_never_builds_missing_vectors_or_returns_partial_matches() {
     let partial = search.ranked_existing(task).unwrap();
     assert!(partial.hits.is_empty() && partial.unindexed == 1);
 }
+
+#[test]
+fn asking_for_tests_changes_the_preference_between_identical_chunks() {
+    let repo = TempRepo::new();
+    let body = "export function saveOrder(order) { return order; }\n";
+    repo.write("src/orders.ts", body)
+        .write("tests/orders.ts", body)
+        .write("fixtures/orders.ts", body)
+        .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    for (query, expected) in [
+        ("saveOrder", "src/orders.ts"),
+        ("tests for saveOrder", "tests/orders.ts"),
+        ("где тесты для saveOrder", "tests/orders.ts"),
+        ("знайди тести для saveOrder", "tests/orders.ts"),
+        ("saveOrder without tests", "src/orders.ts"),
+    ] {
+        let ranked = search
+            .ranked(query, None, codeglance::search::WEIGHTS)
+            .unwrap();
+        assert_eq!(ranked.hits[0].path, expected, "{query}");
+        assert_eq!(search.ranked_existing(query).unwrap(), ranked);
+    }
+}
+
+#[test]
+fn a_named_definition_beats_a_caller_repeating_its_name() {
+    use codeglance::search::{COSINE_ALONE, WEIGHTS};
+    let repo = TempRepo::new();
+    repo.write(
+        "a.ts",
+        "export function retry() {\n  saveOrder();\n  saveOrder();\n}\n",
+    )
+    .write(
+        "b.ts",
+        "export function saveOrder() { return database.insert(); }\n",
+    )
+    .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let cosine = search.ranked("saveOrder", None, COSINE_ALONE).unwrap();
+    assert_eq!(cosine.hits[0].span.name, "retry");
+    for query in ["saveOrder", "save order", "save_order", "`saveOrder()`"] {
+        let result = search.ranked(query, None, WEIGHTS).unwrap();
+        assert_eq!(result.hits[0].span.name, "saveOrder", "{query}: {result:?}");
+        assert_eq!(search.ranked_existing(query).unwrap(), result);
+    }
+}
+
+#[test]
+fn a_description_distinguishes_rust_inline_tests_from_their_implementation() {
+    use codeglance::search::{COSINE_ALONE, WEIGHTS};
+    let repo = TempRepo::new();
+    repo.write(
+        "src/lib.rs",
+        "fn save_order() {}\nmod tests {\n    fn save_order() {}\n}\n",
+    )
+    .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    for (q, gap) in [
+        ("save order", -1.0),
+        ("how do we save an order", -2.0),
+        ("find the tests for saving an order", 2.0),
+    ] {
+        let delta = |weights| {
+            let result = search.ranked(q, None, weights).unwrap();
+            let score = |name| {
+                result
+                    .hits
+                    .iter()
+                    .find(|h| h.span.name == name)
+                    .unwrap()
+                    .score
+            };
+            score("tests.save_order") - score("save_order")
+        };
+        // Isolate the structural signal from the extra module name in BM25.
+        let structural = codeglance::search::Weights {
+            demotion: WEIGHTS.demotion,
+            ..COSINE_ALONE
+        };
+        assert!(
+            (delta(structural) - delta(COSINE_ALONE) - gap).abs() < 0.001,
+            "{q}"
+        );
+    }
+}
+
+#[test]
+fn descriptions_reduce_word_overlap_and_short_chunk_penalties() {
+    use codeglance::search::{COSINE_ALONE, WEIGHTS};
+    let repo = TempRepo::new();
+    repo.write("orders.ts", "export function saveOrder() {}\n")
+        .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    for (q, expected) in [
+        ("how to save an order", 1.5 - 1.0),
+        ("how do we save an order", 1.5 * 0.25 - 0.5),
+    ] {
+        let score = |weights| search.ranked(q, None, weights).unwrap().hits[0].score;
+        assert!(
+            (score(WEIGHTS) - score(COSINE_ALONE) - expected).abs() < 0.001,
+            "{q}"
+        );
+    }
+}

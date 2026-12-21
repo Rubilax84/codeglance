@@ -14,14 +14,24 @@ use crate::repo::Repo;
 use std::cmp::Reverse;
 
 /// `paths` most promising first for the question `query`; files equal on
-/// both counts keep their order.
+/// all counts keep their order. For test requests a test wins a word tie before size.
 pub fn promising_first(repo: &Repo, paths: Vec<String>, query: &str) -> Vec<String> {
     let question = words(query);
+    if paths.is_empty() {
+        return paths;
+    }
     let mut scored: Vec<(Promise, String)> = paths
         .into_iter()
         .map(|path| (promise(repo, &path, &question), path))
         .collect();
-    scored.sort_by_key(|(promise, _)| (Reverse(promise.shared), promise.size));
+    let prefer_tests = super::prior::asks_for_tests(query);
+    scored.sort_by_cached_key(|(promise, path)| {
+        (
+            Reverse(promise.shared),
+            Reverse(prefer_tests && super::prior::test_source(path)),
+            promise.size,
+        )
+    });
     scored.into_iter().map(|(_, path)| path).collect()
 }
 
@@ -144,6 +154,17 @@ mod tests {
             ),
             ["token/refresh.ts", "plain.ts", "gone.ts"],
             "the scan still lists gone.ts, but its words are no longer there"
+        );
+    }
+
+    #[test]
+    fn explicit_test_queries_break_word_ties_before_size() {
+        let (_dir, repo) = repo(&[("a.ts", "save"), ("b.spec.ts", "save the order")]);
+        let paths = ["a.ts", "b.spec.ts"];
+        assert_eq!(order(&repo, &paths, "save"), paths);
+        assert_eq!(
+            order(&repo, &paths, "tests for save"),
+            ["b.spec.ts", "a.ts"]
         );
     }
 

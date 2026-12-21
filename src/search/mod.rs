@@ -5,6 +5,7 @@
 
 mod fuse;
 mod hybrid;
+mod identifier;
 mod prior;
 pub mod progress;
 mod promise;
@@ -174,7 +175,7 @@ impl Search {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let hits = hits(&wanted, &question, &indexed, weights, TOP);
+        let hits = hybrid::rank_chunks(&wanted, &question, &indexed, weights, TOP, query);
         Ok(Ranked { hits, unindexed })
     }
 

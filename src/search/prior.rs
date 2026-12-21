@@ -20,18 +20,9 @@ pub const SHORT_CHUNK_LINES: usize = 3;
 /// (#12).
 pub const SHORT_DEMOTION: f32 = 1.0;
 
-/// File name parts that mark a test, a test helper or a story
+/// File name parts that mark a test, a test helper or a spec
 /// (`orders.spec.ts`, `split-fixtures.spec-helper.ts`).
-const TEST_INFIXES: &[&str] = &[
-    ".spec.",
-    ".spec-",
-    ".test.",
-    ".test-",
-    ".e2e.",
-    ".stories.",
-    ".story.",
-    ".cy.",
-];
+const TEST_INFIXES: &[&str] = &[".spec.", ".spec-", ".test.", ".test-", ".e2e.", ".cy."];
 /// Whole file names that mark a test, by the convention of a language
 /// whose tests sit beside the code: a prefix and a suffix around the name
 /// of what is tested (`orders_test.go`, `test_orders.py`,
@@ -46,18 +37,7 @@ const TEST_NAMES: &[(&str, &str)] = &[
     ("", "Tests.cs"),
 ];
 /// Directories whose files only test (`__tests__/`, `e2e/`, `fixtures/`).
-const TEST_DIRS: &[&str] = &[
-    "__tests__",
-    "__mocks__",
-    "e2e",
-    "test",
-    "tests",
-    "testing",
-    "fixture",
-    "fixtures",
-    "mock",
-    "mocks",
-];
+const TEST_DIRS: &[&str] = &["__tests__", "e2e", "test", "tests", "testing"];
 
 /// What a chunk at `span` loses before any question; `test` when its file
 /// holds tests (`is_test`).
@@ -70,9 +50,108 @@ pub fn demotion(test: bool, span: &Span) -> f32 {
 /// Whether `path` holds tests or test data rather than the code itself.
 pub fn is_test(path: &str) -> bool {
     let (dirs, file) = path.rsplit_once('/').unwrap_or(("", path));
+    support(dirs, file) || test_path(dirs, file)
+}
+
+fn support(dirs: &str, file: &str) -> bool {
+    file.contains(".stories.")
+        || file.contains(".story.")
+        || dirs
+            .split('/')
+            .any(|dir| matches!(dir, "__mocks__" | "fixture" | "fixtures" | "mock" | "mocks"))
+}
+
+/// A test file, excluding support data and stories even under tests/.
+pub(super) fn test_source(path: &str) -> bool {
+    let (dirs, file) = path.rsplit_once('/').unwrap_or(("", path));
+    !support(dirs, file) && test_path(dirs, file)
+}
+
+fn test_path(dirs: &str, file: &str) -> bool {
     TEST_INFIXES.iter().any(|infix| file.contains(infix))
         || TEST_NAMES
             .iter()
             .any(|(prefix, suffix)| file.starts_with(prefix) && file.ends_with(suffix))
         || dirs.split('/').any(|dir| TEST_DIRS.contains(&dir))
+}
+
+// Read whole words before identifier splitting so testOrders and test_data
+// remain ordinary symbol searches.
+pub(super) fn asks_for_tests(query: &str) -> bool {
+    let lower = query.to_lowercase();
+    let mut words = lower
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|s| !s.is_empty())
+        .peekable();
+    let mut previous = "";
+    let mut excluded = false;
+    let mut qualified = false;
+    while let Some(word) = words.next() {
+        if matches!(
+            word,
+            "unit" | "integration" | "regression" | "e2e" | "модульных" | "модульних"
+        ) {
+            qualified = true;
+            continue;
+        }
+        if matches!(
+            word,
+            "tests" | "specs" | "тест" | "тесты" | "тести" | "тестов" | "тестів" | "тестах"
+        ) || (word == "test" && (qualified || words.peek() == Some(&"for")))
+        {
+            // "helpers for tests" asks for helpers, "tests for helpers"
+            // asks for tests. Respect the direction of the relationship.
+            return !excluded;
+        }
+        excluded = (word == "for"
+            && !matches!(previous, "look" | "search" | "looking" | "searching"))
+            || matches!(
+                word,
+                "without"
+                    | "exclude"
+                    | "excluding"
+                    | "no"
+                    | "not"
+                    | "без"
+                    | "кроме"
+                    | "крім"
+                    | "не"
+                    | "для"
+            );
+        previous = word;
+        qualified = false;
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::asks_for_tests;
+
+    #[test]
+    fn test_requests_use_whole_words_and_respect_exclusions() {
+        for q in [
+            "look for tests",
+            "Unit test",
+            "test for saveOrder",
+            "Где тест?",
+            "у тестах",
+            "specs",
+        ] {
+            assert!(asks_for_tests(q), "{q}");
+        }
+        for q in [
+            "helpers for tests",
+            "данные для тестов",
+            "tests_run",
+            "runTests",
+            "contest",
+            "test connection",
+            "без тестов",
+            "без модульних тестів",
+            "exclude unit tests",
+        ] {
+            assert!(!asks_for_tests(q), "{q}");
+        }
+    }
 }
