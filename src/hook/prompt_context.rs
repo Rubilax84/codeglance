@@ -52,31 +52,36 @@ const CUES: &[&str] = &[
     "typescript",
     "javascript",
     "compiler",
-    "код",
-    "коде",
-    "баг",
-    "метод",
-    "класс",
-    "функция",
-    "функцию",
-    "функции",
-    "тест",
-    "тесты",
-    "кеш",
-    "кэша",
-    "кэш",
-    "кеша",
-    "хук",
-    "файл",
-    "файла",
-    "файлов",
-    "файле",
-    "репозиторий",
-    "репозитория",
-    "репозитории",
-    "индекса",
-    "индекс",
-    "команду",
+];
+
+// The hook runs before the agent can translate. Defer uncertain prompts
+// to the agent instead of embedding them verbatim. Code terms like "git"
+// and "API" occur in many languages and do not establish English.
+const ENGLISH_CUES: &[&str] = &[
+    "the",
+    "this",
+    "that",
+    "where",
+    "why",
+    "what",
+    "which",
+    "how",
+    "does",
+    "find",
+    "locate",
+    "show",
+    "explain",
+    "check",
+    "update",
+    "implement",
+    "review",
+    "change",
+    "add",
+    "remove",
+    "fix",
+    "trace",
+    "look",
+    "please",
 ];
 
 pub fn candidate(input: &str) -> bool {
@@ -89,19 +94,25 @@ pub fn candidate(input: &str) -> bool {
     {
         return false;
     }
-    // Require a code-related cue. Ordinary conversation should not trigger
-    // a query, even when the repository contains a high-scoring outlier.
-    text.split_whitespace().count() >= 3
-        && text.split_whitespace().any(|raw| {
-            let word = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
-            let lower = word.to_lowercase();
-            word.contains('_')
-                || word
-                    .as_bytes()
-                    .windows(2)
-                    .any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase())
-                || CUES.contains(&lower.as_str())
-        })
+    if text.chars().any(|c| c.is_alphabetic() && !c.is_ascii()) {
+        return false;
+    }
+    let mut english = false;
+    let mut code = false;
+    let mut count = 0;
+    for raw in text.split_whitespace() {
+        let word = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
+        let lower = word.to_ascii_lowercase();
+        english |= ENGLISH_CUES.contains(&lower.as_str());
+        code |= word.contains('_')
+            || word
+                .as_bytes()
+                .windows(2)
+                .any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase())
+            || CUES.contains(&lower.as_str());
+        count += 1;
+    }
+    count >= 3 && english && code
 }
 
 fn location(hit: &Hit) -> String {
@@ -290,6 +301,13 @@ mod tests {
     fn only_short_code_tasks_qualify() {
         for task in [
             "продолжай",
+            "Где функция очистки кеша?",
+            "Где вызывается saveOrder в API?",
+            "Де функція save_order для API?",
+            "Cómo funciona saveOrder en el API?",
+            "Onde fica o parser de config?",
+            "请查找调用 saveOrder 的代码",
+            "Где the config parser?",
             "thank you for the help",
             "please fix my bike",
             "/review the git changes",
@@ -298,11 +316,7 @@ mod tests {
         ] {
             assert!(!candidate(task));
         }
-        for task in [
-            "Где функция очистки кеша?",
-            "Why does saveOrder fail?",
-            "find the config parser",
-        ] {
+        for task in ["Why does saveOrder fail?", "find the config parser"] {
             assert!(candidate(task));
         }
     }

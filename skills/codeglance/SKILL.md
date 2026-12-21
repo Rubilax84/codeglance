@@ -10,6 +10,12 @@ Everyday lookups in the session's own repository (`find_symbol`,
 MCP server itself. This skill is the rest: the cases where an agent, left
 alone, falls back to grep and to reading whole files.
 
+Always write semantic queries for `search_code` and `codeglance search`
+in English. Translate the intent yourself. Keep identifiers, paths and
+literal strings exactly as supplied. Reply in the user's language.
+For example, if asked “Где повторяется загрузка в uploadFile?” search for
+`retry failed upload in uploadFile` and answer in Russian.
+
 Pick the section that matches the situation; the others can stay unread.
 
 ## 1. Code in another repository

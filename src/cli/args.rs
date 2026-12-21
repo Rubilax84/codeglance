@@ -106,6 +106,7 @@ pub enum Command {
     Index { target: Option<String> },
     /// Find code by what it does.
     Search {
+        /// Describe the behavior in English. Keep identifiers, paths and literals exact.
         query: String,
         /// A project, alias, directory or file to search in.
         #[arg(long, visible_alias = "in", value_name = "TARGET")]
@@ -399,10 +400,10 @@ impl Agent {
     pub fn guide(self) -> &'static str {
         match self {
             Self::Claude => {
-                "For implementations use read_symbol with names batched together. Use grep for literal text and exhaustive matches."
+                "For implementations use read_symbol with names batched together. For search_code, describe the behavior in English. Keep identifiers, paths and literals exact. Reply in the user's language. Use grep for literal text and exhaustive matches."
             }
             Self::Codex | Self::Agy => {
-                "For definitions use `codeglance find NAME`, for source `codeglance read A B`, for possible callers and tests `codeglance uses NAME`. Outline files with `codeglance file PATH` and directories with `codeglance map DIR --budget 800`. Search by meaning with `codeglance search QUERY` when available. Use rg for literal text, logs and exhaustive matches. Fall back to standard tools if needed."
+                "For definitions use `codeglance find NAME`, for source `codeglance read A B`, for possible callers and tests `codeglance uses NAME`. Outline files with `codeglance file PATH` and directories with `codeglance map DIR --budget 800`. For `codeglance search QUERY`, describe the behavior in English. Keep identifiers, paths and literals exact. Reply in the user's language. Use rg for literal text, logs and exhaustive matches. Fall back to standard tools if needed."
             }
         }
     }
@@ -416,6 +417,10 @@ fn guidance_matches_the_envai_contract() {
             panic!()
         };
         let text = agent.guide();
+        assert!(
+            text.contains("in English") && text.contains("identifiers, paths and literals exact")
+        );
+        assert!(text.contains("user's language"));
         assert!(
             text.starts_with("For ")
                 && text.len() < 500

@@ -64,7 +64,7 @@ pub struct ReadSymbolArgs {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SearchCodeArgs {
-    /// What the code does, in plain words: "retry a failed upload".
+    /// Describe the behavior in English, e.g. "retry a failed upload". Preserve exact identifiers, paths and literals.
     pub query: String,
     /// Optional: project, alias, directory or file to search in.
     pub target: Option<String>,
@@ -148,7 +148,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Find code by what it does, name unknown: the 10 closest functions and classes as path:start-end with a score.",
+        description = "Describe the behavior in English to find code by meaning. Returns up to 10 locations with scores.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

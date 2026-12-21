@@ -42,8 +42,9 @@ then Read only the range you need. Find a definition with find_symbol, not grep;
 with read_symbol, `names: [..]` several in one call (Read the lines before editing them). See what a directory holds with \
 map_project; list_projects names a monorepo's projects. find_uses lists who uses a \
 definition and the tests naming it; use grep in Bash for text. Most tools take `repo`, to ask about another repository in this folder; in a folder of repositories a path (`path`, `target`) is enough.";
-const SEARCH_INSTRUCTIONS: &str = " Not knowing the name, ask search_code what the code does \
-before guessing names with grep.";
+const SEARCH_INSTRUCTIONS: &str = " When the name is unknown, use search_code before guessing names with grep. \
+Describe the behavior in English, translating the request if needed. Keep identifiers, paths and literals exact. \
+Reply in the user's language.";
 /// One line a tool, with what it takes: for a client whose tools load
 /// lazily (Antigravity), where an agent its own instructions send to `rg`
 /// does not look the tools up before the first call.
@@ -135,7 +136,7 @@ impl ServerHandler for Server {
             .with_instructions(if self.roots.has_root() {
                 instructions(self.searches, self.seats.is_some())
             } else {
-                "This MCP server has no repository. For a known project use the CLI in its folder: `codeglance read NAME`, `codeglance uses NAME`, or `codeglance search QUERY`. From another directory use `codeglance --repo DIR find NAME`. Start the session inside the project to enable MCP navigation.".to_owned()
+                "This MCP server has no repository. For a known project use the CLI in its folder: `codeglance read NAME`, `codeglance uses NAME`, or `codeglance search QUERY`. Write semantic queries in English. Keep identifiers, paths and literals exact. Reply in the user's language. From another directory use `codeglance --repo DIR find NAME`. Start the session inside the project to enable MCP navigation.".to_owned()
             })
     }
 

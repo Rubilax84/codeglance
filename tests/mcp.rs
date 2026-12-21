@@ -289,6 +289,7 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
     let mut client = Client::with_model(&repo, &package);
     let instructions = client.initialize();
     assert!(instructions.contains("search_code"));
+    assert!(instructions.contains("in English") && instructions.contains("user's language"));
     assert!(!instructions.contains("Grep"), "{instructions}");
     assert_eq!(
         client.tool_names(2),
@@ -315,6 +316,8 @@ fn with_a_model_search_code_is_listed_and_a_broken_model_is_a_tool_error() {
         .iter()
         .find(|tool| tool["name"] == "search_code")
         .unwrap();
+    let query = &search["inputSchema"]["properties"]["query"]["description"];
+    assert!(query.as_str().unwrap().contains("in English"), "{query}");
     assert_eq!(
         search["annotations"],
         json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})
@@ -523,6 +526,7 @@ fn outside_every_repository_the_tools_say_where_they_stand() {
     let mut client = Client::outside(&dir);
     let instructions = client.initialize();
     assert!(instructions.contains("codeglance --repo DIR find NAME"));
+    assert!(instructions.contains("in English"));
     assert!(!instructions.contains("Prefer these tools"));
     assert!(client.always_loaded(9).is_empty());
     let (failed, said) = client.call(10, "find_symbol", json!({"repo":dir,"name":"Cart"}));

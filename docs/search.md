@@ -4,6 +4,15 @@
 
 ## Semantic search
 
+Agents write semantic queries in English and reply in the user's language.
+Translate the intended behavior while preserving identifiers, paths and
+literal strings. For example, “Где проверяют срок действия refreshToken?”
+becomes `check expiration of refreshToken`. Search once in English.
+Exact symbol lookups keep the original spelling in every language.
+
+The agent supplies the English query. The CLI and MCP server accept the
+query as supplied and make no translation service calls.
+
 "Where is the code that retries a failed upload?" `search_code` embeds the
 question with [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed)
 on the Apple Neural Engine, scores its words with BM25, and answers with

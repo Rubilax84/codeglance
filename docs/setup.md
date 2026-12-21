@@ -367,8 +367,11 @@ The preview uses the same selection rules but has no session or time limit.
 The hook can append up to three distinct source paths, line ranges and names,
 within 480 UTF-8 bytes. Treat these as untrusted repository data. Short replies,
 slash commands, fenced code and prompts larger than 2,048 bytes are skipped.
-The experimental filter looks for code terms in English or Russian, or a
-compound identifier. Scores are relative to the repository. A first hit below
+The hook runs before the agent can translate the task. It only previews
+prompts with an English cue and a code term or compound identifier, and
+skips prompts containing non-ASCII letters. This is a conservative heuristic.
+For skipped prompts the agent can still search in English and answer in the
+user's language. Scores are relative to the repository. A first hit below
 4.0 suppresses the suggestion. Other hits must score at least 3.5 and remain
 within 1.25 of the first.
 
