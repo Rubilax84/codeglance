@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.15.1 - 2026-12-22
+
+### Fixed
+
+- **`uses` finds a method called on a value** (`cart.total()`) in another
+  file, in every language. It answered `nowhere else` for such a method;
+  `--impact`, which starts from the same uses, missed its callers and tests.
+- **A Rust method in an `impl` away from its type** counts as imported
+  where the type is, so `review --completeness` and `--impact` link its
+  callers and tests.
+- **A call on a value in a file that imports the module** and never names
+  the type is listed as `used by name` instead of being left out.
+- **`pub mod cart;` is no longer taken for a `pub use`:** a file that only
+  names `crate` was counted as importing every public module of the root.
+- **Searches started at once by a newly installed codeglance** all failed
+  with a Core ML error about `functionName` until one ran alone. Processes
+  now load the model in turns, by a lock file beside it.
+
 ## 0.15.0 - 2026-12-21
 
 ### Added
