@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.2 - 2026-12-22
+
+### Fixed
+
+- **"Depends on" of a search with context** lists a method written in an
+  `impl` away from its type (another file than the `struct`), and a Rust
+  type whose `impl` stands in the same file as it: the two were taken for
+  two symbols of one name, and neither was shown.
+- **The order of a search's first hits**: the hint that a hit calls the
+  leader sees a method called on a value, in such an `impl` too.
+
 ## 0.15.1 - 2026-12-22
 
 ### Fixed
