@@ -1,11 +1,10 @@
 //! Bounded dependencies around the first search result. Reuse review's import and
 //! shadowing checks. Walk the same bounded routes as pre-edit impact.
-use super::evidence::names_judged;
-use super::{Imports, impact, row, rows_of, uses};
+use super::links::Links;
+use super::{impact, rows_of};
 use crate::body::{Body, Wanted};
 use crate::cache_dir::CacheDir;
 use crate::find::{self, Definition};
-use crate::named::words;
 use crate::outline::Outliners;
 use crate::outlines::Outlines;
 use crate::regions::{CodeRegions, DiskRegions};
@@ -13,7 +12,7 @@ use crate::repo::Repo;
 use crate::search::Hit;
 use crate::shown::{cut, echoed};
 use anyhow::{Result, ensure};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 const LINKS: usize = 5;
 const MAX_LINES: usize = 40;
@@ -57,14 +56,14 @@ pub(crate) fn render(
         Box::new(DiskRegions::new(&CacheDir::of(repo.root()))),
         Outliners::code(),
     );
-    match links(repo, outlines, &regions, &body, depth, &terms, issued) {
+    match related(repo, outlines, &regions, &body, depth, &terms, issued) {
         Ok(graph) => lines.extend(graph),
         Err(_) => lines.push("Related symbols unavailable".to_owned()),
     }
     Ok(lines.join("\n"))
 }
 
-fn links(
+fn related(
     repo: &Repo,
     outlines: &Outlines,
     regions: &CodeRegions,
@@ -74,7 +73,8 @@ fn links(
     issued: &mut crate::tools::Delivery,
 ) -> Result<Vec<String>> {
     let root = &body.definition;
-    let mut direct = dependencies(repo, outlines, regions, body)?;
+    let links = Links::new(repo, outlines, regions);
+    let mut direct = links.dependencies(body)?;
     direct.sort_by_key(|d| std::cmp::Reverse(relevance(&d.name, terms)));
     direct.truncate(LINKS);
     let mut definitions = vec![root.clone()];
@@ -109,7 +109,7 @@ fn links(
                 continue;
             };
             let next = Body::cut(d.clone(), &bytes);
-            let Ok(mut hops) = dependencies(repo, outlines, regions, &next) else {
+            let Ok(mut hops) = links.dependencies(&next) else {
                 continue;
             };
             hops.sort_by_key(|h| std::cmp::Reverse(relevance(&h.name, terms)));
@@ -134,65 +134,6 @@ fn links(
     }
     lines.extend(extras);
     Ok(lines)
-}
-
-// Examine usage sites only in the selected file. A referenced declaration
-// must be local or imported, and unambiguous among the reachable candidates.
-fn dependencies(
-    repo: &Repo,
-    outlines: &Outlines,
-    regions: &CodeRegions,
-    body: &Body,
-) -> Result<Vec<Definition>> {
-    let root = &body.definition;
-    let names = body
-        .lines
-        .iter()
-        .flat_map(|line| words(line).map(|(_, name)| name))
-        .collect();
-    let found = uses::find_in(repo, outlines, regions, &names, [root.path.as_str()])?;
-    let Some(facts) = found.files.get(&root.path) else {
-        return Ok(Vec::new());
-    };
-    let imports = Imports::standard(repo, regions);
-    let mut by_name = BTreeMap::<String, Vec<Definition>>::new();
-    for (path, _) in repo.files().filter(|(p, _)| outlines.defines(p)) {
-        if path != root.path && !imports.imports(&root.path, facts, path) {
-            continue;
-        }
-        for d in find::matches("", path, &outlines.of(repo, path)?.symbols) {
-            if d != *root && names.contains(d.name.as_str()) {
-                by_name.entry(d.name.clone()).or_default().push(d);
-            }
-        }
-    }
-    // A method called on a value is judged by its type too, which the body
-    // may never name.
-    let judged = by_name.values().flatten().flat_map(names_judged).collect();
-    let found = uses::find_in(repo, outlines, regions, &judged, [root.path.as_str()])?;
-    let mut links = BTreeMap::new();
-    for candidates in by_name.values() {
-        let mut rows: Vec<_> = candidates
-            .iter()
-            .map(|d| row(d, &found, &imports, None))
-            .collect();
-        impact::demote_ambiguous(&mut rows, &found);
-        let mut matched = rows.iter().filter_map(|r| {
-            let p = r
-                .used
-                .confirmed
-                .iter()
-                .chain(&r.tests.confirmed)
-                .find(|p| (root.line..=root.end_line).contains(&p.line))?;
-            Some((p.line, &r.definition))
-        });
-        if let Some((line, d)) = matched.next()
-            && matched.next().is_none()
-        {
-            links.insert((line, location(d)), d.clone());
-        }
-    }
-    Ok(links.into_values().collect())
 }
 
 // Include bounded, numbered excerpts only for graph-confirmed neighbors.
@@ -344,8 +285,8 @@ fn definition(repo: &Repo, outlines: &Outlines, hit: &Hit) -> Result<Option<Defi
     Ok(first)
 }
 
-// Only inspect the candidate's usage sites. Never scan the whole repository
-// for a ranking hint, and don't infer links from comments or string literals.
+// Only inspect the candidate's usage sites: a ranking hint never scans the
+// repository's text. Don't infer links from comments or string literals.
 pub(crate) fn references(repo: &Repo, outlines: &Outlines, from: &Hit, to: &Hit) -> Result<bool> {
     let (Some(source), Some(target)) = (
         definition(repo, outlines, from)?,
@@ -357,17 +298,5 @@ pub(crate) fn references(repo: &Repo, outlines: &Outlines, from: &Hit, to: &Hit)
         Box::new(DiskRegions::new(&CacheDir::of(repo.root()))),
         Outliners::code(),
     );
-    let found = uses::find_in(
-        repo,
-        outlines,
-        &regions,
-        &BTreeSet::from([target.name.as_str()]),
-        [source.path.as_str()],
-    )?;
-    let imports = Imports::standard(repo, &regions);
-    let r = row(&target, &found, &imports, None);
-    Ok(r.used
-        .confirmed
-        .iter()
-        .any(|p| (source.line..=source.end_line).contains(&p.line)))
+    Links::new(repo, outlines, &regions).uses(&source, &target)
 }

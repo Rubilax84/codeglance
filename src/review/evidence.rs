@@ -90,7 +90,7 @@ pub(super) fn names_judged(definition: &Definition) -> impl Iterator<Item = &str
 }
 
 /// The type a member belongs to: `Cart` of a method in `impl Sum for Cart`.
-fn owner_of(definition: &Definition) -> Option<&str> {
+pub(super) fn owner_of(definition: &Definition) -> Option<&str> {
     definition.parent.as_deref().map(own_type)
 }
 

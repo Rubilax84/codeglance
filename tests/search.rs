@@ -924,3 +924,25 @@ fn context_depends_on_a_method_called_on_a_value_whose_type_the_body_never_names
         "{answer}"
     );
 }
+
+#[test]
+fn context_depends_on_a_rust_method_in_an_impl_away_from_its_type() {
+    let repo = TempRepo::new();
+    repo.write("src/lib.rs", "pub mod cart;\npub mod till;\n")
+        .write("src/cart/mod.rs", "mod sum;\npub struct Cart;\nimpl Cart {}\n")
+        .write("src/cart/sum.rs", "use super::Cart;\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        1\n    }\n}\n")
+        .write("src/till.rs", "use crate::cart::Cart;\npub fn checkout(cart: &Cart) -> u32 {\n    cart.total()\n}\n")
+        .commit();
+    let search = repo.search(FakeEmbedder::new("fake"), memory(), PLENTY);
+    let answer = search
+        .with_context("checkout", Some("src/till.rs"))
+        .unwrap();
+    assert!(
+        answer.contains("Depends on  src/cart/mod.rs:2 Cart\n"),
+        "{answer}"
+    );
+    assert!(
+        answer.contains("Depends on  src/cart/sum.rs:3 Cart.total"),
+        "{answer}"
+    );
+}

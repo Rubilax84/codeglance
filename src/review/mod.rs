@@ -11,6 +11,7 @@
 
 mod access;
 mod alias;
+mod away;
 mod by_lines;
 mod chain;
 mod changed;
@@ -23,6 +24,7 @@ mod heritage;
 mod impact;
 mod imports;
 mod limits;
+mod links;
 pub mod pull_request;
 mod related;
 mod render;

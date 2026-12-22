@@ -42,7 +42,8 @@ mark gaps. Different excerpts have different implementation IDs.
 
 Codeglance checks the declaration's references against local and imported
 definitions. It prioritizes names matching the query and lists up to five
-direct dependencies. At depth two or more it follows up to two of these
+direct dependencies. A Rust method counts where its type is imported, even
+when its `impl` is in another file than the type. At depth two or more it follows up to two of these
 functions or methods and shows up to five additional locations marked
 `Via`. Cycles and repeated locations are skipped. It lists five uses per level and
 five test locations. Set `--depth 1` through `--depth 5` with `--context`
